@@ -40,9 +40,6 @@ namespace CentralServer.LobbyServer.Group
         private long _lastGroupRequestId = -1;
         private readonly object _lock = new object();
 
-        // Static accessor for callers that use GroupManager.Lock directly
-        public static object Lock => Instance._lock;
-
         public event Action<GroupInfo> OnMembersChanged;
         public event Action<GroupInfo> OnGameTypeChanged;
 

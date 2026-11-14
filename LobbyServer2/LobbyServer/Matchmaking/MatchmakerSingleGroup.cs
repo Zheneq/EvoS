@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using EvoS.Framework.DataAccess;
 using EvoS.Framework.DataAccess.Daos;
 using EvoS.Framework.Network.Static;
 using log4net;
@@ -20,11 +19,6 @@ public class MatchmakerSingleGroup : Matchmaker
         : base(gameType, subType)
     {
         _accountDao = accountDao;
-    }
-    
-    public MatchmakerSingleGroup(GameType gameType, GameSubType subType)
-        : this(DB.Get().AccountDao, gameType, subType)
-    {
     }
         
     public override List<ScoredMatch> GetMatchesRanked(List<MatchmakingGroup> queuedGroups, DateTime now)

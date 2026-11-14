@@ -15,11 +15,11 @@ removed in that review; they are in the git history of this file.
 |-------|-------|--------------|
 | 1 – Handler modules | Done | `LobbyServerProtocol` registers no handlers; the draft ones moved to `DraftModule` (plan 02) |
 | 2 – `IClientNotifier` | Done | Nothing; the notifier no longer needs the concrete connection type (plan 10) |
-| 3 – De-static the managers | **Interfaces and shims**; one composition root (`LobbyServices`) and one test construction point (`TestLobby`) (plan 05); the server ↔ game cycle is broken (plan 06); `SessionManager` calls no other manager (plan 07); `GroupManager` calls nothing in matchmaking (plan 08); modules and `LobbyServerProtocol` reach the session, group, game and matchmaking managers only through injected interfaces (plan 09); nothing outside `LobbyServer/Session` depends on `LobbyServerProtocol` (plan 10); the client notifier is a registered service and `GameLifecycleModule` receives it (plan 12); `GroupManager` uses only what its constructor receives, apart from configuration (plan 13); `QueuePenaltyManager` and `QueuePriorityManager` are instances on an injected clock, and the penalty ↔ matchmaking cycle is broken (plan 14) | ~170 static call sites; the remaining cycles between managers; several managers not converted at all (see C, Stage 3) |
+| 3 – De-static the managers | **Interfaces and shims**; one composition root (`LobbyServices`) and one test construction point (`TestLobby`) (plan 05); the server ↔ game cycle is broken (plan 06); `SessionManager` calls no other manager (plan 07); `GroupManager` calls nothing in matchmaking (plan 08); modules and `LobbyServerProtocol` reach the session, group, game and matchmaking managers only through injected interfaces (plan 09); nothing outside `LobbyServer/Session` depends on `LobbyServerProtocol` (plan 10); the client notifier is a registered service and `GameLifecycleModule` receives it (plan 12); `GroupManager` uses only what its constructor receives, apart from configuration (plan 13); `QueuePenaltyManager` and `QueuePriorityManager` are instances on an injected clock, and the penalty ↔ matchmaking cycle is broken (plan 14); `MatchmakingManager` and `MatchmakingQueue` use only what their constructors receive, apart from configuration, and a queue reaches its manager through `IQueueHost` (plan 15) | ~120 static manager and notifier call sites; the remaining cycles between managers; 3c items 5–7 (`ServerManager`/`GameManager`/bridge, `CustomGameManager`, then chat, friends, admin, Discord); several managers not converted at all (see C, Stage 3) |
 | 4 – Split `Game` | 4a done: the draft is a `DraftController` (state, phase loop, requests, one lock) that reaches the game through `IDraftHost` and waits on an injected `TimeProvider` (plans 01–04) | 4b–4d; `Game.cs` is 1,410 lines (was 1,997) |
 | 5 – Hygiene | `PatchAccountData` and the temp-account fallback done | Everything else |
 
-Tests: 520, all passing. New features mostly came with tests, and the tests show where the
+Tests: 597, all passing. New features mostly came with tests, and the tests show where the
 seams are missing: draft and character selection tests subclass `PvpGame(null)` to reach
 protected members (`DraftBotPickTest`, `DraftTradeTest`, `CharacterSelectionTest`,
 `QueuePenaltyIssueTest`).
@@ -59,7 +59,9 @@ initialization-order fragility, and no way to construct a subsystem in isolation
   the rest off through virtual hooks (`ShouldProcessAccolades`, `ShouldSendStats`,
   `GetFinalizeGameDelay`, `LogDodge`).
 - `MatchmakingQueue` (791 lines): queue bookkeeping + sub-type mask algebra + match
-  scoring orchestration + client notification composition.
+  scoring orchestration + client notification composition. Its constructor takes ten
+  parameters since plan 15, deliberately not hidden behind a parameter object: the split
+  in Stage 5 is the fix.
 - `AdminController` (820 lines, static) after the admin panel rework.
 - Growing: `GameLifecycleModule` (644 lines; custom game invites are ~180 of them) and
   `GroupModule` (589).
@@ -263,7 +265,7 @@ managers, without the tests changing again.
 **3b. Break the cycles** (each is a small change on its own). The pattern: the lower
 service exposes an instance event on its interface; the higher one takes the lower one in
 its constructor and subscribes there; the pre-initialized static is built the same way
-(`new MatchmakingManager(GroupManager.Instance, QueuePenaltyManager.Instance)`), so each pair is
+(`new GameManager(ServerManager.Instance, QueuePenaltyManager.Instance)`), so each pair is
 wired only to itself. No
 static events. `BindStaticInstances` runs every manager's static initializer
 (`RuntimeHelpers.RunClassConstructor`) before replacing any `Instance`: an initializer must
@@ -323,9 +325,9 @@ what it uses, replace static calls, update tests to `TestLobby`. Order:
    `ClientNotifier.Ambient` and `DB.Get().AccountDao`. `GroupManagerTest` builds one per
    test and needs no collection. The static forwarders and `*Core` methods stay until their
    callers are converted: `ChatManager`, `CustomGame`, `SoloGame`, `MapPickBanSession`,
-   `StatusController`, `DiscordLobbyUtils`, `GroupsTask`, `MatchmakingManager`,
-   `MatchmakingQueue` (which also takes `IGroupRegistry.Lock`), and tests
-   (`QueuePenaltyManager` left the list in plan 14). Two static reads are left besides configuration: `GroupMessages` looks up
+   `StatusController`, `DiscordLobbyUtils`, `GroupsTask`, and tests
+   (`QueuePenaltyManager` left the list in plan 14, `MatchmakingManager` and
+   `MatchmakingQueue` in plan 15). Two static reads are left besides configuration: `GroupMessages` looks up
    handles through `LobbyServerUtils.GetHandle` (`DB.Get()`), and request expiry uses
    `DateTime.UtcNow` until `GroupsTask` becomes a hosted service (3e).
    `QueuePenaltyManager`/`QueuePriorityManager` done 2026-11-15 (plan 14), converted as
@@ -335,12 +337,30 @@ what it uses, replace static calls, update tests to `TestLobby`. Order:
    events; `DiscordManager.Start` receives the container's penalty manager, so the audit
    does not depend on running after `BindStaticInstances`. `GameManager`,
    `MatchmakingModule` (through `LobbyServerProtocol`) and `MatchmakingManager` take
-   `IQueuePenaltyManager`. Static forwarders stay for `Game` (penalties ×3, priority ×1),
-   `AdminController` and `MatchmakingQueue` (priority ×2). `QueuePenaltyClockTest` and
+   `IQueuePenaltyManager`. Static forwarders stay for `Game` (penalties ×3, priority ×1) and
+   `AdminController`; the two `MatchmakingQueue` used went in plan 15. `QueuePenaltyClockTest` and
    `QueuePriorityManagerTest` build one per test on a `FakeTimeProvider`. Left as is:
    handles in log lines and the groupmate message come from `LobbyServerUtils.GetHandle`,
    and `Game.StopTime`, which `IssueQueuePenalties` compares with the manager's clock, is
    still set from `DateTime.UtcNow` until `Game` gets the clock (3d).
+   `MatchmakingManager`/`MatchmakingQueue` done 2026-11-15 (plan 15). The manager takes
+   `ISessionRegistry` (the leader's connection, which the plan had missed), `IGroupRegistry`,
+   `IQueuePenaltyManager`, `IQueuePriorityManager`, `IGameRegistry`, `IServerPool`,
+   `IClientNotifier`, `AccountDao`, `MatchHistoryDao` (now registered) and `TimeProvider`,
+   and creates its queues with them. A queue reaches its manager through the internal
+   `IQueueHost` (`Enabled`, `StartGameAsync`, `UpdateSelectedSubTypes`) instead of the
+   manager's statics, and passes its `AccountDao` to the matchmakers (their `DB.Get()`
+   convenience constructors are gone, and so is the static `GroupManager.Lock`, which only
+   the queue used). The lock order is
+   unchanged: `Update` takes `_queueUpdateRunning`, then the group lock twice, releasing it
+   before the host starts the game; the event handlers never take `_queueUpdateRunning`.
+   Forwarders without callers are gone; the rest stay for `Game`, `GameModeManager`,
+   `DiscordBotWrapper`, `StatusController`, `AdminController`, `CentralServer` and
+   `MatchmakingTask`. Static on purpose: `MatchmakingQueue.SelectMap` (also used by
+   `PvpGame`), the Prometheus metrics, sub type loading through `GameModeManager`
+   (configuration, Stage 5). `MatchmakingQueueTest` and `MatchmakingManagerTest` build one
+   per test with no collection; they replace `GroupMembersChangedTest` and
+   `QueueBlockAppliedTest`. `TestLobby` still hands out the static `MatchmakingManager`.
 5. `ServerManager`, `GameManager`, `GameServerKeyManager`, `BridgeServerProtocol`
    (resolved from DI like `LobbyServerProtocol`).
 6. `CustomGameManager` (static → instance, owning `CustomGameInvites`); custom game

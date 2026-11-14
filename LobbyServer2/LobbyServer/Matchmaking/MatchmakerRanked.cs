@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using CentralServer.LobbyServer.Character;
-using EvoS.Framework.DataAccess;
 using EvoS.Framework.DataAccess.Daos;
 using EvoS.Framework.Network.Static;
 using log4net;
@@ -27,14 +26,6 @@ public class MatchmakerRanked : MatchmakerBase
         : base(accountDao, gameType, subType)
     {
         _conf = conf;
-    }
-    
-    public MatchmakerRanked(
-        GameType gameType,
-        GameSubType subType,
-        Func<MatchmakingConfiguration> conf)
-        :this(DB.Get().AccountDao, gameType, subType, conf)
-    {
     }
 
     protected override bool IgnoreFiltering(List<MatchmakingGroup> queuedGroups, DateTime now)

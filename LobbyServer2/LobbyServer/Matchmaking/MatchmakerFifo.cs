@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using EvoS.Framework.DataAccess;
 using EvoS.Framework.DataAccess.Daos;
 using EvoS.Framework.Network.Static;
 using log4net;
@@ -19,13 +18,6 @@ public class MatchmakerFifo : MatchmakerBase
         GameType gameType,
         GameSubType subType)
         : base(accountDao, gameType, subType)
-    {
-    }
-    
-    public MatchmakerFifo(
-        GameType gameType,
-        GameSubType subType)
-        : base(DB.Get().AccountDao, gameType, subType)
     {
     }
         
