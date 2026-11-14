@@ -68,7 +68,8 @@ DirectoryServer thread) before the process dies.
    `RegisterGameClientRequest` → `SessionManager.OnPlayerConnect` promotes the connecting
    session to an active one; the group manager creates a solo group just before
    (`ISessionRegistry.OnSessionStarting`).
-3. Client interacts via ~75 registered message handlers (`LobbyServerProtocol` ctor).
+3. Client interacts via ~75 message handlers, registered by the `ILobbyModule`s that
+   `LobbyServerProtocol` composes in its constructor (doc 03).
 4. Queueing → matchmaking → `Game` orchestration over the bridge (docs 04–05).
 
 ## Deployment

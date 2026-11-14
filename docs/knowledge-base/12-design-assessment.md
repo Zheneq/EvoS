@@ -5,50 +5,54 @@ docs 01–11, why they matter, and a staged refactoring plan that respects the c
 that this is a live, working emulator (wire compatibility with an unmodifiable client and
 game server must be preserved).
 
-Last full review: 2026-11-13 (after the practice/tutorial, custom game invite, queue
-requirement and multilancer draft features). Per-step logs of the completed work were
-removed in that review; they are in the git history of this file.
+Last full review: 2026-11-15 (after Stage 4a and Stage 3a–3c through the matchmaking
+manager). Per-step logs of completed work are not kept here; they are in the git history
+of this file and of `docs/plans/`. What a completed step left behind that is still worth
+knowing is in section G; the resulting design is described in docs 03–06.
 
 ## A. Status at a glance
 
 | Stage | State | What is left |
 |-------|-------|--------------|
-| 1 – Handler modules | Done | `LobbyServerProtocol` registers no handlers; the draft ones moved to `DraftModule` (plan 02) |
-| 2 – `IClientNotifier` | Done | Nothing; the notifier no longer needs the concrete connection type (plan 10) |
-| 3 – De-static the managers | **Interfaces and shims**; one composition root (`LobbyServices`) and one test construction point (`TestLobby`) (plan 05); the server ↔ game cycle is broken (plan 06); `SessionManager` calls no other manager (plan 07); `GroupManager` calls nothing in matchmaking (plan 08); modules and `LobbyServerProtocol` reach the session, group, game and matchmaking managers only through injected interfaces (plan 09); nothing outside `LobbyServer/Session` depends on `LobbyServerProtocol` (plan 10); the client notifier is a registered service and `GameLifecycleModule` receives it (plan 12); `GroupManager` uses only what its constructor receives, apart from configuration (plan 13); `QueuePenaltyManager` and `QueuePriorityManager` are instances on an injected clock, and the penalty ↔ matchmaking cycle is broken (plan 14); `MatchmakingManager` and `MatchmakingQueue` use only what their constructors receive, apart from configuration, and a queue reaches its manager through `IQueueHost` (plan 15) | ~120 static manager and notifier call sites; the remaining cycles between managers; 3c items 5–7 (`ServerManager`/`GameManager`/bridge, `CustomGameManager`, then chat, friends, admin, Discord); several managers not converted at all (see C, Stage 3) |
-| 4 – Split `Game` | 4a done: the draft is a `DraftController` (state, phase loop, requests, one lock) that reaches the game through `IDraftHost` and waits on an injected `TimeProvider` (plans 01–04) | 4b–4d; `Game.cs` is 1,410 lines (was 1,997) |
+| 1 – Handler modules | Done | `LobbyServerProtocol` registers no handlers; the draft ones moved to `DraftModule` |
+| 2 – `IClientNotifier` | Done | Nothing; the notifier no longer needs the concrete connection type |
+| 3 – De-static the managers | 3a and 3b done; 3c done through the matchmaking manager (items 1–4): one composition root (`LobbyServices`), no cycles between the converted managers, modules and `LobbyServerProtocol` use injected interfaces only for them, nothing outside `LobbyServer/Session` has `LobbyServerProtocol` in a signature | ~120 static manager and notifier call sites, all in classes not converted yet; 3c items 5–7; 3d–3f; the defects in B9 |
+| 4 – Split `Game` | 4a done: the draft is a `DraftController` (state, phase loop, requests, one lock) that reaches the game through `IDraftHost` and waits on an injected `TimeProvider` | 4b–4d; `Game.cs` is 1,419 lines (was 1,997) |
 | 5 – Hygiene | `PatchAccountData` and the temp-account fallback done | Everything else |
 
 Tests: 597, all passing. New features mostly came with tests, and the tests show where the
-seams are missing: draft and character selection tests subclass `PvpGame(null)` to reach
-protected members (`DraftBotPickTest`, `DraftTradeTest`, `CharacterSelectionTest`,
-`QueuePenaltyIssueTest`).
+seams are still missing: character selection and penalty tests subclass `PvpGame(null)` or
+`Game` to reach protected members (`CharacterSelectionTest`, `QueuePenaltyIssueTest`), and
+no test runs a manager against a real connection's callbacks (doc 11), which is how the
+first defect in B9 got through.
 
 ## B. Shortcomings
 
 ### B1. Static singletons / global state (highest impact)
 
-Five managers (`SessionManager`, `GroupManager`, `ServerManager`, `GameManager`,
-`MatchmakingManager`) are instance classes behind interfaces, registered in DI, but each
-keeps a static `Instance` and a static forwarder for every method, and that static surface
-is what the code uses: ~80 `SessionManager.X`, ~45 `GroupManager.X`, ~40 `GameManager.X`,
-~30 `MatchmakingManager.X` call sites. Only `GroupModule`, `MatchmakingModule` and one call
-in `GameLifecycleModule` go through an injected interface; `LobbyServerProtocol` receives
-`ISessionRegistry` and never uses it.
+Seven managers are instance classes behind interfaces, registered in DI and built from
+constructor parameters: `SessionManager`, `GroupManager`, `ServerManager`, `GameManager`,
+`MatchmakingManager`, `QueuePenaltyManager`, `QueuePriorityManager`, plus the client
+notifier. Modules and `LobbyServerProtocol` reach them through injected interfaces. Each
+still keeps a static `Instance` and static forwarders for the callers that are not
+converted: ~55 `SessionManager.X`, ~10 each for `GroupManager`, `GameManager`,
+`ServerManager`, `MatchmakingManager` and `QueuePenaltyManager`, and 17
+`ClientNotifier.Get()` call sites — in `Game` and its subclasses, the managers below,
+Discord, the API controllers and the periodic tasks.
 
-Not converted at all: `CustomGameManager`,
-`FriendManager`, `GameServerKeyManager`, `PracticeManager`, `TutorialManager` (static
-classes); `ChatManager`, `DiscordManager`, `AdminManager`, `StatsApi` (`Get()`
-singletons); `DB.Get()` (~200 call
-sites); `EvosConfiguration`, `LobbyConfiguration` and `GameData` (static-lazy).
+Not converted at all: `CustomGameManager`, `FriendManager` (~25 call sites each),
+`GameServerKeyManager`, `PracticeManager`, `TutorialManager` (static classes);
+`ChatManager`, `DiscordManager`, `AdminManager`, `StatsApi` (`Get()` singletons);
+`DB.Get()` (~210 call sites); `EvosConfiguration`, `LobbyConfiguration` and `GameData`
+(static-lazy).
 
-Everything added since Stage 3 was written against the statics, including two new static
-managers. The half-converted state costs more than either end state: every manager method
-is declared four times (interface, static forwarder, explicit implementation, `*Core`),
-and the dependency graph is still hidden.
+The half-converted state costs more than either end state: a forwarded manager method is
+declared four times (interface, static forwarder, explicit implementation, `*Core`), and
+production runs two generations of each manager for a moment at startup (the
+pre-initialized `Instance` and the container's).
 
-Consequences: state leaks between tests (they share `X.Instance`), hidden dependencies,
-initialization-order fragility, and no way to construct a subsystem in isolation.
+Consequences for the unconverted part: state leaks between tests that share `X.Instance`,
+hidden dependencies, initialization-order fragility.
 
 ### B2. God classes
 
@@ -58,13 +62,13 @@ initialization-order fragility, and no way to construct a subsystem in isolation
   Discord/Elo/TrustWar/stats integration. `SoloGame` uses almost none of it and switches
   the rest off through virtual hooks (`ShouldProcessAccolades`, `ShouldSendStats`,
   `GetFinalizeGameDelay`, `LogDodge`).
-- `MatchmakingQueue` (791 lines): queue bookkeeping + sub-type mask algebra + match
+- `MatchmakingQueue` (819 lines): queue bookkeeping + sub-type mask algebra + match
   scoring orchestration + client notification composition. Its constructor takes ten
-  parameters since plan 15, deliberately not hidden behind a parameter object: the split
-  in Stage 5 is the fix.
+  parameters, deliberately not hidden behind a parameter object: the split in Stage 5 is
+  the fix.
 - `AdminController` (820 lines, static) after the admin panel rework.
-- Growing: `GameLifecycleModule` (644 lines; custom game invites are ~180 of them) and
-  `GroupModule` (589).
+- Growing: `GameLifecycleModule` (655 lines; custom game invites are ~180 of them) and
+  `GroupModule` (593).
 
 ### B3. Layering violations & naming drift
 
@@ -78,23 +82,16 @@ initialization-order fragility, and no way to construct a subsystem in isolation
 
 ### B4. Coupling to the concrete connection
 
-Resolved for the type (plan 10, 2026-11-14): `SessionManager.GetClientConnection` returns
-`IClientConnection` without a downcast, and no type outside `LobbyServer/Session` has a
-field, property, parameter or return type of `LobbyServerProtocol`
-(`ConcreteConnectionUsageTest`). `IClientConnection` grew the members the call sites used
-(`LeaveGame`, `OnGameAssigned`, `IsInGame`, `IsInCharacterSelect`, `IsInGroup`,
-`RefreshGroup`, `RefreshFriendList`, `SendSystemMessage(string)`, `Broadcast`);
-`LobbyServerProtocol`'s public surface is now exactly the interface. The group callbacks
-`OnJoinGroup`/`OnLeaveGroup`/`OnGroupDisbanded` it also gained were removed again in
-plan 12: the group manager sends those refreshes through `IClientNotifier`.
+Resolved for the type: `SessionManager.GetClientConnection` returns `IClientConnection`,
+and no type outside `LobbyServer/Session` has a field, property, parameter or return type
+of `LobbyServerProtocol` (`ConcreteConnectionUsageTest`; it cannot see locals, and the
+accept path in `CentralServer` and the registration in `LobbyServices` do name the type).
+`LobbyServerProtocol`'s public surface is exactly the interface. Queue selection and ready
+state are kept by the group registry, not read from connections (doc 06).
 
-Queue selection and ready state (`IsReady`, `SelectedGameType`, `GetSubTypeMask`,
-`SetGameType`) used to be read from each member's connection; since plan 11 the group
-registry keeps them (doc 06) and they are off the interface.
-
-The interface has 30 members. Role interfaces (`IGameParticipant`, `IQueueParticipant`, ...)
-are easier to cut once the `Game` split (Stage 4) has removed more members from it;
-revisit then.
+What is left: the interface has 31 members. Role interfaces (`IGameParticipant`,
+`IQueueParticipant`, ...) are easier to cut once the `Game` split (Stage 4) has removed
+more members from it; revisit then.
 
 ### B5. Concurrency
 
@@ -109,10 +106,13 @@ revisit then.
   iterated without the lock (`MatchmakingModule`, `GroupManager.GetGroupInfoCore`,
   `MatchmakingQueue`). `GetGroup`/`GetGroups` read the `ActiveGroups` dictionary without
   the lock too. Only the ready set is safe on its own (an immutable set swapped
-  atomically, plan 11).
+  atomically).
 - Sync-over-async (`Send` → `.GetAwaiter().GetResult()`), `async void`
   (`Game.OnServerDisconnect`, 15 in `DiscordManager`), periodic tasks started with
   `Task.Run` and `CancellationToken.None`.
+- Group notifications are sent while the group lock is held when the change comes through
+  a join (the leave half notifies inside the join's lock), and they block on socket
+  writes.
 - Time and delays hard-coded (`DateTime.Now`/`UtcNow`, `Task.Delay` in the
   `PvpGame`/`CustomGame` start flows and `ServerManager.DisconnectServer`).
 
@@ -140,6 +140,38 @@ dictionary because the field is not serialized.
 - `CustomGame` carries its own near-copies of `CheckIfAllSelected` (shadowed with `new`)
   and `IsCharacterUnavailable`.
 
+### B9. Known defects (review of 2026-11-15)
+
+Found when the work of plans 01–15 was reviewed. Plans for them are in
+[`docs/plans/`](../plans/), 16–19.
+
+- **Joining or leaving a group throws** (regression, commit `e401304`).
+  `GroupManager.OnLeaveGroup` refreshes the leaving player with
+  `IClientNotifier.BroadcastRefreshGroup`, which looks their group up through
+  `GetPlayerGroup`; that creates a solo group for an online player who has none, and the
+  join or leave in progress then adds the player a second time (`ArgumentException`, and
+  the player is left in two groups). Plan 16.
+- **A kicked player has no group** until something looks it up and the fallback in
+  `GetPlayerGroup` creates one, logging an error. Plan 17.
+- **An old socket closing after a reconnect removes the player from their group**:
+  `HandleClose` calls `LeaveGroup` even when the session belongs to a newer connection
+  (from reading; not reproduced). It also notifies the current game and clears custom game
+  invites for that account. Plan 17 covers the group part.
+- **Group changes notify in the middle of the change**, which is what makes the
+  create-on-read fallback dangerous. Plan 17 makes moves atomic and notifies afterwards;
+  the fallback stays.
+- **Leftovers in converted managers**: `MatchmakingManager.UpdateSelectedSubTypes`
+  refreshes through the leader's connection instead of the notifier; `GroupManager` asks
+  the notifier whether a player is online and reads `DateTime.UtcNow` for request expiry;
+  `Elo.UpdateConfidence` writes through `DB.Get()`. Plan 18.
+- **Startup depends on resolution order, and metric callbacks are registered per
+  instance**: managers subscribe to each other's events in their constructors, which works
+  only because `BindStaticInstances` resolves them all; `SessionManager` and
+  `MatchmakingQueue` each add a Prometheus callback per instance, so the discarded
+  pre-initialized instances also set the lobby size and queue size gauges. Plan 19.
+- **A player may be able to ban twice in one ban sub-phase** (from reading; not
+  reproduced; see the TODO in `DraftController.Ban`). No plan yet.
+
 ## C. What already points the right way (build on these)
 
 - The module pattern: per-connection `ILobbyModule`s composed in the connection
@@ -164,11 +196,11 @@ dictionary because the field is not serialized.
 |---------|-----------------|-----|-----------|
 | Practice, Tutorial (`SoloGame`) | `Game` subclass + static `PracticeManager`/`TutorialManager` + static `SoloGame.Start` | Reuses lifecycle well; exposes that base `Game` carries PvP-only behavior | Stage 4 (composition), Stage 3 (game factory replaces the static managers) |
 | Custom game invites | `CustomGameInvites` + handlers in `GameLifecycleModule` | Good | Own module once `CustomGameManager` is an instance (Stage 3) |
-| Group invite rework, `InviteRules` | `GroupModule`, shared static rules | Good | Done: hands out `IClientConnection` (plan 10) |
+| Group invite rework, `InviteRules` | `GroupModule`, shared static rules | Good | Done: hands out `IClientConnection` |
 | Multilancer / procedural draft, bot picks | `Game` + handlers on the connection | Worst fit: grew both halves of the split draft | Done: Stage 4a moved it into `DraftController` + `DraftModule` |
 | Queue requirements, `ProtocolPatcher` | Framework types + patch step in `SendImpl` | Good | B8 (cache protocol version) |
 | Asymmetric sub types | `AsymmetricSubType`, `MatchmakingQueue`, `GameModeManager` | OK; adds to `MatchmakingQueue` and config sprawl | Stage 5 |
-| Queue penalties (leave time, pardons) | `QueuePenaltyManager` (an instance since plan 14), state on `Game.PenalizedPlayers` | Well tested through `TestGame`; state lives in the wrong class | Stage 4c |
+| Queue penalties (leave time, pardons) | `QueuePenaltyManager` (an instance), state on `Game.PenalizedPlayers` | Well tested through `TestGame`; state lives in the wrong class | Stage 4c |
 | Admin panel | `AdminController` | Works; one 820-line static class | Split by area when controllers move to DI (Stage 3) |
 
 ## E. Roadmap
@@ -189,52 +221,40 @@ game factory) → 3e–3f (hosts, delete shims) → 5. Draft goes first because 
 actively changed code and needs almost nothing from the managers. Every step is one
 reviewable change with no behavior change unless stated.
 
-Step-by-step plans for the first fifteen actions (Stage 4a, then Stage 3a, 3b and 3c
-through the matchmaking manager) are in [`docs/plans/`](../plans/), numbered in
-execution order.
+Plans 01–15 (Stage 4a, then Stage 3a, 3b and 3c through the matchmaking manager) have
+been carried out and removed; they are in the git history of `docs/plans/`. That folder
+now holds the open plans, numbered in execution order: 16–19, the fixes for B9.
 
-Decisions taken on 2026-11-14:
+Decisions taken on 2026-11-14 and 2026-11-15:
 
 4. **`TimeProvider`** is the clock abstraction for converted classes; no project-defined
    `IClock`.
 5. **Queue selection state is split by owner**: game type and per-member ready state on
    `GroupInfo`; each player's requested sub type mask kept per player for the life of the
-   session, because the client never re-sends it after leaving a group (plan 11).
+   session and game type, because the client never re-sends it after leaving a group.
+   (Per game type was added during the work: the client keeps one selection per game
+   type and names the game type when it sends one.)
 6. **`QueuePenaltyManager` is converted as is**; splitting account-level blocks from
    game-level policy waits for Stage 4c.
+7. **A kick leaving the player without a group is a bug.** The create-on-read fallback in
+   `GetPlayerGroup` stays, for states that should not happen; group moves become atomic
+   with notifications sent afterwards, so that the fallback cannot run mid-move (plan 17).
 
 ### Stage 4a — `DraftController` (also finishes Stage 1)
 
-Done 2026-11-14 (plans 01–04); doc 04 describes the result.
+Done 2026-11-14; doc 04 describes the result: `DraftController` owns the draft state and
+the phase loop behind one per-draft lock, reaches its game through `IDraftHost`, waits on
+a `TimeProvider`, and takes client requests from `DraftModule`.
 
-- `DraftController` in `BridgeServer/` owns `RankedResolutionPhaseData`, the phase list,
-  the deck, sub-phase timing, bot picks and auto-lock on timeout. Created by `PvpGame` and
-  `CustomGame` only when the sub type has `RankedFreelancerSelection`; `Game.Draft` is
-  null otherwise.
-- The request side becomes methods on it — `Hover`, `Ban`, `Select`, `Trade` — taking
-  the account id and request data and returning success or a `LocalizationPayload`
-  failure. The handlers move to a `DraftModule` that only resolves `CurrentGame?.Draft`,
-  calls the method and sends the response.
-- One private per-game lock guards all draft state, on both the request side and the
-  phase loop. This is the one intended behavior change: it closes the acknowledged race.
-  `GetRankedResolutionPhaseData`/`SetRankedResolutionPhaseData`, `UpdatePlayersInDeck`
-  and `PlayersInDeck` stop being public.
-- What the controller needs from the game goes through a narrow interface (roster lookup,
-  send per-player snapshot, cancel match, connectivity check), so tests construct a
-  controller with a fake instead of subclassing `PvpGame`.
-- Time goes through an injected `TimeProvider` (default `TimeProvider.System`), which
-  lets tests run a whole draft without waiting.
-- `DraftPhasesTest`, `DraftBotPickTest`, `DraftTradeTest` move onto the controller; add
-  tests for the four request methods (wrong phase, not on deck, taken character, double
-  lock-in, fill roles, trade offer/accept/reject, trade with a bot).
-- Current behavior found by `DraftControllerTest` (plan 03). Fixed in plan 04: `Hover`, `Ban`
-  and `Select` threw `NullReferenceException` for an account with no slot in the game; they
-  now fail like `Trade` does. Kept as is for now:
-  - A `Select` that fails because the player is not on deck (or the character is taken)
-    still sets the player's intention to that character and marks it `Selected` in
-    `UnselectedPlayerStates`.
-  - The trade sub-phase is monitored with an empty placeholder slot, which counts as
-    human-controlled, so it always lasts its full timeout, even with only bots drafting.
+Behavior that `DraftControllerTest` pins down and that may be wrong, kept as is for now:
+
+- A `Select` that fails because the player is not on deck (or the character is taken)
+  still sets the player's intention to that character and marks it `Selected` in
+  `UnselectedPlayerStates`.
+- The trade sub-phase is monitored with an empty placeholder slot, which counts as
+  human-controlled, so it always lasts its full timeout, even with only bots drafting.
+
+Not pinned by a test: a possible double ban in one sub-phase (B9).
 
 ### Stage 3 — Finish dependency injection
 
@@ -248,119 +268,43 @@ modules, API controllers, periodic tasks → any of the above
 
 Signals in the other direction are events, not references.
 
-**3a. Composition root.** One `AddLobbyServices(IServiceCollection)` used by
-`CentralServer.Init`. The admin and user API servers build their own `WebApplication`s,
-so they register the same singleton *instances* from the main container. In `Tests/Lib`,
-a `TestLobby` helper builds a fresh graph per test (mock DAOs, `RecordingClientNotifier`),
-replacing the shared `X.Instance` and `ClientNotifierScope`.
+**3a. Composition root.** Done, except for the API servers, which move to 3e (their
+controllers are static classes that cannot consume registrations yet).
+`LobbyServices.AddLobbyServices` holds the registrations, and
+`LobbyServices.BindStaticInstances` the transitional `X.Instance` assignments, which 3f
+deletes. Tests build modules, connections and the protocol through `TestLobby`; it still
+hands out the shared `X.Instance`s and becomes a per-test graph when the remaining
+managers are converted. Tests of a converted manager already build their own.
 
-Done 2026-11-14 (plan 05), except for the API servers, which move to 3e: their
-controllers are static classes that cannot consume registrations yet.
-`LobbyServices.AddLobbyServices` holds the registrations and
-`LobbyServices.BindStaticInstances` the transitional `X.Instance` assignments (3f deletes
-it). All tests build modules, connections and the protocol through `TestLobby`, which still
-hands out the shared `X.Instance`s; it becomes a per-test graph as 3c converts the
-managers, without the tests changing again.
+**3b. Break the cycles.** Done; G describes the pattern.
 
-**3b. Break the cycles** (each is a small change on its own). The pattern: the lower
-service exposes an instance event on its interface; the higher one takes the lower one in
-its constructor and subscribes there; the pre-initialized static is built the same way
-(`new GameManager(ServerManager.Instance, QueuePenaltyManager.Instance)`), so each pair is
-wired only to itself. No
-static events. `BindStaticInstances` runs every manager's static initializer
-(`RuntimeHelpers.RunClassConstructor`) before replacing any `Instance`: an initializer must
-see the other managers' pre-initialized instances, and without an explicit static
-constructor the runtime may run it as late as the first `Instance` assignment.
-
-| Cycle | Today | Break |
-|-------|-------|-------|
-| Server ↔ Game | `ServerManager.AddServer` calls `GameManager.ReconnectServer` | Done (plan 06): `IServerPool.OnServerReconnected` event, raised still under the pool lock; `GameManager(IServerPool)` subscribes |
-| Session ↔ Group | `SessionManager` creates the solo group on connect; `GroupManager` reads connections | First half done (plan 07): `ISessionRegistry.OnSessionStarting`, raised where `CreateGroup` was called; `GroupManager(ISessionRegistry)` creates the solo group without the join side effects, which also ended the "missing leader" error logged at every login. The unused static `OnPlayerConnected`/`OnPlayerDisconnected` were deleted. Second half done (plan 13): `GroupManager` reads connections through the injected `ISessionRegistry` |
-| Group ↔ Matchmaking | `GroupManager` removes groups from the queue | Done (plan 08): `IGroupRegistry.OnMembersChanged`, raised where the queue removal was; `MatchmakingManager(IGroupRegistry)` dequeues the group and re-filters its sub types. `UpdateSelectedSubTypes` and the left-the-queue notifications moved to `MatchmakingManager`. A promotion now raises the event too (it used to leave a queued group in the queue when the sub-type mask did not change) |
-| Penalty ↔ Matchmaking | `QueuePenaltyManager` removes the group from the queue | Done in 3c with the penalty service conversion (plan 14), not in 3b: a static event would be handled by two generations of instances during startup. `IQueuePenaltyManager.QueueBlockApplied` is raised where the queue removal was (any block but a pardon); `MatchmakingManager(IGroupRegistry, IQueuePenaltyManager)` looks up the player's group and removes it from the queue |
-| Session → Game | `CreateSession` asks `GameManager` whether to keep the token; shutdown calls `StopAllGames` | Done (plan 07): `CreateSession(..., hasLiveGame)`, the directory server asks `GameManager`; `CentralServer.Stop` calls `StopAllGames` before `OnServerShutdown` |
+| Cycle | Was | Now |
+|-------|-----|-----|
+| Server ↔ Game | `ServerManager.AddServer` called `GameManager.ReconnectServer` | `IServerPool.OnServerReconnected`; the game registry subscribes |
+| Session ↔ Group | `SessionManager` created the solo group on connect | `ISessionRegistry.OnSessionStarting`; the group registry subscribes |
+| Group ↔ Matchmaking | `GroupManager` removed groups from the queue | `IGroupRegistry.OnMembersChanged` and `OnGameTypeChanged`; the matchmaking manager subscribes and owns `UpdateSelectedSubTypes` |
+| Penalty ↔ Matchmaking | `QueuePenaltyManager` removed the group from the queue | `IQueuePenaltyManager.QueueBlockApplied`; the matchmaking manager subscribes |
+| Session → Game | `CreateSession` asked `GameManager`; shutdown called `StopAllGames` | `CreateSession(..., hasLiveGame)`, answered by the directory server; `CentralServer.Stop` stops the games first |
 
 **3c. Convert consumers, bottom-up.** For each class: add constructor parameters for
-what it uses, replace static calls, update tests to `TestLobby`. Order:
+what it uses, replace static calls, give it tests that build it directly. Order:
 
-1. Remaining modules and `LobbyServerProtocol` itself (`LoginModule`, `ChatModule`,
-   `FriendModule`, `CharacterModule`, `AdminModule`, the static leftovers in
-   `MatchmakingModule`/`GameLifecycleModule`/`GroupModule`).
-   Done 2026-11-14 for the managers that have interfaces (plan 09): modules and
-   `LobbyServerProtocol` take `ISessionRegistry`, `IGroupRegistry`, `IGameRegistry` and
-   `IMatchmakingManager` in their constructors; `OnPlayerConnect`/`OnPlayerDisconnect` are
-   on `ISessionRegistry` and `SessionToken` on `IClientConnection`. The four lines that
-   still needed the static lookup moved to the injected registry in plan 10. Calls to
-   managers that are still static classes (`CustomGameManager`, `FriendManager`,
+1. Modules and `LobbyServerProtocol`. Done for the managers that have interfaces; calls
+   to managers that are still static (`CustomGameManager`, `FriendManager`,
    `ChatManager`, ...) move when those are converted.
-2. `IClientConnection` grows the members listed in B4 so that nothing needs the concrete
-   type; queue selection and ready state move from `MatchmakingModule` to group/session
-   state that `GroupManager` owns, which removes its reads of member connections.
-   First half done 2026-11-14 (plan 10): `GetClientConnection` returns
-   `IClientConnection` everywhere, the delegating properties and other unused members of
-   `LobbyServerProtocol` are gone, and `ConcreteConnectionUsageTest` keeps it that way.
-   Second half done 2026-11-14 (plan 11): the game type and ready flags are on `GroupInfo`,
-   each player's requested sub type mask is kept by `GroupManager`, and `GroupManager`
-   reads a member's connection only for `IsInGame`/`CurrentGame` in `GetMemberData`.
-3. `ClientNotifier` becomes an injected instance.
-   Done 2026-11-14 (plan 12): `SessionManagerClientNotifier` takes `ISessionRegistry` and is
-   registered as the `IClientNotifier` singleton; `BindStaticInstances` installs it as
-   `ClientNotifier.Get()`, so the static access point and injected consumers share one
-   object. `LobbyServerProtocol` passes it to `GameLifecycleModule`. The 40 other
-   `ClientNotifier.Get()` calls are in classes not converted yet and move with them.
-   Shared objects that take a notifier while tests still swap the global one
-   (`TestLobby` now; the pre-initialized `X.Instance`s in the next steps) get
-   `ClientNotifier.Ambient`, which forwards each call to the current `Get()`. 3f deletes
-   `Ambient`, `Get`/`Set`/`Reset` and `ClientNotifierScope`.
-   The notifier's `NotifyJoinedGroup`/`NotifyLeftGroup`/`NotifyGroupDisbanded` and the
-   connection callbacks behind them are gone: `GroupManager` calls
-   `MarkFriendListForUpdate` (and `BroadcastRefreshGroup` for the player who left)
-   itself. The callbacks also cleared the ready flag, which `GroupInfo.RemovePlayer`
-   already does.
-4. `GroupManager`, then `QueuePenaltyManager`/`QueuePriorityManager` (static → instance),
-   then `MatchmakingManager` with `MatchmakingQueue`.
-   `GroupManager` done 2026-11-14 (plan 13), the template for the others: it takes
-   `ISessionRegistry`, `IClientNotifier` and `AccountDao` (now registered in
-   `AddLobbyServices`), and the pre-initialized `Instance` gets `SessionManager.Instance`,
-   `ClientNotifier.Ambient` and `DB.Get().AccountDao`. `GroupManagerTest` builds one per
-   test and needs no collection. The static forwarders and `*Core` methods stay until their
-   callers are converted: `ChatManager`, `CustomGame`, `SoloGame`, `MapPickBanSession`,
-   `StatusController`, `DiscordLobbyUtils`, `GroupsTask`, and tests
-   (`QueuePenaltyManager` left the list in plan 14, `MatchmakingManager` and
-   `MatchmakingQueue` in plan 15). Two static reads are left besides configuration: `GroupMessages` looks up
-   handles through `LobbyServerUtils.GetHandle` (`DB.Get()`), and request expiry uses
-   `DateTime.UtcNow` until `GroupsTask` becomes a hosted service (3e).
-   `QueuePenaltyManager`/`QueuePriorityManager` done 2026-11-15 (plan 14), converted as
-   is: `QueuePenaltyManager(AccountDao, IGroupRegistry, IClientNotifier, TimeProvider)` and
-   `QueuePriorityManager(TimeProvider)` (`TimeProvider.System` is now registered), the
-   pre-initialized `Instance`s built like `GroupManager`'s. Their events are instance
-   events; `DiscordManager.Start` receives the container's penalty manager, so the audit
-   does not depend on running after `BindStaticInstances`. `GameManager`,
-   `MatchmakingModule` (through `LobbyServerProtocol`) and `MatchmakingManager` take
-   `IQueuePenaltyManager`. Static forwarders stay for `Game` (penalties ×3, priority ×1) and
-   `AdminController`; the two `MatchmakingQueue` used went in plan 15. `QueuePenaltyClockTest` and
-   `QueuePriorityManagerTest` build one per test on a `FakeTimeProvider`. Left as is:
-   handles in log lines and the groupmate message come from `LobbyServerUtils.GetHandle`,
-   and `Game.StopTime`, which `IssueQueuePenalties` compares with the manager's clock, is
-   still set from `DateTime.UtcNow` until `Game` gets the clock (3d).
-   `MatchmakingManager`/`MatchmakingQueue` done 2026-11-15 (plan 15). The manager takes
-   `ISessionRegistry` (the leader's connection, which the plan had missed), `IGroupRegistry`,
-   `IQueuePenaltyManager`, `IQueuePriorityManager`, `IGameRegistry`, `IServerPool`,
-   `IClientNotifier`, `AccountDao`, `MatchHistoryDao` (now registered) and `TimeProvider`,
-   and creates its queues with them. A queue reaches its manager through the internal
-   `IQueueHost` (`Enabled`, `StartGameAsync`, `UpdateSelectedSubTypes`) instead of the
-   manager's statics, and passes its `AccountDao` to the matchmakers (their `DB.Get()`
-   convenience constructors are gone, and so is the static `GroupManager.Lock`, which only
-   the queue used). The lock order is
-   unchanged: `Update` takes `_queueUpdateRunning`, then the group lock twice, releasing it
-   before the host starts the game; the event handlers never take `_queueUpdateRunning`.
-   Forwarders without callers are gone; the rest stay for `Game`, `GameModeManager`,
-   `DiscordBotWrapper`, `StatusController`, `AdminController`, `CentralServer` and
-   `MatchmakingTask`. Static on purpose: `MatchmakingQueue.SelectMap` (also used by
-   `PvpGame`), the Prometheus metrics, sub type loading through `GameModeManager`
-   (configuration, Stage 5). `MatchmakingQueueTest` and `MatchmakingManagerTest` build one
-   per test with no collection; they replace `GroupMembersChangedTest` and
-   `QueueBlockAppliedTest`. `TestLobby` still hands out the static `MatchmakingManager`.
+2. Nothing needs the concrete connection type; queue selection and ready state are owned
+   by the group registry. Done.
+3. `ClientNotifier` is an injected service. Done. The static `ClientNotifier.Get()`
+   remains for the 17 call sites in classes not converted yet.
+4. `GroupManager`, `QueuePenaltyManager`/`QueuePriorityManager`, `MatchmakingManager` with
+   `MatchmakingQueue`. Done, with the leftovers and defects listed in B9. Static
+   forwarders stay for `Game`, `CustomGame`, `SoloGame`, `ChatManager`,
+   `MapPickBanSession`, `GameModeManager`, Discord, `StatusController`, `AdminController`,
+   `CentralServer` and the periodic tasks. Still static inside them besides
+   configuration: `GroupMessages` and log lines look handles up through
+   `LobbyServerUtils.GetHandle` (`DB.Get()`), and `Game.StopTime`, which the penalty
+   manager compares with its own clock, is set from `DateTime.UtcNow` until `Game` gets
+   the clock (3d).
 5. `ServerManager`, `GameManager`, `GameServerKeyManager`, `BridgeServerProtocol`
    (resolved from DI like `LobbyServerProtocol`).
 6. `CustomGameManager` (static → instance, owning `CustomGameInvites`); custom game
@@ -379,9 +323,10 @@ use. An `IGameFactory` creates `PvpGame`, `CustomGame`, `PracticeGame` and
 (`AdminController` split by area: players, games, servers, moderation). The four periodic
 tasks become hosted services with a cancellation token tied to shutdown.
 
-**3f. Delete the shims.** Remove static forwarders and `Instance`, rename `*Core` back,
-drop the explicit interface implementations. Prometheus metric objects stay static
-(they cannot be registered twice).
+**3f. Delete the shims.** Remove static forwarders, `Instance` and
+`BindStaticInstances`, rename `*Core` back, drop the explicit interface implementations;
+`ClientNotifier.Ambient`, `Get`/`Set`/`Reset` and `ClientNotifierScope` go with them.
+Prometheus metric objects stay static (they cannot be registered twice).
 
 Scope notes:
 - `DB.Get()`: a class converted in 3c/3d takes the DAOs it uses through its constructor.
@@ -428,7 +373,7 @@ Scope notes:
 ## F. Rules for new code until the roadmap is done
 
 - New stateful logic is an instance class with constructor parameters, registered in
-  `CentralServer.Init`; no new static managers and no new `Get()` singletons.
+  `LobbyServices.AddLobbyServices`; no new static managers and no new `Get()` singletons.
 - New handlers go into a module; modules take interfaces, not `X.Instance`.
 - Do not hand out or accept `LobbyServerProtocol` outside `LobbyServer/Session`; grow
   `IClientConnection` or use `IClientNotifier`. `ConcreteConnectionUsageTest` fails on
@@ -450,3 +395,27 @@ Scope notes:
   claim the same message.
 - Manager `Instance`s are pre-initialized so that tests work without `CentralServer.Init`;
   `TestLobby` hands them out until 3c gives it a per-test graph.
+- How a cycle between managers is broken: the lower service exposes an instance event on
+  its interface; the higher one takes the lower one in its constructor and subscribes
+  there. No static events — during startup two generations of instances exist, and a
+  static event would be handled by both. The pre-initialized `Instance` is built the same
+  way from the other managers' `Instance`s, so each generation is wired only to itself.
+- `BindStaticInstances` runs every manager's static initializer
+  (`RuntimeHelpers.RunClassConstructor`) before replacing any `Instance`: an initializer
+  must see the other managers' pre-initialized instances, and the runtime may otherwise
+  run it as late as the first `Instance` assignment.
+- Shared objects that take a notifier while tests still swap the global one (the
+  pre-initialized `Instance`s, `TestLobby`) get `ClientNotifier.Ambient`, which forwards
+  each call to the current `ClientNotifier.Get()`, so a `ClientNotifierScope` reaches them.
+- `DiscordManager.Start` receives the container's penalty manager, so the penalty audit
+  does not depend on starting after `BindStaticInstances`.
+- Matchmaking lock order: `Update` takes `_queueUpdateRunning`, then the group lock twice,
+  releasing it before the host starts the game; the group and penalty event handlers never
+  take `_queueUpdateRunning`.
+- Static on purpose in matchmaking: `MatchmakingQueue.SelectMap` (also used by `PvpGame`),
+  the Prometheus metric objects, sub type loading through `GameModeManager`
+  (configuration, Stage 5).
+- A promotion raises `OnMembersChanged` like a join or a leave, so a queued group leaves
+  the queue when its leader changes.
+- A session's solo group is created without the join side effects (no notifications, no
+  sub type filtering): the player is not online yet.

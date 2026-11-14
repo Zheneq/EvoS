@@ -11,8 +11,8 @@ draft interactions, error/feedback reporting.
 | Class | Location | Notes                                                                                                                                                                                                                                                                                                                                                                                  |
 |-------|----------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | `WebSocketBehaviorBase<TMessage>` | `LobbyServer2/WebSocketBehaviorBase.cs` | Generic websocket connection base: receive loop, typed handler registry (`RegisterHandler<T>`), serialized sends with websocket-sharp-compatible fragmentation, per-connection log context. One static `Connections` registry per closed generic type                                                                                                                                  |
-| `LobbyServerProtocol` | `LobbyServer2/LobbyServer/LobbyServerProtocol.cs` | Connection identity (`AccountId`, `SessionToken`), `CurrentGame` pointer, transport plumbing (`Send(WebSocketMessage)`, `Broadcast`, per-connection message patching via `ProxyPatcher` and `ProtocolPatcher`). Implements `IClientConnection` and `IHandlerRegistry`; its public surface is exactly `IClientConnection`, and nothing outside `LobbyServer/Session` names the concrete type (`ConcreteConnectionUsageTest`). Registers no handlers itself: every message handler is in one of the `ILobbyModule`s it composes (`Login`, `Chat`, `Store`, `Telemetry`, `Account`, `Group`, `Friend`, `Matchmaking`, `GameLifecycle`, `Draft`, `Character`, `Admin`) |
-| `SessionManager` | `LobbyServer2/LobbyServer/Session/SessionManager.cs` | Static session registry: `SessionInfos` (active), `ConnectingSessions` (login issued, WS not yet up, 30s expiry), `DisconnectedSessionInfos` (reconnect window, 10 min). Also Prometheus lobby gauges                                                                                                                                                                                  |
+| `LobbyServerProtocol` | `LobbyServer2/LobbyServer/LobbyServerProtocol.cs` | Connection identity (`AccountId`, `SessionToken`), `CurrentGame` pointer, transport plumbing (`Send(WebSocketMessage)`, `Broadcast`, per-connection message patching via `ProxyPatcher` and `ProtocolPatcher`). Implements `IClientConnection` and `IHandlerRegistry`; its public surface is exactly `IClientConnection`, and no signature outside `LobbyServer/Session` mentions the concrete type (`ConcreteConnectionUsageTest`; `CentralServer` and `LobbyServices` construct and register it). Registers no handlers itself: every message handler is in one of the `ILobbyModule`s it composes (`Login`, `Chat`, `Store`, `Telemetry`, `Account`, `Group`, `Friend`, `Matchmaking`, `GameLifecycle`, `Draft`, `Character`, `Admin`) |
+| `SessionManager` | `LobbyServer2/LobbyServer/Session/SessionManager.cs` | Session registry, an instance behind `ISessionRegistry` (static forwarders remain for callers not converted yet): `SessionInfos` (active), `ConnectingSessions` (login issued, WS not yet up, 30s expiry), `DisconnectedSessionInfos` (reconnect window, 10 min). Also Prometheus lobby gauges                                                                                                                                                                                  |
 | `AdminManager` | `LobbyServer2/LobbyServer/AdminManager.cs` | Singleton; ban/mute penalty bookkeeping, admin action events, muted-refresh loop                                                                                                                                                                                                                                                                                                       |
 | `UsernameRequestManager` | `LobbyServer2/LobbyServer/UsernameRequestManager.cs` | Create account requests (approved via admin API)                                                                                                                                                                                                                                                                                                                                       |
 | `CrashReportManager`, `AccoladeUtils`, etc. | `LobbyServer2/LobbyServer/Utils/` | Support utilities                                                                                                                                                                                                                                                                                                                                                                      |
@@ -47,7 +47,7 @@ Token generation is weak by design (`GenerateToken` = GUID string hashcode); tok
 session-scoped, not secrets equivalent to passwords, but the TODO in
 `DirectoryServer.HandleReconnection` acknowledges hijack potential.
 
-## LobbyServerProtocol anatomy (the god class)
+## Handler groups (formerly the `LobbyServerProtocol` god class)
 
 Handler groups. They were all instance methods of this class; each group now lives in an
 `ILobbyModule` (see the table above), and some details below predate that move:
@@ -75,8 +75,12 @@ broadcast by iterating `SessionManager` connections.
 
 ## Observations
 
-- The class mixes **transport identity** (a live websocket) with **player domain logic**
-  (purchases, friends, draft) and **fan-out orchestration** (broadcasts to other players).
+- `LobbyServerProtocol` used to mix transport identity with player domain logic and
+  fan-out to other players. The domain logic is in the modules now; what the connection
+  still carries beyond transport is the refresh and game callbacks other code calls on it
+  through `IClientConnection` (31 members; doc 12, B4).
+- `HandleClose` cleans up for four subsystems inline, and does so even when the closing
+  socket is an old one whose session a newer connection has taken over (doc 12, B9).
 - Cross-links are pervasive: `LobbyServerProtocol` and the managers call each other in both
   directions. The connection and its modules reach the session, group, game and matchmaking
   managers through injected interfaces (`CustomGameManager` and the other managers that are

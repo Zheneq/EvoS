@@ -659,6 +659,10 @@ public class DraftController(IDraftHost host, TimeProvider timeProvider = null)
             List<RankedResolutionPlayerState> playersOnDeck = RankedResolutionPhaseData.PlayersOnDeck;
             int deckIndex = playersOnDeck.FindIndex(p => p.PlayerId == player.PlayerId);
 
+            // TODO A player may be able to ban twice in one sub-phase (from reading the code, not reproduced).
+            // After a ban the player stays on deck (as Unselected) and the sub-phase stays open until the phase
+            // loop takes the lock to close it, so a second request arriving in between passes the checks below.
+            // Select rejects a second lock-in; here it would take a check that the deck entry is still Selected.
             HashSet<CharacterType> usedCharacterTypes = GetUsedCharacterTypes();
             CharacterType characterType = selection;
             if (deckIndex >= 0 && !usedCharacterTypes.Contains(characterType)) // TODO you can still lock in a duplicate by timing out

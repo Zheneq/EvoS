@@ -20,7 +20,8 @@ manager refreshes the group with a ready-state reset. (Until 2026-11-14 a promot
 re-filtered the sub types, so a queued group stayed queued when the mask did not change.)
 Client notifications go out through `IClientNotifier` (friend list and group refreshes,
 system messages); a connection refreshing its group reads it back from the group
-registry. A member's ready flag is cleared by `GroupInfo.RemovePlayer`, so it never
+registry. The notifications for the leave half of a move are sent before the player is
+added to their new group, and under the group lock when the move is a join. A member's ready flag is cleared by `GroupInfo.RemovePlayer`, so it never
 carries over into the next group. (Until 2026-11-14 the manager called
 `OnJoinGroup`/`OnLeaveGroup`/`OnGroupDisbanded` on the connection, which also cleared the
 flag.)
@@ -33,8 +34,7 @@ each member's connection):
   `IGroupRegistry.OnGameTypeChanged`, on which matchmaking filters the group's sub types
   again (doc 05). A session starts with `PvP`. A player who
   leaves a group, or is kicked, continues with that group's game type: the manager remembers
-  it until the player is in a group again, so a kicked player, who has no group until
-  something asks for one, is still told the right game type.
+  it until the player is in a group again.
 - **Ready flags** — per member on `GroupInfo`. Leaving the group clears the flag; a
   disconnecting player leaves their group (`LobbyServerProtocol.HandleClose`), so
   disconnecting clears it too.
@@ -47,6 +47,18 @@ each member's connection):
   server changes their game type, e.g. when they leave a group. Until 2026-11-14 the
   server kept a single mask and applied it to whatever the game type was then, so a
   selection made for one game type could be read as another game type's sub types.
+
+Known defects (doc 12, B9; plans 16–17 in `docs/plans/`):
+
+- Joining or leaving a group currently throws. The refresh sent to the leaving player
+  (`BroadcastRefreshGroup`) looks their group up while they have none, and
+  `GetPlayerGroup` creates a solo group for an online player without one — a fallback for
+  states that should not happen. The move in progress then adds the player a second time.
+- A kick only removes the player from the group. They have no group until that fallback
+  creates one, with an error in the log. This is a bug, not the design: a kicked player
+  should be moved straight into a solo group.
+- `HandleClose` makes the player leave their group even when the closing socket is an old
+  one and the account already has a new session (from reading; not reproduced).
 
 Invite flow is split awkwardly: `GroupModule.HandleGroupInviteRequest` (validation,
 blocked users, pings) → `GroupManager.CreateGroupRequest` → recipient's

@@ -86,6 +86,16 @@
 - `ChatManager`, `ServerManager`/`GameManager` beyond server reconnection,
   `BridgeServerProtocol`, the API controllers, Discord.
 - `SessionManager` beyond the narrow cases above.
+- Managers against a real connection. Manager tests use `RecordingClientNotifier`, module
+  tests use `RecordingClientConnection`; neither calls back into the managers the way
+  `LobbyServerProtocol` does (its group refresh looks the group up again). Nothing runs a
+  group change through `LobbyServerProtocol`'s own callbacks, which is how the join/leave
+  defect in doc 12, B9 passed the suite.
+- Concurrency of the group manager, and what a kicked player's state is afterwards
+  (`QueueSelectionStateTest.MemberKicked_KeepsGroupsGameType` asserts the current,
+  defective, "no group" state).
+
+## Notes on shared static state in tests
 
 Fixed race: every `MatchmakingQueue` constructor loads sub types through
 `GameModeManager.LoadGameSubTypes`, which records each sub type's bans setting in a static
@@ -98,17 +108,21 @@ also writes to Prometheus' default registry (a before-collect callback, kept in 
 `ConcurrentBag`, and its labeled metric children), which is thread-safe; the callbacks of
 test-built queues stay registered for the rest of the run.
 
-Root causes:
+## Root causes of the gaps
 
-1. Static managers with process-wide state and cross-calls. Tests reach them through
-   `X.Instance`, which every test in the process shares, so state can leak between tests
-   and a subsystem cannot be built in isolation.
+
+1. Static managers with process-wide state and cross-calls. The converted ones
+   (`GroupManager`, the queue penalty and priority managers, `MatchmakingManager` with its
+   queues, `ServerManager`/`GameManager` for reconnection) are built per test. The rest,
+   and every test that goes through `TestLobby`, still share `X.Instance`, so state can
+   leak between those tests.
 2. `Game` is reachable only by subclassing it and driving protected members, with a null
    server.
 3. `DB.Get()` / `EvosConfiguration` / `GameWideData` static access inside business logic.
 4. Time (`DateTime.Now/UtcNow`) and `Task.Delay` used directly (start flows, server
    shutdown delays; the draft is on `TimeProvider` now).
 
-Doc 12 addresses these in order: `DraftController` with an injected delay (Stage 4a),
-constructor injection everywhere with a per-test `TestLobby` graph replacing the shared
-`Instance`s (Stage 3), and the rest of the `Game` split (Stage 4b–4d).
+Doc 12 addresses these in order: the draft is done (Stage 4a: `DraftController` on a
+`TimeProvider`); constructor injection everywhere with a per-test `TestLobby` graph
+replacing the shared `Instance`s is under way (Stage 3); the rest of the `Game` split
+follows (Stage 4b–4d).
