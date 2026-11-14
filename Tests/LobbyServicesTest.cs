@@ -1,5 +1,6 @@
 using System.Net;
 using CentralServer;
+using CentralServer.LobbyServer;
 using CentralServer.LobbyServer.Group;
 using CentralServer.LobbyServer.Matchmaking;
 using CentralServer.LobbyServer.Session;
@@ -18,14 +19,15 @@ namespace Tests;
 /// </summary>
 public class LobbyServicesTest(ITestOutputHelper output) : EvosTest(output)
 {
-    // Their dependencies are registered, the clock among them. Not resolving the whole protocol: building a second
-    // MatchmakingManager while another test builds the static one races on GameModeManager's subtype bans.
+    // Everything a connection needs can be built from the container, and so can the services that only the static
+    // instances are bound to. Building the container's MatchmakingManager while other tests build the static one
+    // also covers loading sub types concurrently.
     [Fact]
-    public void QueueManagers_Resolve()
+    public void Services_Resolve()
     {
         using ServiceProvider services = new ServiceCollection().AddLobbyServices().BuildServiceProvider();
 
-        Assert.NotNull(services.GetRequiredService<IQueuePenaltyManager>());
+        Assert.NotNull(services.GetRequiredService<LobbyServerProtocol>());
         Assert.NotNull(services.GetRequiredService<IQueuePriorityManager>());
     }
 

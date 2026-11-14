@@ -15,7 +15,7 @@ removed in that review; they are in the git history of this file.
 |-------|-------|--------------|
 | 1 – Handler modules | Done | `LobbyServerProtocol` registers no handlers; the draft ones moved to `DraftModule` (plan 02) |
 | 2 – `IClientNotifier` | Done | Nothing; the notifier no longer needs the concrete connection type (plan 10) |
-| 3 – De-static the managers | **Interfaces and shims**; one composition root (`LobbyServices`) and one test construction point (`TestLobby`) (plan 05); the server ↔ game cycle is broken (plan 06); `SessionManager` calls no other manager (plan 07); `GroupManager` calls nothing in matchmaking (plan 08); modules and `LobbyServerProtocol` reach the session, group, game and matchmaking managers only through injected interfaces (plan 09); nothing outside `LobbyServer/Session` depends on `LobbyServerProtocol` (plan 10); the client notifier is a registered service and `GameLifecycleModule` receives it (plan 12); `GroupManager` uses only what its constructor receives, apart from configuration (plan 13) | ~170 static call sites; the remaining cycles between managers; several managers not converted at all (see C, Stage 3) |
+| 3 – De-static the managers | **Interfaces and shims**; one composition root (`LobbyServices`) and one test construction point (`TestLobby`) (plan 05); the server ↔ game cycle is broken (plan 06); `SessionManager` calls no other manager (plan 07); `GroupManager` calls nothing in matchmaking (plan 08); modules and `LobbyServerProtocol` reach the session, group, game and matchmaking managers only through injected interfaces (plan 09); nothing outside `LobbyServer/Session` depends on `LobbyServerProtocol` (plan 10); the client notifier is a registered service and `GameLifecycleModule` receives it (plan 12); `GroupManager` uses only what its constructor receives, apart from configuration (plan 13); `QueuePenaltyManager` and `QueuePriorityManager` are instances on an injected clock, and the penalty ↔ matchmaking cycle is broken (plan 14) | ~170 static call sites; the remaining cycles between managers; several managers not converted at all (see C, Stage 3) |
 | 4 – Split `Game` | 4a done: the draft is a `DraftController` (state, phase loop, requests, one lock) that reaches the game through `IDraftHost` and waits on an injected `TimeProvider` (plans 01–04) | 4b–4d; `Game.cs` is 1,410 lines (was 1,997) |
 | 5 – Hygiene | `PatchAccountData` and the temp-account fallback done | Everything else |
 
@@ -36,7 +36,7 @@ is what the code uses: ~80 `SessionManager.X`, ~45 `GroupManager.X`, ~40 `GameMa
 in `GameLifecycleModule` go through an injected interface; `LobbyServerProtocol` receives
 `ISessionRegistry` and never uses it.
 
-Not converted at all: `CustomGameManager`, `QueuePenaltyManager`, `QueuePriorityManager`,
+Not converted at all: `CustomGameManager`,
 `FriendManager`, `GameServerKeyManager`, `PracticeManager`, `TutorialManager` (static
 classes); `ChatManager`, `DiscordManager`, `AdminManager`, `StatsApi` (`Get()`
 singletons); `DB.Get()` (~200 call
@@ -166,7 +166,7 @@ dictionary because the field is not serialized.
 | Multilancer / procedural draft, bot picks | `Game` + handlers on the connection | Worst fit: grew both halves of the split draft | Done: Stage 4a moved it into `DraftController` + `DraftModule` |
 | Queue requirements, `ProtocolPatcher` | Framework types + patch step in `SendImpl` | Good | B8 (cache protocol version) |
 | Asymmetric sub types | `AsymmetricSubType`, `MatchmakingQueue`, `GameModeManager` | OK; adds to `MatchmakingQueue` and config sprawl | Stage 5 |
-| Queue penalties (leave time, pardons) | Static `QueuePenaltyManager`, state on `Game.PenalizedPlayers` | Well tested through `TestGame`; state lives in the wrong class | Stage 4c |
+| Queue penalties (leave time, pardons) | `QueuePenaltyManager` (an instance since plan 14), state on `Game.PenalizedPlayers` | Well tested through `TestGame`; state lives in the wrong class | Stage 4c |
 | Admin panel | `AdminController` | Works; one 820-line static class | Split by area when controllers move to DI (Stage 3) |
 
 ## E. Roadmap
@@ -263,7 +263,8 @@ managers, without the tests changing again.
 **3b. Break the cycles** (each is a small change on its own). The pattern: the lower
 service exposes an instance event on its interface; the higher one takes the lower one in
 its constructor and subscribes there; the pre-initialized static is built the same way
-(`new GameManager(ServerManager.Instance)`), so each pair is wired only to itself. No
+(`new MatchmakingManager(GroupManager.Instance, QueuePenaltyManager.Instance)`), so each pair is
+wired only to itself. No
 static events. `BindStaticInstances` runs every manager's static initializer
 (`RuntimeHelpers.RunClassConstructor`) before replacing any `Instance`: an initializer must
 see the other managers' pre-initialized instances, and without an explicit static
@@ -274,7 +275,7 @@ constructor the runtime may run it as late as the first `Instance` assignment.
 | Server ↔ Game | `ServerManager.AddServer` calls `GameManager.ReconnectServer` | Done (plan 06): `IServerPool.OnServerReconnected` event, raised still under the pool lock; `GameManager(IServerPool)` subscribes |
 | Session ↔ Group | `SessionManager` creates the solo group on connect; `GroupManager` reads connections | First half done (plan 07): `ISessionRegistry.OnSessionStarting`, raised where `CreateGroup` was called; `GroupManager(ISessionRegistry)` creates the solo group without the join side effects, which also ended the "missing leader" error logged at every login. The unused static `OnPlayerConnected`/`OnPlayerDisconnected` were deleted. Second half done (plan 13): `GroupManager` reads connections through the injected `ISessionRegistry` |
 | Group ↔ Matchmaking | `GroupManager` removes groups from the queue | Done (plan 08): `IGroupRegistry.OnMembersChanged`, raised where the queue removal was; `MatchmakingManager(IGroupRegistry)` dequeues the group and re-filters its sub types. `UpdateSelectedSubTypes` and the left-the-queue notifications moved to `MatchmakingManager`. A promotion now raises the event too (it used to leave a queued group in the queue when the sub-type mask did not change) |
-| Penalty ↔ Matchmaking | `QueuePenaltyManager` removes the group from the queue | The penalty service raises a "queue block applied" event (alongside the existing `OnPenalty`/`OnPardon` report events); matchmaking subscribes. Done in 3c with the penalty service conversion, not in 3b: a static event would be handled by two generations of instances during startup |
+| Penalty ↔ Matchmaking | `QueuePenaltyManager` removes the group from the queue | Done in 3c with the penalty service conversion (plan 14), not in 3b: a static event would be handled by two generations of instances during startup. `IQueuePenaltyManager.QueueBlockApplied` is raised where the queue removal was (any block but a pardon); `MatchmakingManager(IGroupRegistry, IQueuePenaltyManager)` looks up the player's group and removes it from the queue |
 | Session → Game | `CreateSession` asks `GameManager` whether to keep the token; shutdown calls `StopAllGames` | Done (plan 07): `CreateSession(..., hasLiveGame)`, the directory server asks `GameManager`; `CentralServer.Stop` calls `StopAllGames` before `OnServerShutdown` |
 
 **3c. Convert consumers, bottom-up.** For each class: add constructor parameters for
@@ -323,10 +324,23 @@ what it uses, replace static calls, update tests to `TestLobby`. Order:
    test and needs no collection. The static forwarders and `*Core` methods stay until their
    callers are converted: `ChatManager`, `CustomGame`, `SoloGame`, `MapPickBanSession`,
    `StatusController`, `DiscordLobbyUtils`, `GroupsTask`, `MatchmakingManager`,
-   `MatchmakingQueue` (which also takes `IGroupRegistry.Lock`), `QueuePenaltyManager`, and
-   tests. Two static reads are left besides configuration: `GroupMessages` looks up
+   `MatchmakingQueue` (which also takes `IGroupRegistry.Lock`), and tests
+   (`QueuePenaltyManager` left the list in plan 14). Two static reads are left besides configuration: `GroupMessages` looks up
    handles through `LobbyServerUtils.GetHandle` (`DB.Get()`), and request expiry uses
    `DateTime.UtcNow` until `GroupsTask` becomes a hosted service (3e).
+   `QueuePenaltyManager`/`QueuePriorityManager` done 2026-11-15 (plan 14), converted as
+   is: `QueuePenaltyManager(AccountDao, IGroupRegistry, IClientNotifier, TimeProvider)` and
+   `QueuePriorityManager(TimeProvider)` (`TimeProvider.System` is now registered), the
+   pre-initialized `Instance`s built like `GroupManager`'s. Their events are instance
+   events; `DiscordManager.Start` receives the container's penalty manager, so the audit
+   does not depend on running after `BindStaticInstances`. `GameManager`,
+   `MatchmakingModule` (through `LobbyServerProtocol`) and `MatchmakingManager` take
+   `IQueuePenaltyManager`. Static forwarders stay for `Game` (penalties ×3, priority ×1),
+   `AdminController` and `MatchmakingQueue` (priority ×2). `QueuePenaltyClockTest` and
+   `QueuePriorityManagerTest` build one per test on a `FakeTimeProvider`. Left as is:
+   handles in log lines and the groupmate message come from `LobbyServerUtils.GetHandle`,
+   and `Game.StopTime`, which `IssueQueuePenalties` compares with the manager's clock, is
+   still set from `DateTime.UtcNow` until `Game` gets the clock (3d).
 5. `ServerManager`, `GameManager`, `GameServerKeyManager`, `BridgeServerProtocol`
    (resolved from DI like `LobbyServerProtocol`).
 6. `CustomGameManager` (static → instance, owning `CustomGameInvites`); custom game

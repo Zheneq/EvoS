@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
 using CentralServer.LobbyServer.Matchmaking;
@@ -27,7 +28,8 @@ namespace CentralServer.LobbyServer.Gamemode
             { GameType.PvP, "AsymmetricPvP.json" },
         };
 
-        private static Dictionary<string, bool> LocalizedNameToBans = new Dictionary<string, bool>();
+        // Filled by every queue that loads its sub types, which they may do at the same time
+        private static readonly ConcurrentDictionary<string, bool> LocalizedNameToBans = new();
 
         public static bool GetBans(string name)
         {

@@ -15,8 +15,8 @@ Elo, and apply queue penalties (dodging, leaving) and priorities.
 | `Matchmaker` (abstract) | `Matchmaking/Matchmaker.cs` | Contract: `GetMatchesRanked(queuedGroups)` → scored matches; defines `MatchmakingGroup`, `Match`, `ScoredMatch`                                                                                                                                                              |
 | `MatchmakerBase` / `MatchmakerRanked` / `MatchmakerFifo` / `MatchmakerSingleGroup` | `Matchmaking/` | Strategies. `MatchmakerRanked` is Elo-balance-scored with many weighted criteria from `MatchmakingConfiguration`; **takes `AccountDao` + config `Func` via constructor** (the testable pattern), with a convenience ctor defaulting to `DB.Get()`                            |
 | `Elo` | `Matchmaking/Elo.cs` | Static, but parameterized with `IAccountProvider`/`IMatchHistoryProvider`/`IAccountUpdater` delegates (`EvoS.Framework/DataAccess/EvosDelegates.cs`) — testable                                                                                                              |
-| `QueuePenaltyManager` | `Matchmaking/QueuePenaltyManager.cs` | Leave/dodge penalties and pardons (see [Queue penalties](#queue-penalties)), persisted in account admin component; raises `OnPenalty`/`OnPardon` for the Discord audit                                                                                                      |
-| `QueuePriorityManager` | `Matchmaking/QueuePriorityManager.cs` | Priority windows (e.g. compensating players whose match was dodged)                                                                                                                                                                                                          |
+| `QueuePenaltyManager` | `Matchmaking/QueuePenaltyManager.cs` | Leave/dodge penalties and pardons (see [Queue penalties](#queue-penalties)), persisted in account admin component; raises `OnPenalty`/`OnPardon` for the Discord audit (`DiscordManager.Start` receives the container's instance) and `QueueBlockApplied`, on which `MatchmakingManager` removes the player's group from the queue. Instance behind `IQueuePenaltyManager` on an injected `TimeProvider`; static forwarders remain for `Game` and `AdminController` |
+| `QueuePriorityManager` | `Matchmaking/QueuePriorityManager.cs` | Priority windows (e.g. compensating players whose match was dodged). Instance behind `IQueuePriorityManager` on an injected `TimeProvider`; static forwarders remain for `Game` and `MatchmakingQueue` |
 | `MatchmakingConfiguration` / `MatchmakingConfigBundle` | `Matchmaking/` | Per-sub-type tunables loaded from `LobbyServer2/Config/Matchmaking/PvP.json` (hot-reloadable)                                                                                                                                                                                |
 
 ## Flow
@@ -120,7 +120,8 @@ A pardon can't restore the parole window that the pardoned offense refreshed.
 
 - This subsystem has the clearest seams in the codebase: matchmaker strategies and Elo are
   already dependency-injected and covered by tests (`MatchmakerTest`, `EloTest`,
-  `QueuePenaltyManagerTest`, `QueuePenaltyIssueTest`, `QueuePriorityManagerTest`).
+  `QueuePenaltyManagerTest`, `QueuePenaltyIssueTest`, `QueuePenaltyClockTest`,
+  `QueueBlockAppliedTest`, `QueuePriorityManagerTest`).
 - `MatchmakingQueue` still talks directly to `SessionManager`/`GroupManager`/`ServerManager`
   statics and composes client notifications itself — queue logic and notification fan-out
   are entangled.

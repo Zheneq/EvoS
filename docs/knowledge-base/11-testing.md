@@ -11,7 +11,7 @@
   module sends; what the module tests are built on.
 - `Tests/Lib/TestLobby.cs` — the one place tests construct connections (`Connect`), lobby
   modules (one factory per module) and `LobbyServerProtocol` (`Protocol`), and reach the
-  managers (`Sessions`, `Groups`, `Servers`, `Games`, `Matchmaking`) and the notifier
+  managers (`Sessions`, `Groups`, `Servers`, `Games`, `Matchmaking`, `Penalties`) and the notifier
   (`Notifier`, which is `ClientNotifier.Ambient` for now, so a `ClientNotifierScope` still
   records what the modules send). A constructor
   change touches this file, not the tests. Test classes keep one per test
@@ -49,14 +49,17 @@
 | `DraftControllerTest` | sub-phase timing (full timeout for humans, 5 s for bots, lock-in and match cancellation end the wait, time left in snapshots); `Hover`/`Ban`/`Select`/`Trade` cases; full runs (everyone locks in, only bots, no bans, `ControlAllBots`, AFK pick, hover auto-locked, disconnect, unknown bot); concurrency: requests after a sub-phase closed (the draft held between sub-phases by a `FakeDraftHost` hook), two lock-ins of one character at once, hovers while the draft moves on; a few tests pin current behavior that may be wrong (see doc 12, Stage 4a) | `DraftController` over `FakeDraftHost` and a `FakeTimeProvider` that counts the draft's waits, so a test knows when the draft has set up the next sub-phase |
 | `DraftModuleTest` | draft requests: response type and content per result, not drafting, wrong phase | module from `TestLobby` over `RecordingClientConnection` + `TestGame : PvpGame(null)` with a controller attached (the module needs a `Game` for `CurrentGame`) |
 | `CharacterSelectionTest` | `CharacterRules`, character updates per game status | `TestGame : PvpGame(null)` |
-| `QueuePenaltyManagerTest`, `QueuePriorityManagerTest` | penalty/priority logic | mock DAO mode |
-| `GameRegistryReconnectTest` | a reconnecting game server re-attaches to its game; first connections and unknown process codes leave games alone | fresh `ServerManager` + `GameManager(pool)` pair, `BridgeServerProtocol` without a socket |
-| `QueuePenaltyIssueTest` | when leavers are penalized and pardoned | `TestGame : Game` driven through protected members (`OnStatusUpdate`, `CancelMatch`, setters), mock DAO mode, `ClientNotifierScope` |
+| `QueuePenaltyManagerTest` | penalty escalation, parole and pardon arithmetic, the enforcement grace | pure `internal static` `EvaluatePenalty`/`IsQueueBlocked` |
+| `QueuePenaltyClockTest` | a block runs out at its timeout; the remaining time in the blocked message; a second offense escalates only while the first is on parole; `QueueBlockApplied` raised for a block, not for a pardon | own `QueuePenaltyManager` per test on a `FakeTimeProvider`, a Moq `AccountDao`, a mocked group registry (no groups) and a `RecordingClientNotifier`; a `LeftMatch : PvpGame(null)`; no collection |
+| `QueuePriorityManagerTest` | credits: group queue time, missing member, expiry after the requeue window, consume | own `QueuePriorityManager` per test on a `FakeTimeProvider` |
+| `GameRegistryReconnectTest` | a reconnecting game server re-attaches to its game; first connections and unknown process codes leave games alone | fresh `ServerManager` + `GameManager(pool, mocked penalties)` pair, `BridgeServerProtocol` without a socket |
+| `QueuePenaltyIssueTest` | when leavers are penalized and pardoned | `TestGame : Game` driven through protected members (`OnStatusUpdate`, `CancelMatch`, setters), the global penalty manager through `TestLobby.Penalties`, mock DAO mode, `ClientNotifierScope` |
 | `TrustWarManagerTest` | who earns points (proxies, bots) | `TestGame : PvpGame`, `ClientNotifierScope` |
 | `GroupManagerTest` | session start (one solo group; a reconnect leaves the old group), create/join/leave/kick/promote with the system messages each member gets, leader succession, disbanding, a full group; `OnMembersChanged` raised once per join (and once for the group left), leave (including the one that empties the group) and promotion; group requests: pop once, expiry on pop and through `PingGroupRequests` with each message; `GetGroupInfo` solo, as a member (ready and in-game flags) and without a group; broadcast fan-out | own `GroupManager` per test over `FakeSessionRegistry`, `RecordingClientNotifier` and a Moq `AccountDao`; no collection. Messages are checked by term, because `GroupMessages` looks handles up in the global DB. Expired requests use a negative expiration time |
-| `LobbyServicesTest` | the container resolves the group registry, and a login through the container's session registry creates exactly one group, in the container's group registry | own `ServiceCollection().AddLobbyServices()`, static instances not bound |
+| `LobbyServicesTest` | the container builds `LobbyServerProtocol` (so everything a connection needs) and the queue priority manager, and a login through the container's session registry creates exactly one group, in the container's group registry | own `ServiceCollection().AddLobbyServices()`, static instances not bound. Its `MatchmakingManager` loads sub types while other test classes build the static one, which is how the `GameModeManager` race below was found |
 | `ClientNotifierTest` | `ClientNotifier.Ambient` reaches the notifier a `ClientNotifierScope` installed after it was captured, and the default one after the scope; the default notifier is a no-op for offline accounts | `ClientNotifierScope`; `SessionManagerClientNotifier` over `TestLobby.Sessions` |
 | `GroupMembersChangedTest` | a queued group leaves the queue when a player joins, a member leaves, or the leader promotes a member (which also resets the ready state) | global `GroupManager`/`MatchmakingManager` through `TestLobby`, `ClientNotifierScope` |
+| `QueueBlockAppliedTest` | a queued group leaves the queue when a member gets a queue block | global group, matchmaking and penalty managers through `TestLobby`; a `CharacterSelect : PvpGame(null)` to leave |
 | `QueueSelectionStateTest` | game type, ready flags and requested sub type masks kept by the group registry: a member's mask survives being in a group, and one leaving into the group's game type gets their selection for that game type; a game type change applies the leader's selection for it; the leader's game type is every member's and stays with a player who leaves or is kicked, a session starts with the defaults; ready flags queue and dequeue the group and are cleared by joining, leaving and disconnecting, for online players too and when rejoining the same group | global `GroupManager`/`MatchmakingManager`/`SessionManager` through `TestLobby`; players log in with a `RecordingClientConnection` where the leader must be online |
 | `SessionManagerTest` | `HasActiveSession`; login: solo group, `OnSessionStarting` before the session is registered, no error logged, relogin leaves the previous group; `CreateSession` keeps the token only with a live game | own instance for `HasActiveSession`; the global instance (`TestLobby.Sessions`) otherwise, because the global `GroupManager` listens to its `OnSessionStarting` |
 | `EloTest` | `Elo` | delegate-based providers (`EvosDelegates`) |
@@ -79,6 +82,13 @@
   server reconnection,
   `BridgeServerProtocol`, the API controllers, Discord.
 - `SessionManager` beyond the narrow cases above.
+
+Fixed race: every `MatchmakingQueue` constructor loads sub types through
+`GameModeManager.LoadGameSubTypes`, which records each sub type's bans setting in a static
+map. It was a plain `Dictionary`, so building two `MatchmakingManager`s at once (the
+container's and the static one, in parallel test classes) could corrupt it and fail
+`MatchmakingManager`'s type initializer for the rest of the run. It is a
+`ConcurrentDictionary` now.
 
 Root causes:
 
