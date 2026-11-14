@@ -1,0 +1,353 @@
+using CentralServer.LobbyServer.Group;
+using CentralServer.LobbyServer.Matchmaking;
+using EvoS.Framework.Constants.Enums;
+using EvoS.Framework.DataAccess.Daos;
+using EvoS.Framework.Network.Static;
+using Microsoft.Extensions.Time.Testing;
+using Moq;
+using Tests.Lib;
+using Xunit.Abstractions;
+
+namespace Tests;
+
+/// <summary>
+/// Tests for <see cref="MatchmakingQueue"/>, each on a queue of its own: a real <see cref="GroupManager"/> over a
+/// <see cref="FakeSessionRegistry"/>, a <see cref="FakeServerPool"/>, a recording host in place of the
+/// <see cref="MatchmakingManager"/>, accounts kept by the test and a fake clock, so that they share no state with
+/// other tests. The sub types are the repository's (Config/GameSubTypes), which the build copies next to the tests.
+/// The recording host does not filter sub types, so each group queues with the mask the test gives it.
+/// </summary>
+public class MatchmakingQueueTest : EvosTest
+{
+    private const long A = 1;
+    private const long B = 2;
+    private const long C = 3;
+
+    // Coop
+    private const string CoopWithHumans = "CoopWithHumans@SubTypes";
+    private const string SingleGroupVsBots = "SingleGroupVsBots@SubTypes"; // AntiSocial: the group plays alone
+    private const string AllFourCharacters = "AllFourCharacters@SubTypes"; // AntiSocial, not allowed for groups
+
+    // PvP
+    private const string Deathmatch = "Deathmatch@SubTypes"; // the first one
+    private const string Asymmetric2Deathmatch = "Asymmetric2Deathmatch@SubTypes"; // VIP only
+
+    private readonly FakeTimeProvider _time = new(new DateTimeOffset(2026, 1, 1, 12, 0, 0, TimeSpan.Zero));
+    private readonly Dictionary<long, PersistedAccountData> _accounts = new();
+    private readonly AccountDao _accountDao;
+    private readonly FakeServerPool _servers = new() { Available = true };
+    private readonly RecordingQueueHost _host = new();
+    private readonly IGroupRegistry _groups;
+    private readonly IQueuePriorityManager _priority;
+
+    public MatchmakingQueueTest(ITestOutputHelper output) : base(output)
+    {
+        var accounts = new Mock<AccountDao>();
+        accounts
+            .Setup(dao => dao.GetAccount(It.IsAny<long>()))
+            .Returns((long accountId) => _accounts.GetValueOrDefault(accountId));
+        _accountDao = accounts.Object;
+        _groups = new GroupManager(new FakeSessionRegistry(), new RecordingClientNotifier(), _accountDao);
+        _priority = new QueuePriorityManager(_time);
+    }
+
+    private sealed class RecordingQueueHost : IQueueHost
+    {
+        public record StartedGame(
+            List<MatchPlayerData> TeamA,
+            List<MatchPlayerData> TeamB,
+            GameType GameType,
+            int SubTypeIndex,
+            Dictionary<long, DateTime> QueueEntryTimes);
+
+        public readonly List<StartedGame> StartedGames = [];
+        public readonly List<(long GroupId, bool ResetReadyState)> SubTypeUpdates = [];
+
+        public bool Enabled { get; set; } = true;
+
+        public Task StartGameAsync(List<MatchPlayerData> teamA, List<MatchPlayerData> teamB, GameType gameType,
+            List<GameSubType> gameSubTypes, int subTypeIndex, Dictionary<long, DateTime> queueEntryTimes)
+        {
+            StartedGames.Add(new StartedGame(teamA, teamB, gameType, subTypeIndex, queueEntryTimes));
+            return Task.CompletedTask;
+        }
+
+        public void UpdateSelectedSubTypes(GroupInfo groupInfo, bool resetReadyStateIfUpdated = true)
+        {
+            SubTypeUpdates.Add((groupInfo.GroupId, resetReadyStateIfUpdated));
+        }
+    }
+
+    private DateTime Now => _time.GetUtcNow().UtcDateTime;
+
+    private MatchmakingQueue CoopQueue() => MakeQueue(GameType.Coop, false);
+
+    private MatchmakingQueue PvPQueue() => MakeQueue(GameType.PvP, true);
+
+    private MatchmakingQueue MakeQueue(GameType gameType, bool isRanked)
+    {
+        return new MatchmakingQueue(gameType, isRanked, _host, _groups, _servers, _priority,
+            new RecordingClientNotifier(), _accountDao, Mock.Of<MatchHistoryDao>(), _time);
+    }
+
+    private static int SubTypeIndex(MatchmakingQueue queue, string subType)
+    {
+        int index = queue.MatchmakingQueueInfo.GameConfig.SubTypes.FindIndex(st => st.LocalizedName == subType);
+        Assert.True(index >= 0, $"{subType} is not in the {queue.GameType} queue");
+        return index;
+    }
+
+    private static ushort Mask(MatchmakingQueue queue, params string[] subTypes)
+    {
+        return (ushort)subTypes.Aggregate(0, (mask, subType) => mask | (1 << SubTypeIndex(queue, subType)));
+    }
+
+    // A group led by the first player, the others joining in order, with accounts the matchmakers can read
+    private GroupInfo MakeGroup(ushort subTypeMask, params long[] members)
+    {
+        foreach (long member in members)
+        {
+            _accounts[member] = TestAccountHelper.MakeAccount(member, $"queue{member}", 1500, 0, "elo");
+        }
+        _groups.CreateGroup(members[0]);
+        long groupId = _groups.GetGroupID(members[0]);
+        foreach (long member in members.Skip(1))
+        {
+            _groups.JoinGroup(groupId, member);
+        }
+        GroupInfo group = _groups.GetGroup(groupId);
+        group.SubTypeMask = subTypeMask;
+        return group;
+    }
+
+    private static void Enqueue(MatchmakingQueue queue, GroupInfo group)
+    {
+        queue.AddGroup(group.GroupId, out bool added);
+        Assert.True(added);
+    }
+
+    private static DateTime QueueTime(MatchmakingQueue queue, GroupInfo group)
+    {
+        Assert.True(queue.GetQueueTime(group.GroupId, out DateTime queueTime));
+        return queueTime;
+    }
+
+    // ---- AddGroup ----
+
+    [Fact]
+    public void AddGroup_StampsCurrentTime()
+    {
+        MatchmakingQueue queue = CoopQueue();
+        GroupInfo group = MakeGroup(Mask(queue, CoopWithHumans), A);
+
+        queue.AddGroup(group.GroupId, out bool added);
+
+        Assert.True(added);
+        Assert.Equal(Now, QueueTime(queue, group));
+    }
+
+    [Fact]
+    public void AddGroup_FiltersSubTypesWithoutResettingReadyState()
+    {
+        MatchmakingQueue queue = CoopQueue();
+        GroupInfo group = MakeGroup(Mask(queue, CoopWithHumans), A);
+
+        Enqueue(queue, group);
+
+        Assert.Equal(new[] { (group.GroupId, false) }, _host.SubTypeUpdates);
+    }
+
+    [Fact]
+    public void AddGroup_AlreadyQueued_KeepsQueueTimeAndResetsReadyState()
+    {
+        MatchmakingQueue queue = CoopQueue();
+        GroupInfo group = MakeGroup(Mask(queue, CoopWithHumans), A);
+        Enqueue(queue, group);
+        DateTime queued = Now;
+        _time.Advance(TimeSpan.FromSeconds(10));
+        _host.SubTypeUpdates.Clear();
+
+        queue.AddGroup(group.GroupId, out bool added);
+
+        Assert.False(added);
+        Assert.Equal(queued, QueueTime(queue, group));
+        Assert.Equal(new[] { (group.GroupId, false), (group.GroupId, true) }, _host.SubTypeUpdates);
+    }
+
+    [Fact]
+    public void AddGroup_AllMembersCredited_KeepsCreditedTimeAndConsumesCredits()
+    {
+        MatchmakingQueue queue = CoopQueue();
+        GroupInfo group = MakeGroup(Mask(queue, CoopWithHumans), A, B);
+        DateTime credited = Now.AddMinutes(-1);
+        _priority.GrantCredit(A, credited);
+        _priority.GrantCredit(B, credited);
+
+        Enqueue(queue, group);
+
+        Assert.Equal(credited, QueueTime(queue, group));
+        Assert.False(_priority.TryGetGroupQueueTime([A], out _));
+        Assert.False(_priority.TryGetGroupQueueTime([B], out _));
+    }
+
+    [Fact]
+    public void AddGroup_SomeMembersCredited_StampsCurrentTimeAndKeepsCredits()
+    {
+        MatchmakingQueue queue = CoopQueue();
+        GroupInfo group = MakeGroup(Mask(queue, CoopWithHumans), A, B);
+        DateTime credited = Now.AddMinutes(-1);
+        _priority.GrantCredit(A, credited);
+
+        Enqueue(queue, group);
+
+        Assert.Equal(Now, QueueTime(queue, group));
+        Assert.True(_priority.TryGetGroupQueueTime([A], out DateTime kept));
+        Assert.Equal(credited, kept);
+    }
+
+    // ---- RemoveGroup, IsQueued, counts ----
+
+    [Fact]
+    public void RemoveGroup_LeavesQueue()
+    {
+        MatchmakingQueue queue = CoopQueue();
+        GroupInfo group = MakeGroup(Mask(queue, CoopWithHumans), A);
+        Enqueue(queue, group);
+        Assert.True(queue.IsQueued(group.GroupId));
+
+        Assert.True(queue.RemoveGroup(group.GroupId));
+
+        Assert.False(queue.IsQueued(group.GroupId));
+        Assert.False(queue.RemoveGroup(group.GroupId));
+        Assert.Equal(0, queue.GetPlayerCount());
+    }
+
+    [Fact]
+    public void PlayerCounts_PerSubType()
+    {
+        MatchmakingQueue queue = CoopQueue();
+        Enqueue(queue, MakeGroup(Mask(queue, CoopWithHumans), A, B));
+        Enqueue(queue, MakeGroup(Mask(queue, CoopWithHumans, SingleGroupVsBots), C));
+
+        Assert.Equal(3, queue.GetPlayerCount());
+        Assert.Equal(3, queue.MatchmakingQueueInfo.QueuedPlayers);
+        Assert.Equal(3, queue.GetRawPlayerCount(SubTypeIndex(queue, CoopWithHumans)));
+        Assert.Equal(1, queue.GetRawPlayerCount(SubTypeIndex(queue, SingleGroupVsBots)));
+        Assert.Equal(0, queue.GetRawPlayerCount(SubTypeIndex(queue, AllFourCharacters)));
+    }
+
+    // ---- Update ----
+
+    // Against bots, the group that queued first plays; the one that queued after it waits
+    [Fact]
+    public void Update_StartsOneGameWithMatchedPlayersAndRemovesThem()
+    {
+        MatchmakingQueue queue = CoopQueue();
+        GroupInfo first = MakeGroup(Mask(queue, SingleGroupVsBots), A, B);
+        Enqueue(queue, first);
+        DateTime firstQueued = Now;
+        _time.Advance(TimeSpan.FromSeconds(10));
+        GroupInfo second = MakeGroup(Mask(queue, SingleGroupVsBots), C);
+        Enqueue(queue, second);
+
+        queue.Update();
+
+        RecordingQueueHost.StartedGame game = Assert.Single(_host.StartedGames);
+        Assert.Equal(GameType.Coop, game.GameType);
+        Assert.Equal(SubTypeIndex(queue, SingleGroupVsBots), game.SubTypeIndex);
+        Assert.Equal(new[] { A, B }, game.TeamA.Select(player => player.AccountId).Order());
+        Assert.Empty(game.TeamB);
+        Assert.Equal(new[] { A, B }, game.QueueEntryTimes.Keys.Order());
+        Assert.All(game.QueueEntryTimes.Values, queueTime => Assert.Equal(firstQueued, queueTime));
+        Assert.False(queue.IsQueued(first.GroupId));
+        Assert.True(queue.IsQueued(second.GroupId));
+    }
+
+    // No game server executable is configured for tests, so the queue does not try to launch one either
+    [Fact]
+    public void Update_NoServerAvailable_StartsNothing()
+    {
+        _servers.Available = false;
+        MatchmakingQueue queue = CoopQueue();
+        GroupInfo group = MakeGroup(Mask(queue, SingleGroupVsBots), A);
+        Enqueue(queue, group);
+
+        queue.Update();
+
+        Assert.Empty(_host.StartedGames);
+        Assert.True(queue.IsQueued(group.GroupId));
+        Assert.Equal(QueueStatus.AllServersBusy, queue.MatchmakingQueueInfo.QueueStatus);
+    }
+
+    [Fact]
+    public void Update_HostDisabled_StartsNothing()
+    {
+        _host.Enabled = false;
+        MatchmakingQueue queue = CoopQueue();
+        GroupInfo group = MakeGroup(Mask(queue, SingleGroupVsBots), A);
+        Enqueue(queue, group);
+
+        queue.Update();
+
+        Assert.Empty(_host.StartedGames);
+        Assert.True(queue.IsQueued(group.GroupId));
+    }
+
+    // ---- FilterSubTypeMask ----
+
+    [Fact]
+    public void FilterSubTypeMask_Group_RemovesSubTypesNotAllowedForGroups()
+    {
+        MatchmakingQueue queue = CoopQueue();
+        GroupInfo group = MakeGroup(0, A, B);
+
+        ushort mask = queue.FilterSubTypeMask(group, Mask(queue, CoopWithHumans, SingleGroupVsBots, AllFourCharacters));
+
+        Assert.Equal(Mask(queue, CoopWithHumans, SingleGroupVsBots), mask);
+    }
+
+    [Fact]
+    public void FilterSubTypeMask_Solo_KeepsSubTypesNotAllowedForGroups()
+    {
+        MatchmakingQueue queue = CoopQueue();
+        GroupInfo group = MakeGroup(0, A);
+        ushort selected = Mask(queue, CoopWithHumans, AllFourCharacters);
+
+        Assert.Equal(selected, queue.FilterSubTypeMask(group, selected));
+    }
+
+    // In Coop, the fallback keeps whether the group chose to play alone (AntiSocial): SingleGroupVsBots, not
+    // CoopWithHumans
+    [Fact]
+    public void FilterSubTypeMask_NothingLeftForGroup_FallsBackToSubTypeAllowedForGroups()
+    {
+        MatchmakingQueue queue = CoopQueue();
+        GroupInfo group = MakeGroup(0, A, B);
+
+        ushort mask = queue.FilterSubTypeMask(group, Mask(queue, AllFourCharacters));
+
+        Assert.Equal(Mask(queue, SingleGroupVsBots), mask);
+    }
+
+    [Fact]
+    public void FilterSubTypeMask_AsymmetricForNonVip_FallsBackToFirstSubType()
+    {
+        MatchmakingQueue queue = PvPQueue();
+        GroupInfo group = MakeGroup(0, A);
+
+        ushort mask = queue.FilterSubTypeMask(group, Mask(queue, Asymmetric2Deathmatch));
+
+        Assert.Equal(Mask(queue, Deathmatch), mask);
+    }
+
+    [Fact]
+    public void FilterSubTypeMask_AsymmetricForVip_Kept()
+    {
+        MatchmakingQueue queue = PvPQueue();
+        GroupInfo group = MakeGroup(0, A);
+        _accounts[A].AccountComponent.SetIsVip(true);
+        ushort selected = Mask(queue, Asymmetric2Deathmatch);
+
+        Assert.Equal(selected, queue.FilterSubTypeMask(group, selected));
+    }
+}
