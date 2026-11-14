@@ -1,0 +1,24 @@
+using System;
+using System.Collections.Generic;
+using System.Threading.Tasks;
+using CentralServer.LobbyServer.Group;
+using EvoS.Framework.Network.Static;
+
+namespace CentralServer.LobbyServer.Matchmaking;
+
+/// <summary>
+/// What a <see cref="MatchmakingQueue"/> needs from the <see cref="MatchmakingManager"/> that owns it.
+/// </summary>
+internal interface IQueueHost
+{
+    /// <summary>
+    /// Whether matchmaking is running. While it is not, queues keep their groups but start no games.
+    /// </summary>
+    bool Enabled { get; }
+
+    Task StartGameAsync(List<MatchPlayerData> teamA, List<MatchPlayerData> teamB, GameType gameType,
+        List<GameSubType> gameSubTypes, int subTypeIndex, Dictionary<long, DateTime> queueEntryTimes);
+
+    /// <inheritdoc cref="IMatchmakingManager.UpdateSelectedSubTypes"/>
+    void UpdateSelectedSubTypes(GroupInfo groupInfo, bool resetReadyStateIfUpdated = true);
+}

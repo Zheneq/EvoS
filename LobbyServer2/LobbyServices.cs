@@ -16,6 +16,7 @@ public static class LobbyServices
     {
         // DB still creates the DAOs; the container hands out the same instances
         services.AddSingleton(_ => DB.Get().AccountDao);
+        services.AddSingleton(_ => DB.Get().MatchHistoryDao);
         services.AddSingleton(TimeProvider.System);
         services.AddSingleton<ISessionRegistry, SessionManager>();
         services.AddSingleton<IGroupRegistry, GroupManager>();

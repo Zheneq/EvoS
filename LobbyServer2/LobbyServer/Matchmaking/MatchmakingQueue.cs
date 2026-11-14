@@ -10,7 +10,7 @@ using CentralServer.LobbyServer.Session;
 using CentralServer.LobbyServer.Utils;
 using EvoS.Framework;
 using EvoS.Framework.Constants.Enums;
-using EvoS.Framework.DataAccess;
+using EvoS.Framework.DataAccess.Daos;
 using EvoS.Framework.Misc;
 using EvoS.Framework.Network.NetworkMessages;
 using EvoS.Framework.Network.Static;
@@ -35,6 +35,17 @@ namespace CentralServer.LobbyServer.Matchmaking
         public readonly LobbyMatchmakingQueueInfo MatchmakingQueueInfo;
         public GameType GameType => MatchmakingQueueInfo.GameType;
         private readonly string GameTypeString;
+
+        private readonly IQueueHost _host;
+        private readonly IGroupRegistry _groups;
+        private readonly IServerPool _servers;
+        private readonly IQueuePriorityManager _priority;
+        private readonly IClientNotifier _notifier;
+        private readonly AccountDao _accounts;
+        private readonly MatchHistoryDao _matchHistory;
+        private readonly TimeProvider _time;
+
+        private DateTime UtcNow => _time.GetUtcNow().UtcDateTime;
 
         private static readonly string[] LabelNames = { "queue","subType" };
         private static readonly Gauge MatchmakingTime = Metrics
@@ -84,7 +95,7 @@ namespace CentralServer.LobbyServer.Matchmaking
         {
             uint subTypeFlag = 1U << subTypeIndex;
             return GetRawQueuedGroups()
-                .Where(groupId => (GroupManager.GetGroupSubTypeMask(groupId) & subTypeFlag) != 0);
+                .Where(groupId => (_groups.GetGroupSubTypeMask(groupId) & subTypeFlag) != 0);
         }
 
         public GameSubType GetSubType(int subTypeIndex) => MatchmakingQueueInfo.GameConfig.SubTypes[subTypeIndex];
@@ -108,7 +119,7 @@ namespace CentralServer.LobbyServer.Matchmaking
             for (int i = 0; i < SubTypeCount; i++)
             {
                 res.Add(GetRawQueuedGroups(i)
-                    .SelectMany(GroupManager.GetGroupMembers)
+                    .SelectMany(_groups.GetGroupMembers)
                     .ToList());
             }
 
@@ -129,8 +140,26 @@ namespace CentralServer.LobbyServer.Matchmaking
             return Conf.Default;
         }
 
-        public MatchmakingQueue(GameType gameType, bool isRanked)
+        internal MatchmakingQueue(
+            GameType gameType,
+            bool isRanked,
+            IQueueHost host,
+            IGroupRegistry groups,
+            IServerPool servers,
+            IQueuePriorityManager priority,
+            IClientNotifier notifier,
+            AccountDao accounts,
+            MatchHistoryDao matchHistory,
+            TimeProvider time)
         {
+            _host = host;
+            _groups = groups;
+            _servers = servers;
+            _priority = priority;
+            _notifier = notifier;
+            _accounts = accounts;
+            _matchHistory = matchHistory;
+            _time = time;
             GameTypeString = gameType.ToString();
             RankedMatchmaking = isRanked;
             MatchmakingQueueInfo = new LobbyMatchmakingQueueInfo()
@@ -172,10 +201,10 @@ namespace CentralServer.LobbyServer.Matchmaking
         private Matchmaker MatchmakerFactory(GameSubType st)
         {
             return RankedMatchmaking
-                ? new MatchmakerRanked(GameType, st, () => GetConf(st.LocalizedName))
+                ? new MatchmakerRanked(_accounts, GameType, st, () => GetConf(st.LocalizedName))
                 : st.Mods is not null && st.Mods.Contains(GameSubType.SubTypeMods.AntiSocial)
-                    ? new MatchmakerSingleGroup(GameType, st)
-                    : new MatchmakerFifo(GameType, st);
+                    ? new MatchmakerSingleGroup(_accounts, GameType, st)
+                    : new MatchmakerFifo(_accounts, GameType, st);
         }
 
         public void RegisterAsymmetricSubType(
@@ -261,22 +290,22 @@ namespace CentralServer.LobbyServer.Matchmaking
 
         public LobbyMatchmakingQueueInfo AddGroup(long groupId, out bool added)
         {
-            var groupInfo = GroupManager.GetGroup(groupId);
-            MatchmakingManager.UpdateSelectedSubTypes(groupInfo, false);
+            var groupInfo = _groups.GetGroup(groupId);
+            _host.UpdateSelectedSubTypes(groupInfo, false);
             log.Info($"Selected sub type mask for group {groupId}: {DebugFormatSubTypeMask(groupInfo.SubTypeMask)}");
 
             // TODO also check QueueRequirement
             
             List<long> members = groupInfo.Members;
-            bool restoredPriority = QueuePriorityManager.TryGetGroupQueueTime(members, out DateTime queueTime);
+            bool restoredPriority = _priority.TryGetGroupQueueTime(members, out DateTime queueTime);
             if (!restoredPriority)
             {
-                queueTime = DateTime.UtcNow;
+                queueTime = UtcNow;
             }
             added = QueuedGroups.TryAdd(groupId, queueTime);
             if (added && restoredPriority)
             {
-                QueuePriorityManager.Consume(members);
+                _priority.Consume(members);
                 log.Info($"Group {groupId} requeued with retained priority (queue time {queueTime:o})");
             }
             UpdateQueueInfo();
@@ -289,7 +318,7 @@ namespace CentralServer.LobbyServer.Matchmaking
             else
             {
                 log.Error($"Failed to add group {groupId} to {GameType} queue");
-                MatchmakingManager.UpdateSelectedSubTypes(groupInfo);
+                _host.UpdateSelectedSubTypes(groupInfo);
             }
 
             return MatchmakingQueueInfo;
@@ -322,14 +351,14 @@ namespace CentralServer.LobbyServer.Matchmaking
         public int GetPlayerCount()
         {
             return QueuedGroups.Keys
-                .Select(GroupManager.GetGroup)
+                .Select(_groups.GetGroup)
                 .Sum(group => group?.Members.Count ?? 0);
         }
 
         public int GetRawPlayerCount(int subTypeIndex)
         {
             return GetRawQueuedGroups(subTypeIndex)
-                .Select(GroupManager.GetGroup)
+                .Select(_groups.GetGroup)
                 .Sum(group => group?.Members.Count ?? 0);
         }
 
@@ -340,7 +369,7 @@ namespace CentralServer.LobbyServer.Matchmaking
             // TODO UpdateSettings when file changes (and only then)
             ReloadConfig();
 
-            if (MatchmakingManager.Enabled)
+            if (_host.Enabled)
             {
                 UpdateQueueInfo();
                 TryMatch();
@@ -373,7 +402,7 @@ namespace CentralServer.LobbyServer.Matchmaking
             Dictionary<int, List<Matchmaker.MatchmakingGroup>> queuedGroupsBySubtype =
                 new Dictionary<int, List<Matchmaker.MatchmakingGroup>>();
 
-            lock (GroupManager.Lock)
+            lock (_groups.Lock)
             {
                 for (int i = 0; i < SubTypeCount; i++)
                 {
@@ -447,10 +476,10 @@ namespace CentralServer.LobbyServer.Matchmaking
                     if (!GetQueueTime(groupId, out DateTime queueTime))
                     {
                         log.Error($"Cannon fetch queue time for group {groupId}");
-                        queueTime = DateTime.UtcNow;
+                        queueTime = UtcNow;
                     }
 
-                    GroupInfo group = GroupManager.GetGroup(groupId);
+                    GroupInfo group = _groups.GetGroup(groupId);
                     if (group is null)
                     {
                         log.Error($"Group {groupId} is both queued and disbanded");
@@ -471,7 +500,7 @@ namespace CentralServer.LobbyServer.Matchmaking
         private List<ScoredMatchWithSubType> FindMatches(
             Dictionary<int, List<Matchmaker.MatchmakingGroup>> queuedGroupsBySubtype)
         {
-            DateTime matchmakingIterationStartTime = DateTime.UtcNow;
+            DateTime matchmakingIterationStartTime = UtcNow;
             List<ScoredMatchWithSubType> matches = new List<ScoredMatchWithSubType>();
             bool hasBaseTypeMatched = false;
             for (int i = 0; i < SubTypeCount; i++)
@@ -519,12 +548,12 @@ namespace CentralServer.LobbyServer.Matchmaking
             {
                 GameSubType subType = GetSubType(match.SubTypeIndex);
                 
-                lock (GroupManager.Lock)
+                lock (_groups.Lock)
                 {
                     HashSet<long> stillQueued = GetEffectiveQueuedGroups(match.SubTypeIndex).ToHashSet();
                     if (match.Match.Groups.Any(g =>
                             !stillQueued.Contains(g.GroupID)
-                            || !g.Is(GroupManager.GetGroup(g.GroupID))))
+                            || !g.Is(_groups.GetGroup(g.GroupID))))
                     {
                         log.Info("One of the players in the best match "
                                  + $"left {MatchmakingQueueInfo.GameType} queue ({subType.LocalizedName}). "
@@ -535,7 +564,7 @@ namespace CentralServer.LobbyServer.Matchmaking
                 
                 StartMatch(match);
 
-                DateTime now = DateTime.UtcNow;
+                DateTime now = UtcNow;
                 foreach (Matchmaker.MatchmakingGroup matchmakingGroup in match.Match.Groups)
                 {
                     double timeInQueueSeconds = (now - matchmakingGroup.QueueTime).TotalSeconds;
@@ -585,7 +614,7 @@ namespace CentralServer.LobbyServer.Matchmaking
                 subTypeIndex = descriptor.BaseSubTypeIndex;
             }
             
-            _ = MatchmakingManager.StartGameAsync(
+            _ = _host.StartGameAsync(
                 match.Match.TeamA.MatchPlayerDataList,
                 match.Match.TeamB.MatchPlayerDataList,
                 GameType,
@@ -597,7 +626,7 @@ namespace CentralServer.LobbyServer.Matchmaking
         
         public bool CheckGameServerAvailable()
         {
-            if (ServerManager.IsAnyServerAvailable()) return true;
+            if (_servers.IsAnyServerAvailable()) return true;
 
             // If there is no game server already connected, we check if we can launch one
             string gameServer = EvosConfiguration.GetGameServerExecutable();
@@ -636,30 +665,30 @@ namespace CentralServer.LobbyServer.Matchmaking
                 gameSummary,
                 players,
                 GetConf(gameSubType.LocalizedName),
-                DateTime.UtcNow,
-                DB.Get().AccountDao.GetAccount,
-                DB.Get().MatchHistoryDao.Find,
-                DB.Get().AccountDao.UpdateExperienceComponent);
+                UtcNow,
+                _accounts.GetAccount,
+                _matchHistory.Find,
+                _accounts.UpdateExperienceComponent);
         }
 
         private void UpdateQueueInfo()
         {
             MatchmakingQueueInfo.QueuedPlayers = GetPlayerCount();
-            MatchmakingQueueInfo.QueueStatus = ServerManager.IsAnyServerAvailable()
+            MatchmakingQueueInfo.QueueStatus = _servers.IsAnyServerAvailable()
                 ? QueueStatus.WaitingForHumans
                 : QueueStatus.AllServersBusy;
         }
 
         private void SendQueueStatusNotifications()
         {
-            List<long> queuedAccountIds = QueuedGroups.Keys.SelectMany(GroupManager.GetGroupMembers).ToList();
+            List<long> queuedAccountIds = QueuedGroups.Keys.SelectMany(_groups.GetGroupMembers).ToList();
             var notify = new MatchmakingQueueStatusNotification
             {
                 MatchmakingQueueInfo = MatchmakingQueueInfo
             };
             foreach (long accountId in queuedAccountIds)
             {
-                ClientNotifier.Get().Send(accountId, notify);
+                _notifier.Send(accountId, notify);
             }
         }
 
@@ -706,7 +735,7 @@ namespace CentralServer.LobbyServer.Matchmaking
                     && AsymmetricDescriptors.TryGetValue(subTypes[i].LocalizedName, out var descriptor)
                     && descriptor != null)
                 {
-                    var account = DB.Get().AccountDao.GetAccount(groupInfo.Leader);
+                    var account = _accounts.GetAccount(groupInfo.Leader);
                     if (account == null || !account.AccountComponent.IsVipOrHigher())
                     {
                         log.Info($"{account?.AccountId}/{account?.Handle} attempted to queue for asymmetric");

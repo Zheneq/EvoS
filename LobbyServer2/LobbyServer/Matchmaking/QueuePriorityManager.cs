@@ -26,23 +26,15 @@ public class QueuePriorityManager(TimeProvider time) : IQueuePriorityManager
 
     private readonly ConcurrentDictionary<long, PriorityCredit> Credits = new();
 
-    // ---- Static forwarders, for callers that are not converted yet: Game, MatchmakingQueue ----
+    // ---- Static forwarder, for the caller that is not converted yet: Game ----
 
     public static void GrantCredit(long accountId, DateTime originalQueueTime)
         => Instance.GrantCreditCore(accountId, originalQueueTime);
 
-    public static bool TryGetGroupQueueTime(IEnumerable<long> members, out DateTime queueTime)
-        => Instance.TryGetGroupQueueTimeCore(members, out queueTime);
-
-    public static void Consume(IEnumerable<long> members) => Instance.ConsumeCore(members);
-
-    // ---- Explicit IQueuePriorityManager implementation of the forwarded methods ----
+    // ---- Explicit IQueuePriorityManager implementation of the forwarded method ----
 
     void IQueuePriorityManager.GrantCredit(long accountId, DateTime originalQueueTime)
         => GrantCreditCore(accountId, originalQueueTime);
-    bool IQueuePriorityManager.TryGetGroupQueueTime(IEnumerable<long> members, out DateTime queueTime)
-        => TryGetGroupQueueTimeCore(members, out queueTime);
-    void IQueuePriorityManager.Consume(IEnumerable<long> members) => ConsumeCore(members);
 
     private DateTime UtcNow => time.GetUtcNow().UtcDateTime;
 
@@ -58,7 +50,7 @@ public class QueuePriorityManager(TimeProvider time) : IQueuePriorityManager
                  + $"(original queue time {originalQueueTime:o}, expires {expiresAt:o})");
     }
 
-    private bool TryGetGroupQueueTimeCore(IEnumerable<long> members, out DateTime queueTime)
+    public bool TryGetGroupQueueTime(IEnumerable<long> members, out DateTime queueTime)
     {
         PruneExpired();
         queueTime = default;
@@ -88,7 +80,7 @@ public class QueuePriorityManager(TimeProvider time) : IQueuePriorityManager
         return true;
     }
 
-    private void ConsumeCore(IEnumerable<long> members)
+    public void Consume(IEnumerable<long> members)
     {
         foreach (long accountId in members)
         {
