@@ -49,10 +49,6 @@ namespace CentralServer.LobbyServer
         private readonly MatchmakingModule _matchmaking;
         private readonly GameLifecycleModule _gameLifecycle;
 
-        public GameType SelectedGameType => _matchmaking.SelectedGameType;
-
-        public bool IsReady => _matchmaking.IsReady;
-
         protected ProxyConfiguration.Proxy Proxy = null;
 
         protected override string GetConnContext()
@@ -131,10 +127,6 @@ namespace CentralServer.LobbyServer
         }
 
         public string? ProxyName => Proxy?.Name;
-
-        public void SetGameType(GameType gameType) => _matchmaking.SetGameType(gameType);
-
-        public ushort GetSubTypeMask() => _matchmaking.GetSubTypeMask();
 
         public PlayerOnlineStatus Status { get; set; } = PlayerOnlineStatus.Online;
 
@@ -282,14 +274,14 @@ namespace CentralServer.LobbyServer
 
         public void OnLeaveGroup()
         {
-            _matchmaking.Unready();
+            _groupRegistry.SetReady(AccountId, false);
             RefreshGroup();
             BroadcastRefreshFriendList();
         }
 
         public void OnJoinGroup()
         {
-            _matchmaking.Unready();
+            _groupRegistry.SetReady(AccountId, false);
             BroadcastRefreshFriendList();
         }
 
@@ -300,7 +292,7 @@ namespace CentralServer.LobbyServer
 
         public void OnStartGame(Game game)
         {
-            _matchmaking.Unready();
+            _groupRegistry.SetReady(AccountId, false);
         }
 
         public void OnGameAssigned(Game game)

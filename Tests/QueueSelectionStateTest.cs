@@ -1,0 +1,343 @@
+using System.Net;
+using CentralServer.LobbyServer.Group;
+using CentralServer.LobbyServer.Session;
+using EvoS.Framework.Constants.Enums;
+using EvoS.Framework.DataAccess;
+using EvoS.Framework.Network.NetworkMessages;
+using EvoS.Framework.Network.Static;
+using EvoS.Framework.Network.WebSocket;
+using Tests.Lib;
+using Xunit.Abstractions;
+
+namespace Tests;
+
+/// <summary>
+/// Queue selection and ready state, which the group registry keeps: the game type and each member's ready
+/// flag on the group, each player's requested sub type mask for the session.
+/// Joined to [Collection("ClientNotifierSeam")] because group, session and queue state is process-global.
+/// Players who need to be online (sub type filtering and queueing look for the leader's connection) log in
+/// through the global session manager with a <see cref="RecordingClientConnection"/>.
+/// </summary>
+[Collection("ClientNotifierSeam")]
+public class QueueSelectionStateTest(ITestOutputHelper output) : EvosTest(output)
+{
+    private readonly TestLobby _lobby = new();
+
+    private sealed class CapturingRegistry : IHandlerRegistry
+    {
+        private readonly Dictionary<Type, Action<WebSocketMessage>> _handlers = new();
+
+        void IHandlerRegistry.Register<T>(Action<T> handler)
+        {
+            _handlers[typeof(T)] = msg => handler((T)msg);
+        }
+
+        public void Dispatch<T>(T message) where T : WebSocketMessage
+        {
+            _handlers[typeof(T)](message);
+        }
+    }
+
+    // GetGroupInfo needs the account's last character
+    private static long MakeAccount(long accountId)
+    {
+        PersistedAccountData account = TestAccountHelper.MakeAccount(accountId, $"queue{accountId}", 1500, 0, "elo");
+        account.AccountComponent.LastCharacter = CharacterType.Archer;
+        account.CharacterData = new Dictionary<CharacterType, PersistedCharacterData>
+        {
+            { CharacterType.Archer, new PersistedCharacterData(CharacterType.Archer) }
+        };
+        DB.Get().AccountDao.CreateAccount(account);
+        return accountId;
+    }
+
+    // Logs in the way the directory server (CreateSession) and LoginModule (OnPlayerConnect) do
+    private RecordingClientConnection Login(long accountId)
+    {
+        LobbySessionInfo session = _lobby.Sessions.CreateSession(accountId, null, IPAddress.Loopback, hasLiveGame: false);
+        RecordingClientConnection conn = _lobby.Connect(accountId);
+        _lobby.Sessions.OnPlayerConnect(conn, new RegisterGameClientRequest
+        {
+            SessionInfo = new LobbySessionInfo { AccountId = accountId, SessionToken = session.SessionToken }
+        });
+        return conn;
+    }
+
+    private GroupInfo FormGroup(long leader, long member)
+    {
+        long groupId = _lobby.Groups.GetGroupID(leader);
+        _lobby.Groups.JoinGroup(groupId, member);
+        return _lobby.Groups.GetGroup(groupId);
+    }
+
+    private void SelectSubTypes(IClientConnection conn, ushort mask)
+    {
+        CapturingRegistry registry = new();
+        _lobby.MatchmakingModule(conn).Register(registry);
+        registry.Dispatch(new SetGameSubTypeRequest { SubTypeMask = mask });
+    }
+
+    private void SetReady(IClientConnection conn, bool ready)
+    {
+        _lobby.MatchmakingModule(conn).SetContextualReadyState(new ContextualReadyState
+        {
+            ReadyState = ready ? ReadyState.Ready : ReadyState.Unknown,
+            GameProcessCode = string.Empty
+        });
+    }
+
+    [Fact]
+    public void RequestedSubTypeMask_SurvivesBeingInAGroup()
+    {
+        long leader = MakeAccount(9_300_001);
+        long member = MakeAccount(9_300_002);
+        RecordingClientConnection leaderConn = Login(leader);
+        RecordingClientConnection memberConn = Login(member);
+        // Practice has no queue to filter the masks by, so the group's mask is exactly the requested one
+        _lobby.Groups.SetGameType(leader, GameType.Practice);
+        _lobby.Groups.SetGameType(member, GameType.Practice);
+        SelectSubTypes(leaderConn, 3);
+        SelectSubTypes(memberConn, 5);
+        Assert.Equal(5, _lobby.Groups.GetPlayerGroup(member).SubTypeMask);
+
+        GroupInfo group = FormGroup(leader, member);
+        Assert.Equal(3, group.SubTypeMask);
+
+        _lobby.Groups.CreateGroup(member);
+
+        GroupInfo soloGroup = _lobby.Groups.GetPlayerGroup(member);
+        Assert.NotEqual(group.GroupId, soloGroup.GroupId);
+        Assert.Equal(5, soloGroup.SubTypeMask);
+        Assert.Equal(3, group.SubTypeMask);
+    }
+
+    [Fact]
+    public void SetGameSubTypeRequest_ByMember_KeepsTheirMaskButNotTheGroups()
+    {
+        long leader = MakeAccount(9_300_011);
+        long member = MakeAccount(9_300_012);
+        RecordingClientConnection leaderConn = Login(leader);
+        RecordingClientConnection memberConn = Login(member);
+        _lobby.Groups.SetGameType(leader, GameType.Practice);
+        SelectSubTypes(leaderConn, 3);
+        GroupInfo group = FormGroup(leader, member);
+        Assert.Equal(3, group.SubTypeMask);
+
+        SelectSubTypes(memberConn, 5);
+
+        Assert.Equal(5, _lobby.Groups.GetRequestedSubTypeMask(member));
+        Assert.Equal(3, group.SubTypeMask);
+    }
+
+    // Nobody is online: the game type is the group's, not read from anyone's connection
+    [Fact]
+    public void LeaderSelectsGameType_EveryMemberReportsIt()
+    {
+        long leader = MakeAccount(9_300_021);
+        long member = MakeAccount(9_300_022);
+        _lobby.Groups.CreateGroup(leader);
+        FormGroup(leader, member);
+        RecordingClientConnection leaderConn = _lobby.Connect(leader);
+        CapturingRegistry registry = new();
+        _lobby.GroupModule(leaderConn).Register(registry);
+
+        registry.Dispatch(new PlayerGroupInfoUpdateRequest { GameType = GameType.Coop, RequestId = 1 });
+
+        Assert.True(Assert.IsType<PlayerGroupInfoUpdateResponse>(Assert.Single(leaderConn.Sent)).Success);
+        Assert.Equal(GameType.Coop, _lobby.Groups.GetGroupInfo(leader).SelectedQueueType);
+        Assert.Equal(GameType.Coop, _lobby.Groups.GetGroupInfo(member).SelectedQueueType);
+    }
+
+    [Fact]
+    public void MemberSelectsGameType_NotTheLeader()
+    {
+        long leader = MakeAccount(9_300_031);
+        long member = MakeAccount(9_300_032);
+        _lobby.Groups.CreateGroup(leader);
+        GroupInfo group = FormGroup(leader, member);
+        RecordingClientConnection memberConn = _lobby.Connect(member);
+        CapturingRegistry registry = new();
+        _lobby.GroupModule(memberConn).Register(registry);
+
+        registry.Dispatch(new PlayerGroupInfoUpdateRequest { GameType = GameType.Coop, RequestId = 1 });
+
+        Assert.False(Assert.IsType<PlayerGroupInfoUpdateResponse>(Assert.Single(memberConn.Sent)).Success);
+        Assert.Equal(GroupInfo.DefaultGameType, group.SelectedGameType);
+    }
+
+    [Fact]
+    public void MemberLeaves_SoloGroupHasGroupsGameType()
+    {
+        long leader = MakeAccount(9_300_041);
+        long member = MakeAccount(9_300_042);
+        _lobby.Groups.CreateGroup(leader);
+        FormGroup(leader, member);
+        _lobby.Groups.SetGameType(leader, GameType.Coop);
+
+        _lobby.Groups.CreateGroup(member);
+
+        Assert.Equal(GameType.Coop, _lobby.Groups.GetPlayerGroup(member).SelectedGameType);
+        Assert.Equal(GameType.Coop, _lobby.Groups.GetGroupInfo(member).SelectedQueueType);
+    }
+
+    // A kicked player has no group until something asks for it; until then they keep the group's game type
+    [Fact]
+    public void MemberKicked_KeepsGroupsGameType()
+    {
+        long leader = MakeAccount(9_300_051);
+        long member = MakeAccount(9_300_052);
+        _lobby.Groups.CreateGroup(leader);
+        FormGroup(leader, member);
+        _lobby.Groups.SetGameType(leader, GameType.Coop);
+
+        _lobby.Groups.LeaveGroup(member, false, true);
+
+        Assert.Equal(-1, _lobby.Groups.GetGroupID(member));
+        Assert.Equal(GameType.Coop, _lobby.Groups.GetGroupInfo(member).SelectedQueueType);
+        _lobby.Groups.CreateGroup(member);
+        Assert.Equal(GameType.Coop, _lobby.Groups.GetPlayerGroup(member).SelectedGameType);
+    }
+
+    [Fact]
+    public void JoiningGroup_TakesGroupsGameType()
+    {
+        long leader = MakeAccount(9_300_061);
+        long member = MakeAccount(9_300_062);
+        _lobby.Groups.CreateGroup(leader);
+        _lobby.Groups.CreateGroup(member);
+        _lobby.Groups.SetGameType(member, GameType.Coop);
+
+        FormGroup(leader, member);
+
+        Assert.Equal(GroupInfo.DefaultGameType, _lobby.Groups.GetGroupInfo(member).SelectedQueueType);
+    }
+
+    [Fact]
+    public void NoGroup_GameTypeNone()
+    {
+        long accountId = MakeAccount(9_300_071);
+
+        Assert.Equal(GameType.None, _lobby.Groups.GetGroupInfo(accountId).SelectedQueueType);
+    }
+
+    [Fact]
+    public void Login_StartsWithDefaultSelection()
+    {
+        long accountId = MakeAccount(9_300_081);
+        Login(accountId);
+        Assert.Equal(GameType.PvP, _lobby.Groups.GetPlayerGroup(accountId).SelectedGameType);
+        _lobby.Groups.SetGameType(accountId, GameType.Coop);
+        _lobby.Groups.SetRequestedSubTypeMask(accountId, 5);
+
+        Login(accountId);
+
+        Assert.Equal(GameType.PvP, _lobby.Groups.GetPlayerGroup(accountId).SelectedGameType);
+        Assert.Equal(1, _lobby.Groups.GetRequestedSubTypeMask(accountId));
+    }
+
+    [Fact]
+    public void Relogin_FromGroup_StartsWithDefaultGameType()
+    {
+        long leader = MakeAccount(9_300_091);
+        long member = MakeAccount(9_300_092);
+        Login(leader);
+        Login(member);
+        FormGroup(leader, member);
+        _lobby.Groups.SetGameType(leader, GameType.Coop);
+
+        Login(member);
+
+        Assert.Equal(GameType.PvP, _lobby.Groups.GetPlayerGroup(member).SelectedGameType);
+    }
+
+    [Fact]
+    public void AllMembersReady_GroupQueued_OneUnreadies_GroupDequeued()
+    {
+        long leader = MakeAccount(9_300_101);
+        long member = MakeAccount(9_300_102);
+        RecordingClientConnection leaderConn = Login(leader);
+        RecordingClientConnection memberConn = Login(member);
+        GroupInfo group = FormGroup(leader, member);
+        try
+        {
+            SetReady(leaderConn, true);
+            Assert.False(_lobby.Matchmaking.IsQueued(group));
+            Assert.True(_lobby.Groups.GetGroupInfo(member).Members.Single(m => m.AccountID == leader).IsReady);
+
+            SetReady(memberConn, true);
+            Assert.True(_lobby.Matchmaking.IsQueued(group));
+
+            SetReady(memberConn, false);
+            Assert.False(_lobby.Matchmaking.IsQueued(group));
+            Assert.False(group.IsReady(member));
+        }
+        finally
+        {
+            _lobby.Matchmaking.RemoveGroupFromQueue(group, true);
+        }
+    }
+
+    // What LobbyServerProtocol.HandleClose does: the session is kept as disconnected and the player leaves
+    // their group
+    [Fact]
+    public void MemberDisconnects_ReadyFlagCleared()
+    {
+        long leader = MakeAccount(9_300_111);
+        long member = MakeAccount(9_300_112);
+        Login(leader);
+        RecordingClientConnection memberConn = Login(member);
+        GroupInfo group = FormGroup(leader, member);
+        SetReady(memberConn, true);
+        Assert.True(group.IsReady(member));
+
+        _lobby.Sessions.OnPlayerDisconnect(memberConn);
+        _lobby.Groups.LeaveGroup(member, false);
+
+        Assert.False(group.IsReady(member));
+        Assert.False(_lobby.Groups.IsReady(member));
+        Login(member);
+        Assert.False(_lobby.Groups.IsReady(member));
+    }
+
+    [Fact]
+    public void JoiningGroup_Unreadies()
+    {
+        long leader = MakeAccount(9_300_121);
+        long member = MakeAccount(9_300_122);
+        _lobby.Groups.CreateGroup(leader);
+        _lobby.Groups.CreateGroup(member);
+        _lobby.Groups.SetReady(member, true);
+        Assert.True(_lobby.Groups.IsReady(member));
+
+        GroupInfo group = FormGroup(leader, member);
+
+        Assert.False(_lobby.Groups.IsReady(member));
+        Assert.False(group.IsReady(member));
+    }
+
+    [Fact]
+    public void LeavingGroup_Unreadies()
+    {
+        long leader = MakeAccount(9_300_131);
+        long member = MakeAccount(9_300_132);
+        _lobby.Groups.CreateGroup(leader);
+        GroupInfo group = FormGroup(leader, member);
+        _lobby.Groups.SetReady(member, true);
+        Assert.True(group.IsReady(member));
+
+        _lobby.Groups.CreateGroup(member);
+
+        Assert.False(_lobby.Groups.IsReady(member));
+        Assert.False(group.IsReady(member));
+    }
+
+    [Fact]
+    public void NoGroup_CannotBeReady()
+    {
+        long accountId = MakeAccount(9_300_141);
+
+        _lobby.Groups.SetReady(accountId, true);
+
+        Assert.False(_lobby.Groups.IsReady(accountId));
+    }
+}

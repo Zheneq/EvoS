@@ -22,6 +22,11 @@ namespace CentralServer.LobbyServer.Group
         private readonly Dictionary<long, GroupInfo> ActiveGroups = new();
         private readonly Dictionary<long, long> PlayerToGroup = new();
         private readonly Dictionary<long, GroupRequestInfo> GroupRequests = new();
+        // See IGroupRegistry.GetRequestedSubTypeMask. Kept until the player's next session starts.
+        private readonly Dictionary<long, ushort> RequestedSubTypeMasks = new();
+        // The game type of the group a player left, until they are in a group again: a player who is kicked
+        // is without a group until something asks for it, and a player who leaves is for a moment.
+        private readonly Dictionary<long, GameType> LeftGroupGameTypes = new();
 
         private long _lastGroupId = -1;
         private long _lastGroupRequestId = -1;
@@ -108,6 +113,58 @@ namespace CentralServer.LobbyServer.Group
             => BroadcastSystemMessageCore(group, message, skipAccountId);
         ushort IGroupRegistry.GetGroupSubTypeMask(long groupId) => GetGroupSubTypeMaskCore(groupId);
         ushort IGroupRegistry.GetGroupSubTypeMask(GroupInfo groupInfo) => GetGroupSubTypeMaskCore(groupInfo);
+
+        // ---- Queue selection and ready state (instance only, nothing calls them statically) ----
+
+        public void SetGameType(long accountId, GameType gameType)
+        {
+            lock (_lock)
+            {
+                if (PlayerToGroup.TryGetValue(accountId, out long groupId))
+                {
+                    ActiveGroups[groupId].SelectedGameType = gameType;
+                    return;
+                }
+            }
+
+            log.Warn($"Player {accountId} attempted to select {gameType} while not being in a group");
+        }
+
+        public void SetReady(long accountId, bool ready)
+        {
+            lock (_lock)
+            {
+                if (PlayerToGroup.TryGetValue(accountId, out long groupId))
+                {
+                    ActiveGroups[groupId].SetReady(accountId, ready);
+                }
+            }
+        }
+
+        public bool IsReady(long accountId)
+        {
+            lock (_lock)
+            {
+                return PlayerToGroup.TryGetValue(accountId, out long groupId)
+                       && ActiveGroups[groupId].IsReady(accountId);
+            }
+        }
+
+        public ushort GetRequestedSubTypeMask(long accountId)
+        {
+            lock (_lock)
+            {
+                return Math.Max((ushort)1, RequestedSubTypeMasks.GetValueOrDefault(accountId));
+            }
+        }
+
+        public void SetRequestedSubTypeMask(long accountId, ushort mask)
+        {
+            lock (_lock)
+            {
+                RequestedSubTypeMasks[accountId] = mask;
+            }
+        }
 
         // ---- Core (instance) implementations ----
 
@@ -244,6 +301,9 @@ namespace CentralServer.LobbyServer.Group
                 // A reconnecting player leaves the group they had, which notifies its other members.
                 // Under the lock, as in JoinGroupCore, so that nothing can add the player to a group in between.
                 LeaveGroupCore(accountId, false);
+                // Each session starts with the default game type and sub types
+                RequestedSubTypeMasks.Remove(accountId);
+                LeftGroupGameTypes.Remove(accountId);
                 long groupId = Interlocked.Increment(ref _lastGroupId);
                 GroupInfo group = new GroupInfo(groupId);
                 group.AddPlayer(accountId);
@@ -260,7 +320,9 @@ namespace CentralServer.LobbyServer.Group
             lock (_lock)
             {
                 groupId = Interlocked.Increment(ref _lastGroupId);
-                ActiveGroups.Add(groupId, new GroupInfo(groupId));
+                // A player who leaves a group continues with that group's game type
+                GameType gameType = LeftGroupGameTypes.GetValueOrDefault(leader, GroupInfo.DefaultGameType);
+                ActiveGroups.Add(groupId, new GroupInfo(groupId, gameType));
             }
             JoinGroupCore(groupId, leader);
         }
@@ -277,6 +339,7 @@ namespace CentralServer.LobbyServer.Group
                     wasLeader = groupInfo.IsLeader(accountId);
                     groupInfo.RemovePlayer(accountId);
                     PlayerToGroup.Remove(accountId);
+                    LeftGroupGameTypes[accountId] = groupInfo.SelectedGameType;
                     log.Info($"Removed {accountId} from group {groupId}");
                     if (groupInfo.IsEmpty())
                     {
@@ -328,6 +391,7 @@ namespace CentralServer.LobbyServer.Group
                     {
                         groupInfo.AddPlayer(accountId);
                         PlayerToGroup.Add(accountId, groupId);
+                        LeftGroupGameTypes.Remove(accountId);
                         log.Info($"Added {accountId} to group {groupId}");
                         joinedGroup = groupInfo;
                     }
@@ -397,7 +461,7 @@ namespace CentralServer.LobbyServer.Group
                 MemberHandle = account.Handle,
                 HasFullAccess = true,
                 IsLeader = groupInfo.IsLeader(account.AccountId),
-                IsReady = session?.IsReady == true,
+                IsReady = groupInfo.IsReady(account.AccountId),
                 IsInGame = session?.IsInGame() == true,
                 CreateGameTimestamp = session?.CurrentGame?.GameInfo?.CreateTimestamp ?? 0L,
                 AccountID = account.AccountId,
@@ -418,22 +482,27 @@ namespace CentralServer.LobbyServer.Group
         private LobbyPlayerGroupInfo GetGroupInfoCore(long accountId)
         {
             GroupInfo groupInfo = null;
+            GameType selectedGameType;
             lock (_lock)
             {
                 if (PlayerToGroup.TryGetValue(accountId, out long groupId))
                 {
                     groupInfo = ActiveGroups[groupId];
+                    selectedGameType = groupInfo.SelectedGameType;
+                }
+                else
+                {
+                    selectedGameType = LeftGroupGameTypes.GetValueOrDefault(accountId, GameType.None);
                 }
             }
 
             PersistedAccountData account = DB.Get().AccountDao.GetAccount(accountId);
-            IClientConnection client = SessionManager.GetClientConnection(accountId);
             LobbyPlayerGroupInfo response;
             if (groupInfo == null || groupInfo.IsSolo())
             {
                 response = new LobbyPlayerGroupInfo
                 {
-                    SelectedQueueType = client?.SelectedGameType ?? GameType.None,
+                    SelectedQueueType = selectedGameType,
                     SubTypeMask = groupInfo?.SubTypeMask ?? 0,
                     MemberDisplayName = account.Handle,
                     InAGroup = false,
@@ -443,10 +512,9 @@ namespace CentralServer.LobbyServer.Group
             }
             else
             {
-                IClientConnection leader = SessionManager.GetClientConnection(groupInfo.Leader);
                 response = new LobbyPlayerGroupInfo
                 {
-                    SelectedQueueType = leader?.SelectedGameType ?? GameType.None,
+                    SelectedQueueType = selectedGameType,
                     SubTypeMask = groupInfo.SubTypeMask,
                     MemberDisplayName = account.Handle,
                     InAGroup = true,

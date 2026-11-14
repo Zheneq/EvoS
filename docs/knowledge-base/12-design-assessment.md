@@ -86,15 +86,13 @@ group callbacks `OnJoinGroup`/`OnLeaveGroup`/`OnGroupDisbanded` that
 `SessionManagerClientNotifier` calls); `LobbyServerProtocol`'s public surface is now
 exactly the interface.
 
-What remains is the state, not the type: `GroupManager`, `MatchmakingManager` and
-`MatchmakingModule` still read queue selection and ready state (`IsReady`,
-`SelectedGameType`, `GetSubTypeMask`, `SetGameType`) from each member's connection. That
-state belongs to the group/session, not to a socket; those four members are marked
-temporary on the interface and leave with plan 11.
+Queue selection and ready state (`IsReady`, `SelectedGameType`, `GetSubTypeMask`,
+`SetGameType`) used to be read from each member's connection; since plan 11 the group
+registry keeps them (doc 06) and they are off the interface.
 
-The interface has 37 members. Role interfaces (`IGameParticipant`, `IQueueParticipant`, ...)
-are easier to cut once plan 11 and the `Game` split (Stage 4) have removed members from
-it; revisit then.
+The interface has 33 members. Role interfaces (`IGameParticipant`, `IQueueParticipant`, ...)
+are easier to cut once the `Game` split (Stage 4) has removed more members from it;
+revisit then.
 
 ### B5. Concurrency
 
@@ -103,6 +101,13 @@ it; revisit then.
 - `lock (this)` in `Game.CancelMatch`.
 - `lock (SessionInfos)` around a `ConcurrentDictionary`; plain `Dictionary` + `lock` in
   `ServerManager`/`CustomGameManager`/`GroupManager`.
+- `GroupInfo` is only safe by convention. `Members` is a plain `List<long>` changed by
+  the public `AddPlayer`/`RemovePlayer`, which nothing but the group manager's lock
+  guards, yet it is handed out live (`GetGroupMembers` returns the list itself) and
+  iterated without the lock (`MatchmakingModule`, `GroupManager.GetGroupInfoCore`,
+  `MatchmakingQueue`). `GetGroup`/`GetGroups` read the `ActiveGroups` dictionary without
+  the lock too. Only the ready set is safe on its own (an immutable set swapped
+  atomically, plan 11).
 - Sync-over-async (`Send` → `.GetAwaiter().GetResult()`), `async void`
   (`Game.OnServerDisconnect`, 15 in `DiscordManager`), periodic tasks started with
   `Task.Run` and `CancellationToken.None`.
@@ -291,7 +296,9 @@ what it uses, replace static calls, update tests to `TestLobby`. Order:
    First half done 2026-11-14 (plan 10): `GetClientConnection` returns
    `IClientConnection` everywhere, the delegating properties and other unused members of
    `LobbyServerProtocol` are gone, and `ConcreteConnectionUsageTest` keeps it that way.
-   The second half (queue selection and ready state) is plan 11.
+   Second half done 2026-11-14 (plan 11): the game type and ready flags are on `GroupInfo`,
+   each player's requested sub type mask is kept by `GroupManager`, and `GroupManager`
+   reads a member's connection only for `IsInGame`/`CurrentGame` in `GetMemberData`.
 3. `ClientNotifier` becomes an injected instance.
 4. `GroupManager`, then `QueuePenaltyManager`/`QueuePriorityManager` (static → instance),
    then `MatchmakingManager` with `MatchmakingQueue`.

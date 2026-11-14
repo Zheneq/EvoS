@@ -190,14 +190,14 @@ public class CharacterModuleTest : EvosTest
     }
 
     // Case 5: HandlePlayerInfoUpdateRequest with request.GameType set for a solo-group player:
-    // _matchmaking.SelectedGameType updated.
+    // the group's game type is updated.
     [Fact]
-    public void PlayerInfoUpdateRequest_WithGameType_UpdatesMatchmakingGameType()
+    public void PlayerInfoUpdateRequest_WithGameType_UpdatesGroupGameType()
     {
         long accountId = UniqueId();
         MakeAccount(accountId, CharacterType.Archer);
         GroupManager.CreateGroup(accountId);
-        var (_, matchmaking, _, registry) = MakeModuleWithRegistry(accountId);
+        var (_, _, _, registry) = MakeModuleWithRegistry(accountId);
 
         registry.Dispatch(new PlayerInfoUpdateRequest
         {
@@ -206,21 +206,21 @@ public class CharacterModuleTest : EvosTest
             {
                 CharacterType = CharacterType.Archer,
             },
-            GameType = GameType.PvP
+            GameType = GameType.Coop
         });
 
-        Assert.Equal(GameType.PvP, matchmaking.SelectedGameType);
+        Assert.Equal(GameType.Coop, _lobby.Groups.GetPlayerGroup(accountId).SelectedGameType);
     }
 
     // Case 6: HandlePlayerInfoUpdateRequest with ContextualReadyState = Ready
-    // (no game, no penalties): _matchmaking.IsReady becomes true.
+    // (no game, no penalties): the player is ready.
     [Fact]
-    public void PlayerInfoUpdateRequest_WithReadyState_SetsMatchmakingIsReady()
+    public void PlayerInfoUpdateRequest_WithReadyState_SetsReady()
     {
         long accountId = UniqueId();
         MakeAccount(accountId, CharacterType.Archer);
         GroupManager.CreateGroup(accountId);
-        var (_, matchmaking, _, registry) = MakeModuleWithRegistry(accountId);
+        var (_, _, _, registry) = MakeModuleWithRegistry(accountId);
 
         registry.Dispatch(new PlayerInfoUpdateRequest
         {
@@ -236,7 +236,7 @@ public class CharacterModuleTest : EvosTest
             }
         });
 
-        Assert.True(matchmaking.IsReady);
+        Assert.True(_lobby.Groups.IsReady(accountId));
     }
 
     // Case 7: HandlePlayerInfoUpdateRequest for CharacterType.None (no game): failed

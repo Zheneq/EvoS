@@ -34,4 +34,24 @@ public interface IGroupRegistry
     void BroadcastSystemMessage(GroupInfo group, LocalizationPayload message, long skipAccountId = 0);
     ushort GetGroupSubTypeMask(long groupId);
     ushort GetGroupSubTypeMask(GroupInfo groupInfo);
+
+    /// <summary>Sets <see cref="GroupInfo.SelectedGameType"/> of the account's group.</summary>
+    void SetGameType(long accountId, GameType gameType);
+
+    /// <summary>
+    /// Sets the account's ready flag in their group. Leaving the group clears it, and so does disconnecting,
+    /// since a disconnected player leaves their group.
+    /// </summary>
+    void SetReady(long accountId, bool ready);
+
+    bool IsReady(long accountId);
+
+    /// <summary>
+    /// The sub types the player selected (at least 1), kept for the whole session. Only the leader's selection
+    /// applies to a group (filtered into <see cref="GroupInfo.SubTypeMask"/>), but a member's own is kept for
+    /// when they are solo again: the client does not send it again after leaving a group.
+    /// </summary>
+    ushort GetRequestedSubTypeMask(long accountId);
+
+    void SetRequestedSubTypeMask(long accountId, ushort mask);
 }

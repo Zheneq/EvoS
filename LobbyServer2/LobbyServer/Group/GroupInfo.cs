@@ -1,5 +1,6 @@
 using System.Collections.Generic;
-using EvoS.Framework.Constants.Enums;
+using System.Collections.Immutable;
+using System.Threading;
 using log4net;
 
 namespace CentralServer.LobbyServer.Group
@@ -7,18 +8,39 @@ namespace CentralServer.LobbyServer.Group
     public class GroupInfo
     {
         private static readonly ILog log = LogManager.GetLogger(typeof(GroupInfo));
-        
+
+        public const GameType DefaultGameType = GameType.PvP;
+
         public readonly long GroupId;
         public readonly List<long> Members;
         public long Leader { get; private set; }
         public ushort SubTypeMask { get; set; }
 
-        public GroupInfo(long id)
+        /// <summary>
+        /// The game type the group queues for, shared by all members; set by the group manager under its lock
+        /// </summary>
+        public GameType SelectedGameType { get; internal set; }
+
+        // Replaced atomically rather than modified, so that it can be read without a lock
+        private ImmutableHashSet<long> _readyMembers = ImmutableHashSet<long>.Empty;
+
+        public GroupInfo(long id, GameType selectedGameType = DefaultGameType)
         {
             this.GroupId = id;
             this.Members = new List<long>();
             this.Leader = -1;
             this.SubTypeMask = 1;
+            this.SelectedGameType = selectedGameType;
+        }
+
+        public bool IsReady(long accountId)
+        {
+            return Volatile.Read(ref _readyMembers).Contains(accountId);
+        }
+
+        internal void SetReady(long accountId, bool ready)
+        {
+            ImmutableInterlocked.Update(ref _readyMembers, set => ready ? set.Add(accountId) : set.Remove(accountId));
         }
 
         public bool IsEmpty()
@@ -67,6 +89,7 @@ namespace CentralServer.LobbyServer.Group
                 log.Error($"Attempted to remove player {accountId} from group {GroupId} when they weren't there");
                 return;
             }
+            SetReady(accountId, false);
             if (Members.Count == 0)
             {
                 Leader = -1;

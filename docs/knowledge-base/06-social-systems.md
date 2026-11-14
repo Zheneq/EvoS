@@ -5,7 +5,7 @@
 | Class | Notes |
 |-------|-------|
 | `GroupManager` | Static registry: `ActiveGroups`, `PlayerToGroup`, `GroupRequests` (invites), guarded by a private `_lock`. Create/join/leave/kick/promote/disband, group broadcast helpers. Raises `OnMembersChanged` when a group's members or leader change; calls nothing in matchmaking |
-| `GroupInfo` | Group state: id, leader, members, selected sub-types |
+| `GroupInfo` | Group state: id, leader, members, selected game type, effective sub-type mask, members' ready flags |
 | `GroupRequestInfo` | Pending invite/join request with expiry |
 | `GroupsTask` | `PeriodicRunner`: pings/expires pending group requests |
 | `GroupConfiguration` | Group size limits etc. (part of lobby config) |
@@ -21,6 +21,22 @@ re-filtered the sub types, so a queued group stayed queued when the mask did not
 Client notifications go back through
 `LobbyServerProtocol.OnJoinGroup/OnLeaveGroup/OnGroupDisbanded` callbacks and broadcasts,
 creating a manager ↔ connection call cycle.
+
+The group manager also keeps what the group queues for (until 2026-11-14 this lived on
+each member's connection):
+
+- **Game type** — `GroupInfo.SelectedGameType`, set by the leader (`PlayerGroupInfoUpdateRequest`)
+  or by a solo player (`PlayerInfoUpdateRequest`). A session starts with `PvP`. A player who
+  leaves a group, or is kicked, continues with that group's game type: the manager remembers
+  it until the player is in a group again, so a kicked player, who has no group until
+  something asks for one, is still told the right game type.
+- **Ready flags** — per member on `GroupInfo`. Leaving the group clears the flag; a
+  disconnecting player leaves their group (`LobbyServerProtocol.HandleClose`), so
+  disconnecting clears it too.
+- **Requested sub type mask** — per player for the session (`GetRequestedSubTypeMask`),
+  also while in someone else's group, because the client does not send it again after
+  leaving a group. Only the leader's applies to a group, filtered into
+  `GroupInfo.SubTypeMask` by matchmaking (doc 05).
 
 Invite flow is split awkwardly: `GroupModule.HandleGroupInviteRequest` (validation,
 blocked users, pings) → `GroupManager.CreateGroupRequest` → recipient's

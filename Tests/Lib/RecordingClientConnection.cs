@@ -79,10 +79,4 @@ public class RecordingClientConnection : IClientConnection
     public void CloseConnection() => CloseConnectionCalls++;
     public string? ProxyName => null;
     public CharacterType? ActiveCharacterType { get; set; }
-
-    public bool IsReady { get; set; }
-    public GameType SelectedGameType { get; set; } = GameType.PvP;
-    public ushort SubTypeMask { get; set; } = 1;
-    public ushort GetSubTypeMask() => SubTypeMask;
-    public void SetGameType(GameType gameType) => SelectedGameType = gameType;
 }

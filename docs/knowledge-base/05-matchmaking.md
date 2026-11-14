@@ -9,7 +9,7 @@ Elo, and apply queue penalties (dodging, leaving) and priorities.
 
 | Class | Location | Notes                                                                                                                                                                                                                                                                        |
 |-------|----------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `MatchmakingManager` | `Matchmaking/MatchmakingManager.cs` | Static facade: queue map (`Coop`, `PvP` active; Ranked/Custom commented out; Practice is a solo game, see doc 04), add/remove group, `StartGameAsync`, global `Enabled` flag. Owns sub-type mask reconciliation (`UpdateSelectedSubTypes`: the leader's selection filtered by what the group can queue for). Takes `IGroupRegistry` and subscribes to `OnMembersChanged`: a group whose members or leader changed leaves the queue |
+| `MatchmakingManager` | `Matchmaking/MatchmakingManager.cs` | Static facade: queue map (`Coop`, `PvP` active; Ranked/Custom commented out; Practice is a solo game, see doc 04), add/remove group, `StartGameAsync`, global `Enabled` flag. Owns sub-type mask reconciliation (`UpdateSelectedSubTypes`: the leader's requested mask, kept by the group manager, filtered by what the group can queue for in the group's game type, into `GroupInfo.SubTypeMask`). Takes `IGroupRegistry` and subscribes to `OnMembersChanged`: a group whose members or leader changed leaves the queue |
 | `MatchmakingTask` | `Matchmaking/MatchmakingTask.cs` | `PeriodicRunner` calling `MatchmakingManager.Update()`                                                                                                                                                                                                                       |
 | `MatchmakingQueue` | `Matchmaking/MatchmakingQueue.cs` | 788 lines. Per-game-type queue: queued groups w/ timestamps, sub-type mask handling, asymmetric sub-types (e.g. one player controlling 3 characters while others control one each), config hot-reload, match scoring across sub-types, queue-status notifications to clients |
 | `Matchmaker` (abstract) | `Matchmaking/Matchmaker.cs` | Contract: `GetMatchesRanked(queuedGroups)` → scored matches; defines `MatchmakingGroup`, `Match`, `ScoredMatch`                                                                                                                                                              |
@@ -23,6 +23,10 @@ Elo, and apply queue penalties (dodging, leaving) and priorities.
 
 1. Client ready-up → `HandleJoinMatchmakingQueueRequest` → `MatchmakingManager.AddGroupToQueue`
    (penalty check is re-done here as the single choke point) → notifications to group members.
+   A group also queues when every member has set their ready flag (`SetContextualReadyState`
+   → `UpdateGroupReadyState`), for the group's `SelectedGameType`, and leaves the queue when
+   one unreadies. Game type, ready flags and requested masks are kept by the group manager
+   (doc 06).
 2. Every tick: `MatchmakingQueue.Update()` → `TryMatch`:
    - `GetAndConvertQueuedGroups` per sub-type (respecting each group's sub-type mask and
      asymmetric descriptors),

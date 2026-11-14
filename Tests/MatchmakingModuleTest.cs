@@ -70,31 +70,56 @@ public class MatchmakingModuleTest : EvosTest
         return (module, conn);
     }
 
-    // Case 1: GetSubTypeMask() returns 1 when mask is 0; returns the mask when set.
+    // Case 1: the requested sub type mask is 1 when none (or 0) was selected; the selection otherwise.
     [Fact]
-    public void GetSubTypeMask_WhenZero_ReturnsOne()
+    public void RequestedSubTypeMask_WhenNotSet_IsOne()
     {
         long accountId = UniqueId();
-        var (module, _) = MakeModule(accountId);
 
-        Assert.Equal(1, module.GetSubTypeMask());
+        Assert.Equal(1, _lobby.Groups.GetRequestedSubTypeMask(accountId));
     }
 
     [Fact]
-    public void GetSubTypeMask_WhenSet_ReturnsMask()
+    public void RequestedSubTypeMask_WhenZero_IsOne()
     {
         long accountId = UniqueId();
-        var (module, _) = MakeModule(accountId);
 
-        module.SelectedSubTypeMask = 3;
+        _lobby.Groups.SetRequestedSubTypeMask(accountId, 0);
 
-        Assert.Equal(3, module.GetSubTypeMask());
+        Assert.Equal(1, _lobby.Groups.GetRequestedSubTypeMask(accountId));
     }
 
-    // Case 2: SetContextualReadyState(Ready) for an account with no group and no penalties:
-    // IsReady becomes true (the no-group branch logs and returns after setting it).
     [Fact]
-    public void SetContextualReadyState_Ready_NoGroup_IsReadyBecomesTrue()
+    public void RequestedSubTypeMask_WhenSet_IsMask()
+    {
+        long accountId = UniqueId();
+
+        _lobby.Groups.SetRequestedSubTypeMask(accountId, 3);
+
+        Assert.Equal(3, _lobby.Groups.GetRequestedSubTypeMask(accountId));
+    }
+
+    // Case 2: SetContextualReadyState(Ready) for a solo player with no penalties: they are ready
+    // (nothing is queued, since the player is not connected).
+    [Fact]
+    public void SetContextualReadyState_Ready_IsReady()
+    {
+        long accountId = UniqueId();
+        GroupManager.CreateGroup(accountId);
+        var (module, _) = MakeModule(accountId);
+
+        module.SetContextualReadyState(new ContextualReadyState
+        {
+            ReadyState = ReadyState.Ready,
+            GameProcessCode = string.Empty
+        });
+
+        Assert.True(_lobby.Groups.IsReady(accountId));
+    }
+
+    // Case 2b: the ready state is kept by the group, so a player without one cannot be ready (must not throw).
+    [Fact]
+    public void SetContextualReadyState_Ready_NoGroup_NotReady()
     {
         long accountId = UniqueId();
         var (module, _) = MakeModule(accountId);
@@ -106,14 +131,15 @@ public class MatchmakingModuleTest : EvosTest
             GameProcessCode = string.Empty
         });
 
-        Assert.True(module.IsReady);
+        Assert.False(_lobby.Groups.IsReady(accountId));
     }
 
-    // Case 3: ResetReadyState() after being ready: IsReady is false again.
+    // Case 3: ResetReadyState() after being ready: not ready again.
     [Fact]
-    public void ResetReadyState_AfterReady_IsReadyFalse()
+    public void ResetReadyState_AfterReady_NotReady()
     {
         long accountId = UniqueId();
+        GroupManager.CreateGroup(accountId);
         var (module, _) = MakeModule(accountId);
 
         module.SetContextualReadyState(new ContextualReadyState
@@ -121,25 +147,24 @@ public class MatchmakingModuleTest : EvosTest
             ReadyState = ReadyState.Ready,
             GameProcessCode = string.Empty
         });
-        Assert.True(module.IsReady); // precondition
+        Assert.True(_lobby.Groups.IsReady(accountId)); // precondition
 
         module.ResetReadyState();
 
-        Assert.False(module.IsReady);
+        Assert.False(_lobby.Groups.IsReady(accountId));
     }
 
-    // Case 4: Unready() sets IsReady false without touching anything else
-    // (fresh module, no group — must not throw).
+    // Case 4: ResetReadyState() without a group must not throw.
     [Fact]
-    public void Unready_FreshModule_DoesNotThrow()
+    public void ResetReadyState_NoGroup_DoesNotThrow()
     {
         long accountId = UniqueId();
         var (module, _) = MakeModule(accountId);
 
-        var ex = Record.Exception(() => module.Unready());
+        var ex = Record.Exception(() => module.ResetReadyState());
 
         Assert.Null(ex);
-        Assert.False(module.IsReady);
+        Assert.False(_lobby.Groups.IsReady(accountId));
     }
 
     // Case 5: JoinMatchmakingQueueRequest for an account with no group → caught by try/catch,
@@ -180,14 +205,14 @@ public class MatchmakingModuleTest : EvosTest
         Assert.False(response.Success);
     }
 
-    // Case 7: SetGameSubTypeRequest → SelectedSubTypeMask updated, one SetGameSubTypeResponse sent.
+    // Case 7: SetGameSubTypeRequest → requested mask updated, one SetGameSubTypeResponse sent.
     // Account is in a solo group so UpdateSelectedSubTypesForAccount takes its logged no-op path (offline leader).
     [Fact]
     public void SetGameSubType_UpdatesMaskAndSendsResponse()
     {
         long accountId = UniqueId();
         GroupManager.CreateGroup(accountId);
-        var (module, conn, registry) = MakeModuleWithRegistry(accountId);
+        var (_, conn, registry) = MakeModuleWithRegistry(accountId);
 
         registry.Dispatch(new SetGameSubTypeRequest
         {
@@ -195,7 +220,7 @@ public class MatchmakingModuleTest : EvosTest
             RequestId = 7
         });
 
-        Assert.Equal(5, module.SelectedSubTypeMask);
+        Assert.Equal(5, _lobby.Groups.GetRequestedSubTypeMask(accountId));
         Assert.Single(conn.Sent);
         var response = Assert.IsType<SetGameSubTypeResponse>(conn.Sent[0]);
         Assert.Equal(7, response.ResponseId);

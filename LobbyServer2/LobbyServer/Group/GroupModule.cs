@@ -582,10 +582,7 @@ public class GroupModule : ILobbyModule
             return;
         }
 
-        foreach (long accountId in group.Members)
-        {
-            _sessionRegistry.GetClientConnection(accountId)?.SetGameType(request.GameType);
-        }
+        _groupRegistry.SetGameType(_conn.AccountId, request.GameType);
 
         _conn.Send(new PlayerGroupInfoUpdateResponse
         {

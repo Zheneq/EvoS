@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using CentralServer.LobbyServer.Group;
 using CentralServer.LobbyServer.Session;
 using CentralServer.LobbyServer.Utils;
@@ -18,13 +19,8 @@ public class MatchmakingModule : ILobbyModule
     private readonly IGroupRegistry _groupRegistry;
     private readonly IMatchmakingManager _matchmakingManager;
 
-    public GameType SelectedGameType { get; set; } = GameType.PvP;
-    public ushort SelectedSubTypeMask { get; set; }
     public BotDifficulty AllyDifficulty { get; set; }
     public BotDifficulty EnemyDifficulty { get; set; }
-    public bool IsReady { get; private set; }
-
-    public void Unready() => IsReady = false;
 
     public MatchmakingModule(
         IClientConnection conn,
@@ -68,7 +64,7 @@ public class MatchmakingModule : ILobbyModule
                 }
             }
 
-            IsReady = true;
+            _groupRegistry.SetReady(_conn.AccountId, true);
             _matchmakingManager.AddGroupToQueue(request.GameType, group);
             _conn.Send(new JoinMatchmakingQueueResponse { Success = true, ResponseId = request.RequestId });
         }
@@ -98,7 +94,7 @@ public class MatchmakingModule : ILobbyModule
             }
 
             _conn.Send(new LeaveMatchmakingQueueResponse { Success = true, ResponseId = request.RequestId });
-            IsReady = false;
+            _groupRegistry.SetReady(_conn.AccountId, false);
             _matchmakingManager.RemoveGroupFromQueue(group);
         }
         catch (Exception e)
@@ -111,19 +107,14 @@ public class MatchmakingModule : ILobbyModule
     private void HandleSetGameSubTypeRequest(SetGameSubTypeRequest request)
     {
         // SubType update comes before GameType update in PlayerInfoUpdateRequest
-        SelectedSubTypeMask = request.SubTypeMask;
+        _groupRegistry.SetRequestedSubTypeMask(_conn.AccountId, request.SubTypeMask);
         _conn.Send(new SetGameSubTypeResponse { ResponseId = request.RequestId }); // we need to confirm success before sending a group update
         _matchmakingManager.UpdateSelectedSubTypesForAccount(_conn.AccountId);
     }
 
-    public ushort GetSubTypeMask()
-    {
-        return Math.Max((ushort)1, SelectedSubTypeMask);
-    }
-
     public void SetGameType(GameType gameType)
     {
-        SelectedGameType = gameType;
+        _groupRegistry.SetGameType(_conn.AccountId, gameType);
     }
 
     public void SetAllyDifficulty(BotDifficulty difficulty)
@@ -140,7 +131,9 @@ public class MatchmakingModule : ILobbyModule
     {
         log.Info($"SetContextualReadyState {contextualReadyState.ReadyState} {contextualReadyState.GameProcessCode}");
 
-        LocalizationPayload failure = QueuePenaltyManager.CheckQueuePenalties(_conn.AccountId, SelectedGameType);
+        GroupInfo group = _groupRegistry.GetPlayerGroup(_conn.AccountId);
+        LocalizationPayload failure = QueuePenaltyManager.CheckQueuePenalties(
+            _conn.AccountId, group?.SelectedGameType ?? GameType.None);
         if (failure is not null)
         {
             ResetReadyState();
@@ -148,8 +141,7 @@ public class MatchmakingModule : ILobbyModule
             return;
         }
 
-        GroupInfo group = _groupRegistry.GetPlayerGroup(_conn.AccountId);
-        IsReady = contextualReadyState.ReadyState == ReadyState.Ready;  // TODO can be Accepted and others
+        _groupRegistry.SetReady(_conn.AccountId, contextualReadyState.ReadyState == ReadyState.Ready);  // TODO can be Accepted and others
         if (group == null)
         {
             log.Error($"{LobbyServerUtils.GetHandle(_conn.AccountId)} is not in a group when setting contextual ready state");
@@ -184,7 +176,7 @@ public class MatchmakingModule : ILobbyModule
 
     public void ResetReadyState()
     {
-        IsReady = false;
+        _groupRegistry.SetReady(_conn.AccountId, false);
         UpdateGroupReadyState();
     }
 
@@ -196,33 +188,23 @@ public class MatchmakingModule : ILobbyModule
             log.Error($"Attempted to update group ready state of {_conn.AccountId} who is not in a group");
             return;
         }
-        IClientConnection leader = null;
-        bool allAreReady = true;
-        foreach (long groupMember in group.Members)
-        {
-            IClientConnection conn = _sessionRegistry.GetClientConnection(groupMember);
-            allAreReady &= conn?.IsReady ?? false;
-            if (group.IsLeader(groupMember))
-            {
-                leader = conn;
-            }
-        }
-
+        bool allAreReady = group.Members.All(group.IsReady);
         bool isGroupQueued = _matchmakingManager.IsQueued(group);
 
         if (allAreReady && !isGroupQueued)
         {
-            if (leader == null)
+            if (_sessionRegistry.GetClientConnection(group.Leader) == null)
             {
                 log.Error($"Attempted to update group {group.GroupId} ready state with not connected leader {group.Leader}");
                 return;
             }
-            if (!leader.SelectedGameType.IsQueueable())
+            GameType gameType = group.SelectedGameType;
+            if (!gameType.IsQueueable())
             {
                 // e.g. Practice: the client sends a CreateGameRequest once its ready state is acknowledged
                 return;
             }
-            _matchmakingManager.AddGroupToQueue(leader.SelectedGameType, group);
+            _matchmakingManager.AddGroupToQueue(gameType, group);
         }
         else if (!allAreReady && isGroupQueued)
         {

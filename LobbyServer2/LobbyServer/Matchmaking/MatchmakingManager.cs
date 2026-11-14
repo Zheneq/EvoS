@@ -273,8 +273,9 @@ namespace CentralServer.LobbyServer.Matchmaking
             }
 
             // Game types that aren't queued (e.g. Practice) have nothing to filter the selected sub types against
-            MatchmakingQueue queue = GetQueueCore(leaderConn.SelectedGameType);
-            ushort newMask = queue?.FilterSubTypeMask(groupInfo, leaderConn.GetSubTypeMask()) ?? leaderConn.GetSubTypeMask();
+            MatchmakingQueue queue = GetQueueCore(groupInfo.SelectedGameType);
+            ushort requestedMask = _groups.GetRequestedSubTypeMask(groupInfo.Leader);
+            ushort newMask = queue?.FilterSubTypeMask(groupInfo, requestedMask) ?? requestedMask;
 
             ushort oldMask = groupInfo.SubTypeMask;
             if (oldMask != newMask)

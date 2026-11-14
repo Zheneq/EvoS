@@ -42,10 +42,4 @@ public interface IClientConnection
     void CloseConnection();
     string? ProxyName { get; }
     CharacterType? ActiveCharacterType { get; }
-
-    // Temporary: queue selection and ready state move from the connection to the group (plan 11)
-    bool IsReady { get; }
-    GameType SelectedGameType { get; }
-    ushort GetSubTypeMask();
-    void SetGameType(GameType gameType);
 }
