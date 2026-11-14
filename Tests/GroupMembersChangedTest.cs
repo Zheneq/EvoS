@@ -6,8 +6,8 @@ using Xunit.Abstractions;
 namespace Tests;
 
 /// <summary>
-/// Tests for <see cref="IGroupRegistry.OnMembersChanged"/> and how matchmaking reacts to it: a group whose members or
-/// leader changed leaves the queue.
+/// Tests for how matchmaking reacts to <see cref="IGroupRegistry.OnMembersChanged"/>: a group whose members or leader
+/// changed leaves the queue. When the event is raised is tested in <see cref="GroupManagerTest"/>.
 /// Joined to [Collection("ClientNotifierSeam")] because group and queue state is process-global.
 /// No player is online, so filtering sub types logs a "missing leader" error and leaves the mask as is.
 /// </summary>
@@ -25,83 +25,6 @@ public class GroupMembersChangedTest(ITestOutputHelper output) : EvosTest(output
             _lobby.Groups.JoinGroup(groupId, member);
         }
         return _lobby.Groups.GetGroup(groupId);
-    }
-
-    // Records the ids of the given groups each time OnMembersChanged is raised for one of them
-    // (tests in other collections may change their own groups concurrently)
-    private List<long> RecordMembersChanged(Action action, params long[] groupIds)
-    {
-        List<long> changed = [];
-
-        void OnMembersChanged(GroupInfo group)
-        {
-            if (groupIds.Contains(group.GroupId))
-            {
-                changed.Add(group.GroupId);
-            }
-        }
-
-        _lobby.Groups.OnMembersChanged += OnMembersChanged;
-        try
-        {
-            action();
-        }
-        finally
-        {
-            _lobby.Groups.OnMembersChanged -= OnMembersChanged;
-        }
-
-        return changed;
-    }
-
-    [Fact]
-    public void Join_RaisesOnceForLeftGroupAndOnceForJoinedGroup()
-    {
-        GroupInfo group = MakeGroup(9_200_001);
-        GroupInfo soloGroup = MakeGroup(9_200_002);
-
-        List<long> changed = RecordMembersChanged(
-            () => _lobby.Groups.JoinGroup(group.GroupId, 9_200_002),
-            group.GroupId, soloGroup.GroupId);
-
-        Assert.Equal(new[] { soloGroup.GroupId, group.GroupId }, changed);
-    }
-
-    [Fact]
-    public void Leave_RaisesOnce()
-    {
-        GroupInfo group = MakeGroup(9_200_003, 9_200_004);
-
-        List<long> changed = RecordMembersChanged(
-            () => _lobby.Groups.LeaveGroup(9_200_004),
-            group.GroupId);
-
-        Assert.Equal(new[] { group.GroupId }, changed);
-    }
-
-    [Fact]
-    public void LeaveThatDisbandsGroup_RaisesOnce()
-    {
-        GroupInfo group = MakeGroup(9_200_005);
-
-        List<long> changed = RecordMembersChanged(
-            () => _lobby.Groups.LeaveGroup(9_200_005),
-            group.GroupId);
-
-        Assert.Equal(new[] { group.GroupId }, changed);
-        Assert.Null(_lobby.Groups.GetGroup(group.GroupId));
-    }
-
-    [Fact]
-    public void Promote_RaisesOnce()
-    {
-        GroupInfo group = MakeGroup(9_200_006, 9_200_007);
-
-        List<long> changed = RecordMembersChanged(
-            () => Assert.True(_lobby.Groups.PromoteMember(group, 9_200_007)),
-            group.GroupId);
-
-        Assert.Equal(new[] { group.GroupId }, changed);
     }
 
     [Fact]

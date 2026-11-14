@@ -5,6 +5,7 @@ using CentralServer.LobbyServer;
 using CentralServer.LobbyServer.Group;
 using CentralServer.LobbyServer.Matchmaking;
 using CentralServer.LobbyServer.Session;
+using EvoS.Framework.DataAccess;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace CentralServer;
@@ -13,6 +14,8 @@ public static class LobbyServices
 {
     public static IServiceCollection AddLobbyServices(this IServiceCollection services)
     {
+        // DB still creates the DAOs; the container hands out the same instances
+        services.AddSingleton(_ => DB.Get().AccountDao);
         services.AddSingleton<ISessionRegistry, SessionManager>();
         services.AddSingleton<IGroupRegistry, GroupManager>();
         services.AddSingleton<IServerPool, ServerManager>();

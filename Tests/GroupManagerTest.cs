@@ -1,0 +1,485 @@
+using CentralServer.LobbyServer.Group;
+using EvoS.Framework;
+using EvoS.Framework.DataAccess.Daos;
+using EvoS.Framework.Network.NetworkMessages;
+using EvoS.Framework.Network.Static;
+using Moq;
+using Tests.Lib;
+using Xunit.Abstractions;
+
+namespace Tests;
+
+/// <summary>
+/// Tests for <see cref="GroupManager"/>, each on a manager of its own with a <see cref="FakeSessionRegistry"/>, a
+/// <see cref="RecordingClientNotifier"/> and accounts kept by the test, so that they share no state with other tests.
+/// System messages name players by handle, which <see cref="GroupMessages"/> still looks up in the global DB, so the
+/// tests check the messages' terms, not their arguments.
+/// </summary>
+public class GroupManagerTest : EvosTest
+{
+    private const long A = 1;
+    private const long B = 2;
+    private const long C = 3;
+
+    // A request expires 10 seconds after its expiration time, so this one has expired from the start
+    private static readonly TimeSpan Expired = TimeSpan.FromMinutes(-1);
+    private static readonly TimeSpan NotExpired = TimeSpan.FromMinutes(1);
+
+    private readonly FakeSessionRegistry _sessions = new();
+    private readonly RecordingClientNotifier _notifier = new();
+    private readonly Dictionary<long, PersistedAccountData> _accounts = new();
+    private readonly IGroupRegistry _groups;
+
+    public GroupManagerTest(ITestOutputHelper output) : base(output)
+    {
+        var accounts = new Mock<AccountDao>();
+        accounts
+            .Setup(dao => dao.GetAccount(It.IsAny<long>()))
+            .Returns((long accountId) => _accounts[accountId]);
+        _groups = new GroupManager(_sessions, _notifier, accounts.Object);
+    }
+
+    // GetGroupInfo needs the account's last character
+    private void MakeAccount(long accountId)
+    {
+        PersistedAccountData account = TestAccountHelper.MakeAccount(accountId, $"group{accountId}", 1500, 0, "elo");
+        account.AccountComponent.LastCharacter = CharacterType.Archer;
+        account.CharacterData = new Dictionary<CharacterType, PersistedCharacterData>
+        {
+            { CharacterType.Archer, new PersistedCharacterData(CharacterType.Archer) }
+        };
+        _accounts.Add(accountId, account);
+    }
+
+    // A group led by the first player, the others joining in order. Forgets the notifications this sends.
+    private GroupInfo MakeGroup(params long[] members)
+    {
+        _groups.CreateGroup(members[0]);
+        long groupId = _groups.GetGroupID(members[0]);
+        foreach (long member in members.Skip(1))
+        {
+            _groups.JoinGroup(groupId, member);
+        }
+        _notifier.ClearRecorded();
+        return _groups.GetGroup(groupId);
+    }
+
+    // The terms of the system messages the player received, in order
+    private List<string> SystemMessages(long accountId)
+    {
+        return _notifier.SystemMessages
+            .Where(m => m.AccountId == accountId)
+            .Select(m => m.Message.Term)
+            .ToList();
+    }
+
+    // The ids of the groups OnMembersChanged is raised for during the action, in order
+    private List<long> RecordMembersChanged(Action action)
+    {
+        List<long> changed = [];
+        _groups.OnMembersChanged += group => changed.Add(group.GroupId);
+        action();
+        return changed;
+    }
+
+    // ---- Sessions ----
+
+    [Fact]
+    public void SessionStart_CreatesOneSoloGroup()
+    {
+        _sessions.StartSession(A);
+
+        GroupInfo group = Assert.Single(_groups.GetGroups());
+        Assert.Equal(new[] { A }, group.Members);
+        Assert.True(group.IsLeader(A));
+        Assert.Equal(group.GroupId, _groups.GetGroupID(A));
+    }
+
+    [Fact]
+    public void SessionStart_InAGroup_LeavesIt()
+    {
+        GroupInfo group = MakeGroup(A, B);
+
+        _sessions.StartSession(B);
+
+        Assert.Equal(new[] { A }, group.Members);
+        GroupInfo newGroup = _groups.GetPlayerGroup(B);
+        Assert.NotEqual(group.GroupId, newGroup.GroupId);
+        Assert.True(newGroup.IsSolo());
+        Assert.Equal(new[] { "MemberLeftGroup", "GroupDisbanded" }, SystemMessages(A));
+    }
+
+    [Fact]
+    public void GetPlayerGroup_OnlinePlayerWithoutGroup_CreatesOne()
+    {
+        _notifier.OnlineAccounts.Add(A);
+
+        GroupInfo group = _groups.GetPlayerGroup(A);
+
+        Assert.NotNull(group);
+        Assert.Equal(new[] { A }, group.Members);
+        Assert.Equal(group.GroupId, _groups.GetGroupID(A));
+    }
+
+    [Fact]
+    public void GetPlayerGroup_OfflinePlayerWithoutGroup_Null()
+    {
+        Assert.Null(_groups.GetPlayerGroup(A));
+        Assert.Empty(_groups.GetGroups());
+    }
+
+    // ---- Membership ----
+
+    [Fact]
+    public void CreateGroup_InAGroup_LeavesIt()
+    {
+        GroupInfo group = MakeGroup(A, B, C);
+
+        _groups.CreateGroup(C);
+
+        Assert.Equal(new[] { A, B }, group.Members);
+        GroupInfo newGroup = _groups.GetPlayerGroup(C);
+        Assert.NotEqual(group.GroupId, newGroup.GroupId);
+        Assert.Equal(new[] { C }, newGroup.Members);
+        Assert.True(newGroup.IsLeader(C));
+    }
+
+    [Fact]
+    public void Join_AddsMember_NotifiesOthers()
+    {
+        GroupInfo group = MakeGroup(A, B);
+        long soloGroupId = MakeGroup(C).GroupId;
+
+        _groups.JoinGroup(group.GroupId, C);
+
+        Assert.Equal(new[] { A, B, C }, group.Members);
+        Assert.True(group.IsLeader(A));
+        Assert.Equal(group.GroupId, _groups.GetGroupID(C));
+        Assert.Null(_groups.GetGroup(soloGroupId));
+        Assert.Equal(new[] { "MemberJoinedGroup" }, SystemMessages(A));
+        Assert.Equal(new[] { "MemberJoinedGroup" }, SystemMessages(B));
+        Assert.Empty(SystemMessages(C));
+    }
+
+    [Fact]
+    public void Join_FullGroup_JoinerGetsSoloGroup()
+    {
+        long[] members = Enumerable.Range(1, LobbyConfiguration.GetMaxGroupSize()).Select(i => (long)i).ToArray();
+        long joiner = members.Length + 1;
+        MakeGroup(joiner);
+        GroupInfo group = MakeGroup(members);
+
+        _groups.JoinGroup(group.GroupId, joiner);
+
+        Assert.Equal(members, group.Members);
+        GroupInfo joinerGroup = _groups.GetPlayerGroup(joiner);
+        Assert.NotEqual(group.GroupId, joinerGroup.GroupId);
+        Assert.Equal(new[] { joiner }, joinerGroup.Members);
+        Assert.All(members, member => Assert.Equal(new[] { "MemberFailedToJoin" }, SystemMessages(member)));
+        var (_, message) = Assert.Single(_notifier.SystemMessages, m => m.AccountId == joiner);
+        Assert.Same(GroupMessages.FailedToJoinGroupIsFull, message);
+    }
+
+    [Fact]
+    public void Leave_RemovesMember_NotifiesOthers()
+    {
+        GroupInfo group = MakeGroup(A, B, C);
+
+        Assert.True(_groups.LeaveGroup(C));
+
+        Assert.Equal(new[] { A, B }, group.Members);
+        Assert.Equal(-1, _groups.GetGroupID(C));
+        Assert.Equal(new[] { "MemberLeftGroup" }, SystemMessages(A));
+        Assert.Equal(new[] { "MemberLeftGroup" }, SystemMessages(B));
+        Assert.Empty(SystemMessages(C));
+        // The leaver's client shows no group, the group's clients show it without them
+        Assert.Equal(new[] { (C, false), (A, true) }, _notifier.GroupRefreshes);
+    }
+
+    [Fact]
+    public void Leave_Leader_NextMemberLeads()
+    {
+        GroupInfo group = MakeGroup(A, B, C);
+
+        _groups.LeaveGroup(A);
+
+        Assert.Equal(new[] { B, C }, group.Members);
+        Assert.True(group.IsLeader(B));
+        Assert.Equal(new[] { "MemberLeftGroup", "NewLeader" }, SystemMessages(B));
+        Assert.Equal(new[] { "MemberLeftGroup", "NewLeader" }, SystemMessages(C));
+    }
+
+    [Fact]
+    public void Leave_OneMemberLeft_Disbands()
+    {
+        GroupInfo group = MakeGroup(A, B);
+
+        _groups.LeaveGroup(A);
+
+        Assert.Equal(new[] { B }, group.Members);
+        Assert.True(group.IsLeader(B));
+        Assert.Equal(new[] { "MemberLeftGroup", "GroupDisbanded" }, SystemMessages(B));
+    }
+
+    [Fact]
+    public void Leave_NotInAGroup_False()
+    {
+        Assert.False(_groups.LeaveGroup(A));
+    }
+
+    [Fact]
+    public void Kick_RemovesMember_NotifiesOthers()
+    {
+        GroupInfo group = MakeGroup(A, B, C);
+
+        Assert.True(_groups.LeaveGroup(C, wasKicked: true));
+
+        Assert.Equal(new[] { A, B }, group.Members);
+        Assert.Equal(new[] { "MemberKickedFromGroup" }, SystemMessages(A));
+        Assert.Equal(new[] { "MemberKickedFromGroup" }, SystemMessages(B));
+        Assert.Empty(SystemMessages(C));
+    }
+
+    [Fact]
+    public void Promote_MakesMemberLeader()
+    {
+        GroupInfo group = MakeGroup(A, B);
+
+        Assert.True(_groups.PromoteMember(group, B));
+
+        Assert.True(group.IsLeader(B));
+        Assert.Equal(new[] { "NewLeader" }, SystemMessages(A));
+        Assert.Equal(new[] { "NewLeader" }, SystemMessages(B));
+    }
+
+    [Fact]
+    public void Promote_NotAMember_False()
+    {
+        GroupInfo group = MakeGroup(A, B);
+
+        Assert.False(_groups.PromoteMember(group, C));
+
+        Assert.True(group.IsLeader(A));
+        Assert.Empty(_notifier.SystemMessages);
+    }
+
+    // ---- OnMembersChanged ----
+
+    [Fact]
+    public void MembersChanged_Join_RaisedOnceForLeftGroupAndOnceForJoinedGroup()
+    {
+        GroupInfo group = MakeGroup(A);
+        GroupInfo soloGroup = MakeGroup(B);
+
+        List<long> changed = RecordMembersChanged(() => _groups.JoinGroup(group.GroupId, B));
+
+        Assert.Equal(new[] { soloGroup.GroupId, group.GroupId }, changed);
+    }
+
+    [Fact]
+    public void MembersChanged_Leave_RaisedOnce()
+    {
+        GroupInfo group = MakeGroup(A, B);
+
+        List<long> changed = RecordMembersChanged(() => _groups.LeaveGroup(B));
+
+        Assert.Equal(new[] { group.GroupId }, changed);
+    }
+
+    [Fact]
+    public void MembersChanged_LeaveThatEmptiesGroup_RaisedOnce()
+    {
+        GroupInfo group = MakeGroup(A);
+
+        List<long> changed = RecordMembersChanged(() => _groups.LeaveGroup(A));
+
+        Assert.Equal(new[] { group.GroupId }, changed);
+        Assert.Null(_groups.GetGroup(group.GroupId));
+    }
+
+    [Fact]
+    public void MembersChanged_Promote_RaisedOnce()
+    {
+        GroupInfo group = MakeGroup(A, B);
+
+        List<long> changed = RecordMembersChanged(() => Assert.True(_groups.PromoteMember(group, B)));
+
+        Assert.Equal(new[] { group.GroupId }, changed);
+    }
+
+    // ---- Group requests ----
+
+    [Fact]
+    public void GroupRequest_PoppedOnce()
+    {
+        GroupInfo group = MakeGroup(A);
+        long requestId = _groups.CreateGroupRequest(
+            A, B, group.GroupId, GroupConfirmationRequest.JoinType.InviteToFormGroup, NotExpired);
+
+        GroupRequestInfo request = _groups.PopGroupRequest(requestId);
+
+        Assert.NotNull(request);
+        Assert.Equal(requestId, request.RequestId);
+        Assert.Equal(A, request.RequesterAccountId);
+        Assert.Equal(B, request.RequesteeAccountId);
+        Assert.Equal(group.GroupId, request.GroupId);
+        Assert.True(request.IsInvitation);
+        Assert.Null(_groups.PopGroupRequest(requestId));
+    }
+
+    [Fact]
+    public void GroupRequest_NonExistingGroup_Throws()
+    {
+        Assert.Throws<ArgumentException>(() => _groups.CreateGroupRequest(
+            A, B, 1_000, GroupConfirmationRequest.JoinType.InviteToFormGroup, NotExpired));
+    }
+
+    [Fact]
+    public void GroupRequest_Expired_NotPopped()
+    {
+        GroupInfo group = MakeGroup(A);
+        long requestId = _groups.CreateGroupRequest(
+            A, B, group.GroupId, GroupConfirmationRequest.JoinType.InviteToFormGroup, Expired);
+
+        Assert.Null(_groups.PopGroupRequest(requestId));
+    }
+
+    [Fact]
+    public void PingGroupRequests_NotExpired_Kept()
+    {
+        GroupInfo group = MakeGroup(A);
+        long requestId = _groups.CreateGroupRequest(
+            A, B, group.GroupId, GroupConfirmationRequest.JoinType.InviteToFormGroup, NotExpired);
+
+        _groups.PingGroupRequests();
+
+        Assert.Empty(_notifier.SystemMessages);
+        Assert.NotNull(_groups.PopGroupRequest(requestId));
+    }
+
+    [Fact]
+    public void PingGroupRequests_ExpiredInvitation_TellsInviterOnce()
+    {
+        GroupInfo group = MakeGroup(A);
+        _groups.CreateGroupRequest(A, B, group.GroupId, GroupConfirmationRequest.JoinType.InviteToFormGroup, Expired);
+
+        _groups.PingGroupRequests();
+        _groups.PingGroupRequests();
+
+        var (accountId, message) = Assert.Single(_notifier.SystemMessages);
+        Assert.Equal(A, accountId);
+        Assert.Equal("JoinGroupOfferExpired", message.Term);
+    }
+
+    [Fact]
+    public void PingGroupRequests_ExpiredRequestToOfflineLeader_TellsRequesterLeaderLoggedOff()
+    {
+        GroupInfo group = MakeGroup(A);
+        _groups.CreateGroupRequest(B, A, group.GroupId, GroupConfirmationRequest.JoinType.RequestToJoinGroup, Expired);
+
+        _groups.PingGroupRequests();
+
+        var (accountId, message) = Assert.Single(_notifier.SystemMessages);
+        Assert.Equal(B, accountId);
+        Assert.Same(GroupMessages.LeaderLoggedOff, message);
+    }
+
+    [Fact]
+    public void PingGroupRequests_ExpiredRequestToOnlineLeader_TellsRequesterInviteExpired()
+    {
+        GroupInfo group = MakeGroup(A);
+        _notifier.OnlineAccounts.Add(A);
+        _groups.CreateGroupRequest(B, A, group.GroupId, GroupConfirmationRequest.JoinType.RequestToJoinGroup, Expired);
+
+        _groups.PingGroupRequests();
+
+        var (accountId, message) = Assert.Single(_notifier.SystemMessages);
+        Assert.Equal(B, accountId);
+        Assert.Equal("FailedToJoinGroupError", message.Term);
+    }
+
+    // ---- GetGroupInfo ----
+
+    [Fact]
+    public void GetGroupInfo_Solo()
+    {
+        MakeAccount(A);
+        MakeGroup(A);
+        _groups.SetGameType(A, GameType.Coop);
+
+        LobbyPlayerGroupInfo info = _groups.GetGroupInfo(A);
+
+        Assert.False(info.InAGroup);
+        Assert.Equal(GameType.Coop, info.SelectedQueueType);
+        Assert.Equal(1, info.SubTypeMask);
+        Assert.Equal("group1#1", info.MemberDisplayName);
+        Assert.Empty(info.Members);
+    }
+
+    [Fact]
+    public void GetGroupInfo_Member_ListsMembers()
+    {
+        MakeAccount(A);
+        MakeAccount(B);
+        _sessions.StartSession(A);
+        _sessions.StartSession(B).InGame = true;
+        MakeGroup(A, B);
+        _groups.SetReady(B, true);
+
+        LobbyPlayerGroupInfo info = _groups.GetGroupInfo(B);
+
+        Assert.True(info.InAGroup);
+        Assert.False(info.IsLeader);
+        Assert.Equal(GroupInfo.DefaultGameType, info.SelectedQueueType);
+        Assert.Equal(new[] { A, B }, info.Members.Select(m => m.AccountID));
+        UpdateGroupMemberData leader = info.Members[0];
+        Assert.Equal("group1#1", leader.MemberHandle);
+        Assert.True(leader.IsLeader);
+        Assert.False(leader.IsReady);
+        Assert.False(leader.IsInGame);
+        UpdateGroupMemberData member = info.Members[1];
+        Assert.Equal("group2#2", member.MemberHandle);
+        Assert.False(member.IsLeader);
+        Assert.True(member.IsReady);
+        Assert.True(member.IsInGame);
+    }
+
+    [Fact]
+    public void GetGroupInfo_NoGroup()
+    {
+        MakeAccount(A);
+
+        LobbyPlayerGroupInfo info = _groups.GetGroupInfo(A);
+
+        Assert.False(info.InAGroup);
+        Assert.Equal(GameType.None, info.SelectedQueueType);
+        Assert.Equal(0, info.SubTypeMask);
+        Assert.Equal("group1#1", info.MemberDisplayName);
+        Assert.Empty(info.Members);
+    }
+
+    // ---- Broadcasts ----
+
+    [Fact]
+    public void Broadcast_SkipsGivenMember()
+    {
+        GroupInfo group = MakeGroup(A, B, C);
+        var message = new MatchmakingQueueAssignmentNotification { MatchmakingQueueInfo = null };
+
+        _groups.Broadcast(group, message, skipAccountId: B);
+
+        Assert.Equal(new[] { A, C }, _notifier.Sent.Select(s => s.AccountId));
+        Assert.All(_notifier.Sent, s => Assert.Same(message, s.Message));
+    }
+
+    [Fact]
+    public void BroadcastSystemMessage_SkipsGivenMember()
+    {
+        GroupInfo group = MakeGroup(A, B, C);
+
+        _groups.BroadcastSystemMessage(group, GroupMessages.GroupDisbanded, skipAccountId: C);
+
+        Assert.Equal(new[] { A, B }, _notifier.SystemMessages.Select(s => s.AccountId));
+        Assert.All(_notifier.SystemMessages, s => Assert.Same(GroupMessages.GroupDisbanded, s.Message));
+    }
+}

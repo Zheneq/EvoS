@@ -27,6 +27,19 @@ public class RecordingClientNotifier : IClientNotifier
     public void MarkFriendListForUpdate(long accountId) => FriendListUpdates.Add(accountId);
     public void RefreshFriendList(long accountId) => FriendListRefreshes.Add(accountId);
     public void BroadcastRefreshGroup(long accountId, bool resetReadyState) => GroupRefreshes.Add((accountId, resetReadyState));
+
+    /// <summary>
+    /// Forgets everything recorded so far (the online accounts stay), so that a test checks only what its action sends.
+    /// </summary>
+    public void ClearRecorded()
+    {
+        Sent.Clear();
+        SystemMessages.Clear();
+        SystemMessageTexts.Clear();
+        FriendListUpdates.Clear();
+        FriendListRefreshes.Clear();
+        GroupRefreshes.Clear();
+    }
 }
 
 /// <summary>

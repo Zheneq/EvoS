@@ -13,7 +13,7 @@ namespace Tests;
 /// <summary>
 /// Tests for <see cref="GroupModule"/> handlers.
 /// Joined to [Collection("ClientNotifierSeam")] because <see cref="GroupManager"/> state is
-/// process-global and <see cref="GroupManagerNotifierTest"/> also mutates it;
+/// process-global and other tests in the collection also mutate it;
 /// serializing them avoids cross-talk.
 /// </summary>
 [Collection("ClientNotifierSeam")]

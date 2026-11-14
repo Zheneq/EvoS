@@ -21,7 +21,13 @@ public interface IGroupRegistry
     /// </summary>
     event Action<GroupInfo> OnGameTypeChanged;
 
+    /// <summary>
+    /// The registry's lock, which exists only for <c>MatchmakingQueue</c>: it holds the lock while it reads the
+    /// queued groups and while it checks that a match's groups are unchanged. To be replaced by a proper operation
+    /// when the queue is reworked.
+    /// </summary>
     object Lock { get; }
+
     GroupInfo GetGroup(long groupId);
     List<long> GetGroupMembers(long groupId);
     List<GroupInfo> GetGroups();

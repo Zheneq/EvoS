@@ -6,6 +6,7 @@ using CentralServer.LobbyServer.Session;
 using CentralServer.LobbyServer.Utils;
 using EvoS.Framework;
 using EvoS.Framework.DataAccess;
+using EvoS.Framework.DataAccess.Daos;
 using EvoS.Framework.Network.NetworkMessages;
 using EvoS.Framework.Network.Static;
 using EvoS.Framework.Network.WebSocket;
@@ -17,7 +18,13 @@ namespace CentralServer.LobbyServer.Group
     {
         private static readonly ILog log = LogManager.GetLogger(typeof(GroupManager));
 
-        public static GroupManager Instance { get; internal set; } = new GroupManager(SessionManager.Instance);
+        // Shared by tests, so it notifies through ClientNotifier.Ambient, which a ClientNotifierScope reaches
+        public static GroupManager Instance { get; internal set; } =
+            new GroupManager(SessionManager.Instance, ClientNotifier.Ambient, DB.Get().AccountDao);
+
+        private readonly ISessionRegistry _sessions;
+        private readonly IClientNotifier _notifier;
+        private readonly AccountDao _accounts;
 
         private readonly Dictionary<long, GroupInfo> ActiveGroups = new();
         private readonly Dictionary<long, long> PlayerToGroup = new();
@@ -39,8 +46,11 @@ namespace CentralServer.LobbyServer.Group
         public event Action<GroupInfo> OnMembersChanged;
         public event Action<GroupInfo> OnGameTypeChanged;
 
-        public GroupManager(ISessionRegistry sessions)
+        public GroupManager(ISessionRegistry sessions, IClientNotifier notifier, AccountDao accounts)
         {
+            _sessions = sessions;
+            _notifier = notifier;
+            _accounts = accounts;
             sessions.OnSessionStarting += CreateSessionGroup;
         }
 
@@ -208,7 +218,7 @@ namespace CentralServer.LobbyServer.Group
                 {
                     return ActiveGroups[groupId];
                 }
-                else if (ClientNotifier.Get().IsOnline(accountId))
+                else if (_notifier.IsOnline(accountId))
                 {
                     log.Error($"Player {LobbyServerUtils.GetHandle(accountId)} wasn't in any group");
                     CreateGroupCore(accountId);
@@ -281,7 +291,7 @@ namespace CentralServer.LobbyServer.Group
                         continue;
                     }
 
-                    bool requesteeOnline = ClientNotifier.Get().IsOnline(request.RequesteeAccountId);
+                    bool requesteeOnline = _notifier.IsOnline(request.RequesteeAccountId);
                     if (requesteeOnline)
                     {
                         log.Warn($"Request {id} to {LobbyServerUtils.GetHandleForLog(
@@ -290,11 +300,11 @@ namespace CentralServer.LobbyServer.Group
 
                     if (!requesteeOnline && !request.IsInvitation)
                     {
-                        ClientNotifier.Get().SendSystemMessage(request.RequesterAccountId, GroupMessages.LeaderLoggedOff);
+                        _notifier.SendSystemMessage(request.RequesterAccountId, GroupMessages.LeaderLoggedOff);
                     }
                     else
                     {
-                        ClientNotifier.Get().SendSystemMessage(
+                        _notifier.SendSystemMessage(
                             request.RequesterAccountId,
                             request.IsInvitation
                                 ? GroupMessages.JoinGroupOfferExpired(request.RequesteeAccountId)
@@ -437,7 +447,7 @@ namespace CentralServer.LobbyServer.Group
                     isGroupFull
                         ? GroupMessages.MemberFailedToJoinGroupIsFull(accountId)
                         : GroupMessages.MemberFailedToJoinUnknownError(accountId));
-                ClientNotifier.Get().SendSystemMessage(
+                _notifier.SendSystemMessage(
                     accountId,
                     isGroupFull
                         ? GroupMessages.FailedToJoinGroupIsFull
@@ -467,8 +477,8 @@ namespace CentralServer.LobbyServer.Group
 
         private UpdateGroupMemberData GetMemberData(GroupInfo groupInfo, long accountId)
         {
-            PersistedAccountData account = DB.Get().AccountDao.GetAccount(accountId);
-            IClientConnection session = SessionManager.GetClientConnection(accountId);
+            PersistedAccountData account = _accounts.GetAccount(accountId);
+            IClientConnection session = _sessions.GetClientConnection(accountId);
             CharacterComponent characterComponent = account.CharacterData[account.AccountComponent.LastCharacter].CharacterComponent;
 
             return new UpdateGroupMemberData
@@ -512,7 +522,7 @@ namespace CentralServer.LobbyServer.Group
                 }
             }
 
-            PersistedAccountData account = DB.Get().AccountDao.GetAccount(accountId);
+            PersistedAccountData account = _accounts.GetAccount(accountId);
             LobbyPlayerGroupInfo response;
             if (groupInfo == null || groupInfo.IsSolo())
             {
@@ -557,25 +567,25 @@ namespace CentralServer.LobbyServer.Group
 
         private void OnJoinGroup(long accountId)
         {
-            ClientNotifier.Get().MarkFriendListForUpdate(accountId);
+            _notifier.MarkFriendListForUpdate(accountId);
         }
 
         private void OnLeaveGroup(long accountId)
         {
             // The player is in no group yet, so this refreshes only them
-            ClientNotifier.Get().BroadcastRefreshGroup(accountId, false);
-            ClientNotifier.Get().MarkFriendListForUpdate(accountId);
+            _notifier.BroadcastRefreshGroup(accountId, false);
+            _notifier.MarkFriendListForUpdate(accountId);
         }
 
         private void OnGroupDisbanded(long accountId)
         {
-            ClientNotifier.Get().MarkFriendListForUpdate(accountId);
+            _notifier.MarkFriendListForUpdate(accountId);
         }
 
         private void OnGroupMembersUpdated(GroupInfo groupInfo)
         {
             OnMembersChanged?.Invoke(groupInfo);
-            ClientNotifier.Get().BroadcastRefreshGroup(groupInfo.Leader, true);
+            _notifier.BroadcastRefreshGroup(groupInfo.Leader, true);
         }
 
         private void BroadcastCore(GroupInfo group, WebSocketMessage message, long skipAccountId = 0)
@@ -586,7 +596,7 @@ namespace CentralServer.LobbyServer.Group
                 {
                     continue;
                 }
-                ClientNotifier.Get().Send(groupMember, message);
+                _notifier.Send(groupMember, message);
             }
         }
 
@@ -598,7 +608,7 @@ namespace CentralServer.LobbyServer.Group
                 {
                     continue;
                 }
-                ClientNotifier.Get().SendSystemMessage(groupMember, message);
+                _notifier.SendSystemMessage(groupMember, message);
             }
         }
 
