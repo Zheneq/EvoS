@@ -23,6 +23,7 @@ public class GameLifecycleModule : ILobbyModule
     private readonly ISessionRegistry _sessionRegistry;
     private readonly IGroupRegistry _groupRegistry;
     private readonly IGameRegistry _gameRegistry;
+    private readonly IClientNotifier _notifier;
 
     private Game _currentGame;
 
@@ -50,12 +51,14 @@ public class GameLifecycleModule : ILobbyModule
         IClientConnection conn,
         ISessionRegistry sessionRegistry,
         IGroupRegistry groupRegistry,
-        IGameRegistry gameRegistry)
+        IGameRegistry gameRegistry,
+        IClientNotifier notifier)
     {
         _conn = conn;
         _sessionRegistry = sessionRegistry;
         _groupRegistry = groupRegistry;
         _gameRegistry = gameRegistry;
+        _notifier = notifier;
     }
 
     public void Register(IHandlerRegistry registry)
@@ -474,7 +477,7 @@ public class GameLifecycleModule : ILobbyModule
         if (!response.Accepted)
         {
             log.Info($"{_conn.Handle} rejected game invite {invite.InviteId} to {invite.ProcessCode} from {inviterHandle}");
-            ClientNotifier.Get().SendSystemMessage(
+            _notifier.SendSystemMessage(
                 invite.InviterAccountId,
                 CustomGameMessages.OtherPlayerRejectedInvite(_conn.AccountId));
             return;
@@ -485,7 +488,7 @@ public class GameLifecycleModule : ILobbyModule
         {
             log.Info($"{_conn.Handle} accepted game invite {invite.InviteId} to {invite.ProcessCode} from {inviterHandle} "
                      + $"while in {CurrentGame.ProcessCode}");
-            ClientNotifier.Get().SendSystemMessage(
+            _notifier.SendSystemMessage(
                 invite.InviterAccountId,
                 CustomGameMessages.FailedToJoinGame(_conn.AccountId));
             return;
@@ -496,7 +499,7 @@ public class GameLifecycleModule : ILobbyModule
             log.Info($"{_conn.Handle} accepted game invite {invite.InviteId} to {invite.ProcessCode} from {inviterHandle} "
                      + "while in a queue");
             _conn.SendSystemMessage(CustomGameMessages.OtherPlayerAlreadyQueueing(_conn.AccountId));
-            ClientNotifier.Get().SendSystemMessage(
+            _notifier.SendSystemMessage(
                 invite.InviterAccountId,
                 CustomGameMessages.FailedToJoinGame(_conn.AccountId));
             return;
@@ -509,7 +512,7 @@ public class GameLifecycleModule : ILobbyModule
             log.Info($"{_conn.Handle} accepted game invite {invite.InviteId} to {invite.ProcessCode} from {inviterHandle} "
                      + "but failed to join");
             _conn.SendSystemMessage(failure);
-            ClientNotifier.Get().SendSystemMessage(
+            _notifier.SendSystemMessage(
                 invite.InviterAccountId,
                 CustomGameMessages.FailedToJoinGame(_conn.AccountId));
             return;

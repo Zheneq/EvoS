@@ -15,7 +15,7 @@ removed in that review; they are in the git history of this file.
 |-------|-------|--------------|
 | 1 – Handler modules | Done | `LobbyServerProtocol` registers no handlers; the draft ones moved to `DraftModule` (plan 02) |
 | 2 – `IClientNotifier` | Done | Nothing; the notifier no longer needs the concrete connection type (plan 10) |
-| 3 – De-static the managers | **Interfaces and shims**; one composition root (`LobbyServices`) and one test construction point (`TestLobby`) (plan 05); the server ↔ game cycle is broken (plan 06); `SessionManager` calls no other manager (plan 07); `GroupManager` calls nothing in matchmaking (plan 08); modules and `LobbyServerProtocol` reach the session, group, game and matchmaking managers only through injected interfaces (plan 09); nothing outside `LobbyServer/Session` depends on `LobbyServerProtocol` (plan 10) | ~170 static call sites; the remaining cycles between managers; several managers not converted at all (see C, Stage 3) |
+| 3 – De-static the managers | **Interfaces and shims**; one composition root (`LobbyServices`) and one test construction point (`TestLobby`) (plan 05); the server ↔ game cycle is broken (plan 06); `SessionManager` calls no other manager (plan 07); `GroupManager` calls nothing in matchmaking (plan 08); modules and `LobbyServerProtocol` reach the session, group, game and matchmaking managers only through injected interfaces (plan 09); nothing outside `LobbyServer/Session` depends on `LobbyServerProtocol` (plan 10); the client notifier is a registered service and `GameLifecycleModule` receives it (plan 12) | ~170 static call sites; the remaining cycles between managers; several managers not converted at all (see C, Stage 3) |
 | 4 – Split `Game` | 4a done: the draft is a `DraftController` (state, phase loop, requests, one lock) that reaches the game through `IDraftHost` and waits on an injected `TimeProvider` (plans 01–04) | 4b–4d; `Game.cs` is 1,410 lines (was 1,997) |
 | 5 – Hygiene | `PatchAccountData` and the temp-account fallback done | Everything else |
 
@@ -39,7 +39,7 @@ in `GameLifecycleModule` go through an injected interface; `LobbyServerProtocol`
 Not converted at all: `CustomGameManager`, `QueuePenaltyManager`, `QueuePriorityManager`,
 `FriendManager`, `GameServerKeyManager`, `PracticeManager`, `TutorialManager` (static
 classes); `ChatManager`, `DiscordManager`, `AdminManager`, `StatsApi` (`Get()`
-singletons); `ClientNotifier` (static accessor with a test scope); `DB.Get()` (~200 call
+singletons); `DB.Get()` (~200 call
 sites); `EvosConfiguration`, `LobbyConfiguration` and `GameData` (static-lazy).
 
 Everything added since Stage 3 was written against the statics, including two new static
@@ -300,6 +300,15 @@ what it uses, replace static calls, update tests to `TestLobby`. Order:
    each player's requested sub type mask is kept by `GroupManager`, and `GroupManager`
    reads a member's connection only for `IsInGame`/`CurrentGame` in `GetMemberData`.
 3. `ClientNotifier` becomes an injected instance.
+   Done 2026-11-14 (plan 12): `SessionManagerClientNotifier` takes `ISessionRegistry` and is
+   registered as the `IClientNotifier` singleton; `BindStaticInstances` installs it as
+   `ClientNotifier.Get()`, so the static access point and injected consumers share one
+   object. `LobbyServerProtocol` passes it to `GameLifecycleModule`. The 40 other
+   `ClientNotifier.Get()` calls are in classes not converted yet and move with them.
+   Shared objects that take a notifier while tests still swap the global one
+   (`TestLobby` now; the pre-initialized `X.Instance`s in the next steps) get
+   `ClientNotifier.Ambient`, which forwards each call to the current `Get()`. 3f deletes
+   `Ambient`, `Get`/`Set`/`Reset` and `ClientNotifierScope`.
 4. `GroupManager`, then `QueuePenaltyManager`/`QueuePriorityManager` (static → instance),
    then `MatchmakingManager` with `MatchmakingQueue`.
 5. `ServerManager`, `GameManager`, `GameServerKeyManager`, `BridgeServerProtocol`

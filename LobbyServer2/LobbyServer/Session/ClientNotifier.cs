@@ -1,57 +1,55 @@
-using EvoS.Framework.Network.Static;
 using EvoS.Framework.Network.WebSocket;
 
 namespace CentralServer.LobbyServer.Session;
 
 /// <summary>
-/// Static access point for <see cref="IClientNotifier"/>. Follows the same incremental-DI
-/// pattern as <c>MatchmakerRanked</c>: production code calls <see cref="Get"/>, tests swap the
-/// implementation via <see cref="Set"/> / <see cref="Reset"/> inside a <c>ClientNotifierScope</c>.
+/// Transitional static access point for <see cref="IClientNotifier"/>, for classes that do not receive it
+/// through their constructor yet. In production it holds the container's notifier
+/// (<see cref="LobbyServices.BindStaticInstances"/>); tests swap the implementation via
+/// <see cref="Set"/> / <see cref="Reset"/> inside a <c>ClientNotifierScope</c>.
+/// TODO remove once tests build their own graph with a recording notifier
 /// </summary>
 public static class ClientNotifier
 {
-    private static volatile IClientNotifier _instance = new SessionManagerClientNotifier();
+    private static volatile IClientNotifier _instance = CreateDefault();
 
     public static IClientNotifier Get() => _instance;
 
+    /// <summary>
+    /// Forwards every call to whatever <see cref="Get"/> returns at the time of the call. For objects that take
+    /// an <see cref="IClientNotifier"/> but are shared by tests (the pre-initialized static instances, the test
+    /// lobby), so that a <c>ClientNotifierScope</c> still reaches them.
+    /// </summary>
+    internal static IClientNotifier Ambient { get; } = new AmbientClientNotifier();
+
     internal static void Set(IClientNotifier notifier) => _instance = notifier;
 
-    internal static void Reset() => _instance = new SessionManagerClientNotifier();
-}
+    internal static void Reset() => _instance = CreateDefault();
 
-/// <summary>
-/// Default implementation: thin delegation to <see cref="SessionManager.GetClientConnection"/>.
-/// Every method is a no-op when the account is offline.
-/// </summary>
-internal sealed class SessionManagerClientNotifier : IClientNotifier
-{
-    public bool IsOnline(long accountId) =>
-        SessionManager.GetClientConnection(accountId) is not null;
+    private static IClientNotifier CreateDefault() => new SessionManagerClientNotifier(SessionManager.Instance);
 
-    public void Send(long accountId, WebSocketMessage message) =>
-        SessionManager.GetClientConnection(accountId)?.Send(message);
+    private sealed class AmbientClientNotifier : IClientNotifier
+    {
+        public bool IsOnline(long accountId) => Get().IsOnline(accountId);
 
-    public void SendSystemMessage(long accountId, LocalizationPayload message) =>
-        SessionManager.GetClientConnection(accountId)?.SendSystemMessage(message);
+        public void Send(long accountId, WebSocketMessage message) => Get().Send(accountId, message);
 
-    public void SendSystemMessage(long accountId, string text) =>
-        SessionManager.GetClientConnection(accountId)?.SendSystemMessage(text);
+        public void SendSystemMessage(long accountId, LocalizationPayload message) =>
+            Get().SendSystemMessage(accountId, message);
 
-    public void MarkFriendListForUpdate(long accountId) =>
-        SessionManager.GetClientConnection(accountId)?.BroadcastRefreshFriendList();
+        public void SendSystemMessage(long accountId, string text) => Get().SendSystemMessage(accountId, text);
 
-    public void BroadcastRefreshGroup(long accountId, bool resetReadyState) =>
-        SessionManager.GetClientConnection(accountId)?.BroadcastRefreshGroup(resetReadyState);
+        public void MarkFriendListForUpdate(long accountId) => Get().MarkFriendListForUpdate(accountId);
 
-    public void RefreshFriendList(long accountId) =>
-        SessionManager.GetClientConnection(accountId)?.RefreshFriendList();
+        public void RefreshFriendList(long accountId) => Get().RefreshFriendList(accountId);
 
-    public void NotifyJoinedGroup(long accountId) =>
-        SessionManager.GetClientConnection(accountId)?.OnJoinGroup();
+        public void BroadcastRefreshGroup(long accountId, bool resetReadyState) =>
+            Get().BroadcastRefreshGroup(accountId, resetReadyState);
 
-    public void NotifyLeftGroup(long accountId) =>
-        SessionManager.GetClientConnection(accountId)?.OnLeaveGroup();
+        public void NotifyJoinedGroup(long accountId) => Get().NotifyJoinedGroup(accountId);
 
-    public void NotifyGroupDisbanded(long accountId) =>
-        SessionManager.GetClientConnection(accountId)?.OnGroupDisbanded();
+        public void NotifyLeftGroup(long accountId) => Get().NotifyLeftGroup(accountId);
+
+        public void NotifyGroupDisbanded(long accountId) => Get().NotifyGroupDisbanded(accountId);
+    }
 }

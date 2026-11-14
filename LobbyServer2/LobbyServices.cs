@@ -18,6 +18,7 @@ public static class LobbyServices
         services.AddSingleton<IServerPool, ServerManager>();
         services.AddSingleton<IGameRegistry, GameManager>();
         services.AddSingleton<IMatchmakingManager, MatchmakingManager>();
+        services.AddSingleton<IClientNotifier, SessionManagerClientNotifier>();
         services.AddTransient<LobbyServerProtocol>();
         return services;
     }
@@ -45,5 +46,7 @@ public static class LobbyServices
         ServerManager.Instance = (ServerManager)services.GetRequiredService<IServerPool>();
         GameManager.Instance = (GameManager)services.GetRequiredService<IGameRegistry>();
         MatchmakingManager.Instance = (MatchmakingManager)services.GetRequiredService<IMatchmakingManager>();
+        // Not constructed here: the container's notifier uses the container's session registry
+        ClientNotifier.Set(services.GetRequiredService<IClientNotifier>());
     }
 }

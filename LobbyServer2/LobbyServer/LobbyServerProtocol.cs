@@ -46,6 +46,7 @@ namespace CentralServer.LobbyServer
         private readonly IGroupRegistry _groupRegistry;
         private readonly IGameRegistry _gameRegistry;
         private readonly IMatchmakingManager _matchmakingManager;
+        private readonly IClientNotifier _notifier;
         private readonly MatchmakingModule _matchmaking;
         private readonly GameLifecycleModule _gameLifecycle;
 
@@ -159,14 +160,20 @@ namespace CentralServer.LobbyServer
             RegisterHandler<T>(handler);
         }
 
-        public LobbyServerProtocol(ISessionRegistry sessionRegistry, IGroupRegistry groupRegistry, IGameRegistry gameRegistry, IMatchmakingManager matchmakingManager)
+        public LobbyServerProtocol(
+            ISessionRegistry sessionRegistry,
+            IGroupRegistry groupRegistry,
+            IGameRegistry gameRegistry,
+            IMatchmakingManager matchmakingManager,
+            IClientNotifier notifier)
         {
             _sessionRegistry = sessionRegistry;
             _groupRegistry = groupRegistry;
             _gameRegistry = gameRegistry;
             _matchmakingManager = matchmakingManager;
+            _notifier = notifier;
             _matchmaking = new MatchmakingModule(this, _sessionRegistry, _groupRegistry, _matchmakingManager);
-            _gameLifecycle = new GameLifecycleModule(this, _sessionRegistry, _groupRegistry, _gameRegistry);
+            _gameLifecycle = new GameLifecycleModule(this, _sessionRegistry, _groupRegistry, _gameRegistry, _notifier);
 
             ILobbyModule[] modules = [
                 new LoginModule(this, _sessionRegistry, _groupRegistry),

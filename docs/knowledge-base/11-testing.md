@@ -11,7 +11,9 @@
   module sends; what the module tests are built on.
 - `Tests/Lib/TestLobby.cs` — the one place tests construct connections (`Connect`), lobby
   modules (one factory per module) and `LobbyServerProtocol` (`Protocol`), and reach the
-  managers (`Sessions`, `Groups`, `Servers`, `Games`, `Matchmaking`). A constructor
+  managers (`Sessions`, `Groups`, `Servers`, `Games`, `Matchmaking`) and the notifier
+  (`Notifier`, which is `ClientNotifier.Ambient` for now, so a `ClientNotifierScope` still
+  records what the modules send). A constructor
   change touches this file, not the tests. Test classes keep one per test
   (`private readonly TestLobby _lobby = new();`). For now its services are the shared
   static `X.Instance`s; it becomes a fresh graph per test as the managers are converted
@@ -46,7 +48,8 @@
 | `GameRegistryReconnectTest` | a reconnecting game server re-attaches to its game; first connections and unknown process codes leave games alone | fresh `ServerManager` + `GameManager(pool)` pair, `BridgeServerProtocol` without a socket |
 | `QueuePenaltyIssueTest` | when leavers are penalized and pardoned | `TestGame : Game` driven through protected members (`OnStatusUpdate`, `CancelMatch`, setters), mock DAO mode, `ClientNotifierScope` |
 | `TrustWarManagerTest` | who earns points (proxies, bots) | `TestGame : PvpGame`, `ClientNotifierScope` |
-| `GroupManagerNotifierTest` | group broadcast fan-out | `ClientNotifierScope` |
+| `GroupManagerNotifierTest` | group broadcast fan-out; the production notifier is a no-op for offline accounts | `ClientNotifierScope`; `SessionManagerClientNotifier` over `TestLobby.Sessions` |
+| `ClientNotifierTest` | `ClientNotifier.Ambient` reaches the notifier a `ClientNotifierScope` installed after it was captured, and the default one after the scope | `ClientNotifierScope` |
 | `GroupMembersChangedTest` | `OnMembersChanged` raised once per join (and once for the group left), leave (including the one that disbands the group) and promotion; a queued group leaves the queue on each, and a promotion resets the ready state | global `GroupManager`/`MatchmakingManager` through `TestLobby`, `ClientNotifierScope` |
 | `QueueSelectionStateTest` | game type, ready flags and requested sub type masks kept by the group registry: a member's mask survives being in a group, and one leaving into the group's game type gets their selection for that game type; a game type change applies the leader's selection for it; the leader's game type is every member's and stays with a player who leaves or is kicked, a session starts with the defaults; ready flags queue and dequeue the group and are cleared by joining, leaving and disconnecting | global `GroupManager`/`MatchmakingManager`/`SessionManager` through `TestLobby`; players log in with a `RecordingClientConnection` where the leader must be online |
 | `SessionManagerTest` | `HasActiveSession`; login: solo group, `OnSessionStarting` before the session is registered, no error logged, relogin leaves the previous group; `CreateSession` keeps the token only with a live game | own instance for `HasActiveSession`; the global instance (`TestLobby.Sessions`) otherwise, because the global `GroupManager` listens to its `OnSessionStarting` |

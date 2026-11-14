@@ -31,6 +31,11 @@ public sealed class TestLobby
     public IGameRegistry Games { get; } = GameManager.Instance;
     public IMatchmakingManager Matchmaking { get; } = MatchmakingManager.Instance;
 
+    /// <summary>
+    /// Forwards to the process-wide notifier, so that a <c>ClientNotifierScope</c> records what the modules send.
+    /// </summary>
+    public IClientNotifier Notifier { get; } = ClientNotifier.Ambient;
+
     public RecordingClientConnection Connect(long accountId, string? userName = null)
     {
         var conn = new RecordingClientConnection { AccountId = accountId };
@@ -49,7 +54,7 @@ public sealed class TestLobby
     public GroupModule GroupModule(IClientConnection conn) => new(conn, Sessions, Groups, Games);
     public FriendModule FriendModule(IClientConnection conn) => new(conn);
     public MatchmakingModule MatchmakingModule(IClientConnection conn) => new(conn, Sessions, Groups, Matchmaking);
-    public GameLifecycleModule GameLifecycleModule(IClientConnection conn) => new(conn, Sessions, Groups, Games);
+    public GameLifecycleModule GameLifecycleModule(IClientConnection conn) => new(conn, Sessions, Groups, Games, Notifier);
     public DraftModule DraftModule(IClientConnection conn) => new(conn);
     public AdminModule AdminModule(IClientConnection conn) => new(conn, Games);
 
@@ -69,5 +74,5 @@ public sealed class TestLobby
             gameLifecycle ?? GameLifecycleModule(conn));
     }
 
-    public LobbyServerProtocol Protocol() => new(Sessions, Groups, Games, Matchmaking);
+    public LobbyServerProtocol Protocol() => new(Sessions, Groups, Games, Matchmaking, Notifier);
 }

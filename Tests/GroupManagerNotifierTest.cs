@@ -1,4 +1,5 @@
 using CentralServer.LobbyServer.Group;
+using CentralServer.LobbyServer.Session;
 using EvoS.Framework.Network.NetworkMessages;
 using EvoS.Framework.Network.Static;
 using Tests.Lib;
@@ -64,13 +65,13 @@ public class GroupManagerNotifierTest : EvosTest
     [Fact]
     public void DefaultNotifierNoOpsForOfflineAccounts()
     {
-        // SessionManager is empty in tests; the default SessionManagerClientNotifier must not throw.
+        // Account 999 has no session; the production notifier must not throw.
         var message = new MatchmakingQueueAssignmentNotification { MatchmakingQueueInfo = null };
         LocalizationPayload sysMsg = LocalizationPayload.Create("GroupDisbanded", "Global");
+        var notifier = new SessionManagerClientNotifier(new TestLobby().Sessions);
 
         var ex = Record.Exception(() =>
         {
-            var notifier = CentralServer.LobbyServer.Session.ClientNotifier.Get();
             notifier.Send(999, message);
             notifier.SendSystemMessage(999, sysMsg);
             notifier.MarkFriendListForUpdate(999);
