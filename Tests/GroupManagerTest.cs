@@ -180,6 +180,26 @@ public class GroupManagerTest : EvosTest
         Assert.Same(GroupMessages.FailedToJoinGroupIsFull, message);
     }
 
+    // The group was disbanded after the player was invited to it
+    [Fact]
+    public void Join_DisbandedGroup_JoinerGetsSoloGroup()
+    {
+        long soloGroupId = MakeGroup(A).GroupId;
+        long disbandedGroupId = MakeGroup(B).GroupId;
+        _groups.LeaveGroup(B);
+        _notifier.ClearRecorded();
+
+        _groups.JoinGroup(disbandedGroupId, A);
+
+        Assert.Null(_groups.GetGroup(disbandedGroupId));
+        GroupInfo group = _groups.GetPlayerGroup(A);
+        Assert.NotEqual(soloGroupId, group.GroupId);
+        Assert.Equal(new[] { A }, group.Members);
+        var (accountId, message) = Assert.Single(_notifier.SystemMessages);
+        Assert.Equal(A, accountId);
+        Assert.Same(GroupMessages.FailedToJoinUnknownError, message);
+    }
+
     [Fact]
     public void Leave_RemovesMember_NotifiesOthers()
     {

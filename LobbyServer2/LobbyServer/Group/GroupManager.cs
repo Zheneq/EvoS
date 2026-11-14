@@ -442,11 +442,15 @@ namespace CentralServer.LobbyServer.Group
             }
             else
             {
-                BroadcastSystemMessageCore(
-                    groupInfo,
-                    isGroupFull
-                        ? GroupMessages.MemberFailedToJoinGroupIsFull(accountId)
-                        : GroupMessages.MemberFailedToJoinUnknownError(accountId));
+                // The group may have been disbanded since the player was invited
+                if (groupInfo != null)
+                {
+                    BroadcastSystemMessageCore(
+                        groupInfo,
+                        isGroupFull
+                            ? GroupMessages.MemberFailedToJoinGroupIsFull(accountId)
+                            : GroupMessages.MemberFailedToJoinUnknownError(accountId));
+                }
                 _notifier.SendSystemMessage(
                     accountId,
                     isGroupFull
