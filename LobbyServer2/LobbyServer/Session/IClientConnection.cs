@@ -22,9 +22,6 @@ public interface IClientConnection
     void BroadcastRefreshGroup(bool resetReadyState = false);
     void RefreshGroup(bool resetReadyState = false);
     bool IsInGroup();
-    void OnJoinGroup();
-    void OnLeaveGroup();
-    void OnGroupDisbanded();
     Game CurrentGame { get; }
     bool IsInGame();
     bool IsInCharacterSelect();

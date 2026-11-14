@@ -45,11 +45,5 @@ public static class ClientNotifier
 
         public void BroadcastRefreshGroup(long accountId, bool resetReadyState) =>
             Get().BroadcastRefreshGroup(accountId, resetReadyState);
-
-        public void NotifyJoinedGroup(long accountId) => Get().NotifyJoinedGroup(accountId);
-
-        public void NotifyLeftGroup(long accountId) => Get().NotifyLeftGroup(accountId);
-
-        public void NotifyGroupDisbanded(long accountId) => Get().NotifyGroupDisbanded(accountId);
     }
 }

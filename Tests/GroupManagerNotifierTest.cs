@@ -76,9 +76,6 @@ public class GroupManagerNotifierTest : EvosTest
             notifier.SendSystemMessage(999, sysMsg);
             notifier.MarkFriendListForUpdate(999);
             notifier.BroadcastRefreshGroup(999, true);
-            notifier.NotifyJoinedGroup(999);
-            notifier.NotifyLeftGroup(999);
-            notifier.NotifyGroupDisbanded(999);
         });
 
         Assert.Null(ex);

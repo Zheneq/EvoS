@@ -413,6 +413,30 @@ public class QueueSelectionStateTest(ITestOutputHelper output) : EvosTest(output
         Assert.False(group.IsReady(member));
     }
 
+    // Online players, where the connection used to clear the flag as well: the group manager does it alone
+    [Fact]
+    public void OnlineMemberJoinsLeavesAndRejoins_NeverReady()
+    {
+        long leader = MakeAccount(9_300_181);
+        long member = MakeAccount(9_300_182);
+        Login(leader);
+        Login(member);
+        _lobby.Groups.SetReady(member, true);
+        Assert.True(_lobby.Groups.IsReady(member));
+
+        GroupInfo group = FormGroup(leader, member);
+        Assert.False(group.IsReady(member));
+
+        _lobby.Groups.SetReady(member, true);
+        Assert.True(group.IsReady(member));
+        _lobby.Groups.CreateGroup(member);
+        Assert.False(_lobby.Groups.IsReady(member));
+
+        _lobby.Groups.SetReady(member, true);
+        _lobby.Groups.JoinGroup(group.GroupId, member);
+        Assert.False(group.IsReady(member));
+    }
+
     [Fact]
     public void NoGroup_CannotBeReady()
     {

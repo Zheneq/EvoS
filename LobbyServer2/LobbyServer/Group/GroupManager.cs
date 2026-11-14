@@ -557,17 +557,19 @@ namespace CentralServer.LobbyServer.Group
 
         private void OnJoinGroup(long accountId)
         {
-            ClientNotifier.Get().NotifyJoinedGroup(accountId);
+            ClientNotifier.Get().MarkFriendListForUpdate(accountId);
         }
 
         private void OnLeaveGroup(long accountId)
         {
-            ClientNotifier.Get().NotifyLeftGroup(accountId);
+            // The player is in no group yet, so this refreshes only them
+            ClientNotifier.Get().BroadcastRefreshGroup(accountId, false);
+            ClientNotifier.Get().MarkFriendListForUpdate(accountId);
         }
 
         private void OnGroupDisbanded(long accountId)
         {
-            ClientNotifier.Get().NotifyGroupDisbanded(accountId);
+            ClientNotifier.Get().MarkFriendListForUpdate(accountId);
         }
 
         private void OnGroupMembersUpdated(GroupInfo groupInfo)

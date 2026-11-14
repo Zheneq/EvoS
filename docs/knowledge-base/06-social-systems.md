@@ -18,9 +18,12 @@ raises `IGroupRegistry.OnMembersChanged`: matchmaking takes the group out of the
 and filters its sub types again for the new members or leader (doc 05), then the group
 manager refreshes the group with a ready-state reset. (Until 2026-11-14 a promotion only
 re-filtered the sub types, so a queued group stayed queued when the mask did not change.)
-Client notifications go back through
-`LobbyServerProtocol.OnJoinGroup/OnLeaveGroup/OnGroupDisbanded` callbacks and broadcasts,
-creating a manager ↔ connection call cycle.
+Client notifications go out through `IClientNotifier` (friend list and group refreshes,
+system messages); a connection refreshing its group reads it back from the group
+registry. A member's ready flag is cleared by `GroupInfo.RemovePlayer`, so it never
+carries over into the next group. (Until 2026-11-14 the manager called
+`OnJoinGroup`/`OnLeaveGroup`/`OnGroupDisbanded` on the connection, which also cleared the
+flag.)
 
 The group manager also keeps what the group queues for (until 2026-11-14 this lived on
 each member's connection):

@@ -29,13 +29,4 @@ internal sealed class SessionManagerClientNotifier(ISessionRegistry sessionRegis
 
     public void RefreshFriendList(long accountId) =>
         sessionRegistry.GetClientConnection(accountId)?.RefreshFriendList();
-
-    public void NotifyJoinedGroup(long accountId) =>
-        sessionRegistry.GetClientConnection(accountId)?.OnJoinGroup();
-
-    public void NotifyLeftGroup(long accountId) =>
-        sessionRegistry.GetClientConnection(accountId)?.OnLeaveGroup();
-
-    public void NotifyGroupDisbanded(long accountId) =>
-        sessionRegistry.GetClientConnection(accountId)?.OnGroupDisbanded();
 }

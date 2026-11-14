@@ -31,7 +31,4 @@ public interface IClientNotifier
     /// <paramref name="resetReadyState"/> is required (no default) — intent must be explicit at call sites.
     /// </summary>
     void BroadcastRefreshGroup(long accountId, bool resetReadyState);
-    void NotifyJoinedGroup(long accountId);
-    void NotifyLeftGroup(long accountId);
-    void NotifyGroupDisbanded(long accountId);
 }

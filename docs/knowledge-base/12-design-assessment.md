@@ -81,16 +81,16 @@ Resolved for the type (plan 10, 2026-11-14): `SessionManager.GetClientConnection
 field, property, parameter or return type of `LobbyServerProtocol`
 (`ConcreteConnectionUsageTest`). `IClientConnection` grew the members the call sites used
 (`LeaveGame`, `OnGameAssigned`, `IsInGame`, `IsInCharacterSelect`, `IsInGroup`,
-`RefreshGroup`, `RefreshFriendList`, `SendSystemMessage(string)`, `Broadcast`, and the
-group callbacks `OnJoinGroup`/`OnLeaveGroup`/`OnGroupDisbanded` that
-`SessionManagerClientNotifier` calls); `LobbyServerProtocol`'s public surface is now
-exactly the interface.
+`RefreshGroup`, `RefreshFriendList`, `SendSystemMessage(string)`, `Broadcast`);
+`LobbyServerProtocol`'s public surface is now exactly the interface. The group callbacks
+`OnJoinGroup`/`OnLeaveGroup`/`OnGroupDisbanded` it also gained were removed again in
+plan 12: the group manager sends those refreshes through `IClientNotifier`.
 
 Queue selection and ready state (`IsReady`, `SelectedGameType`, `GetSubTypeMask`,
 `SetGameType`) used to be read from each member's connection; since plan 11 the group
 registry keeps them (doc 06) and they are off the interface.
 
-The interface has 33 members. Role interfaces (`IGameParticipant`, `IQueueParticipant`, ...)
+The interface has 30 members. Role interfaces (`IGameParticipant`, `IQueueParticipant`, ...)
 are easier to cut once the `Game` split (Stage 4) has removed more members from it;
 revisit then.
 
@@ -309,6 +309,11 @@ what it uses, replace static calls, update tests to `TestLobby`. Order:
    (`TestLobby` now; the pre-initialized `X.Instance`s in the next steps) get
    `ClientNotifier.Ambient`, which forwards each call to the current `Get()`. 3f deletes
    `Ambient`, `Get`/`Set`/`Reset` and `ClientNotifierScope`.
+   The notifier's `NotifyJoinedGroup`/`NotifyLeftGroup`/`NotifyGroupDisbanded` and the
+   connection callbacks behind them are gone: `GroupManager` calls
+   `MarkFriendListForUpdate` (and `BroadcastRefreshGroup` for the player who left)
+   itself. The callbacks also cleared the ready flag, which `GroupInfo.RemovePlayer`
+   already does.
 4. `GroupManager`, then `QueuePenaltyManager`/`QueuePriorityManager` (static → instance),
    then `MatchmakingManager` with `MatchmakingQueue`.
 5. `ServerManager`, `GameManager`, `GameServerKeyManager`, `BridgeServerProtocol`

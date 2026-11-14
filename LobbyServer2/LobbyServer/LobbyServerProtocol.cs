@@ -279,24 +279,6 @@ namespace CentralServer.LobbyServer
             CurrentGame?.OnAccountVisualsUpdated(AccountId);
         }
 
-        public void OnLeaveGroup()
-        {
-            _groupRegistry.SetReady(AccountId, false);
-            RefreshGroup();
-            BroadcastRefreshFriendList();
-        }
-
-        public void OnJoinGroup()
-        {
-            _groupRegistry.SetReady(AccountId, false);
-            BroadcastRefreshFriendList();
-        }
-
-        public void OnGroupDisbanded()
-        {
-            BroadcastRefreshFriendList();
-        }
-
         public void OnStartGame(Game game)
         {
             _groupRegistry.SetReady(AccountId, false);

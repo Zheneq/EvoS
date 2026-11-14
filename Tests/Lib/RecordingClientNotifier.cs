@@ -19,9 +19,6 @@ public class RecordingClientNotifier : IClientNotifier
     public readonly List<long> FriendListUpdates = new();
     public readonly List<long> FriendListRefreshes = new();
     public readonly List<(long AccountId, bool ResetReadyState)> GroupRefreshes = new();
-    public readonly List<long> JoinedGroup = new();
-    public readonly List<long> LeftGroup = new();
-    public readonly List<long> GroupDisbanded = new();
 
     public bool IsOnline(long accountId) => OnlineAccounts.Contains(accountId);
     public void Send(long accountId, WebSocketMessage message) => Sent.Add((accountId, message));
@@ -30,9 +27,6 @@ public class RecordingClientNotifier : IClientNotifier
     public void MarkFriendListForUpdate(long accountId) => FriendListUpdates.Add(accountId);
     public void RefreshFriendList(long accountId) => FriendListRefreshes.Add(accountId);
     public void BroadcastRefreshGroup(long accountId, bool resetReadyState) => GroupRefreshes.Add((accountId, resetReadyState));
-    public void NotifyJoinedGroup(long accountId) => JoinedGroup.Add(accountId);
-    public void NotifyLeftGroup(long accountId) => LeftGroup.Add(accountId);
-    public void NotifyGroupDisbanded(long accountId) => GroupDisbanded.Add(accountId);
 }
 
 /// <summary>
