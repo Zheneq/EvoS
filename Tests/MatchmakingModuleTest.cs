@@ -70,13 +70,14 @@ public class MatchmakingModuleTest : EvosTest
         return (module, conn);
     }
 
-    // Case 1: the requested sub type mask is 1 when none (or 0) was selected; the selection otherwise.
+    // Case 1: the requested sub type mask is 1 when none (or 0) was selected for the game type;
+    // the selection for that game type otherwise.
     [Fact]
     public void RequestedSubTypeMask_WhenNotSet_IsOne()
     {
         long accountId = UniqueId();
 
-        Assert.Equal(1, _lobby.Groups.GetRequestedSubTypeMask(accountId));
+        Assert.Equal(1, _lobby.Groups.GetRequestedSubTypeMask(accountId, GameType.PvP));
     }
 
     [Fact]
@@ -84,9 +85,9 @@ public class MatchmakingModuleTest : EvosTest
     {
         long accountId = UniqueId();
 
-        _lobby.Groups.SetRequestedSubTypeMask(accountId, 0);
+        _lobby.Groups.SetRequestedSubTypeMask(accountId, GameType.PvP, 0);
 
-        Assert.Equal(1, _lobby.Groups.GetRequestedSubTypeMask(accountId));
+        Assert.Equal(1, _lobby.Groups.GetRequestedSubTypeMask(accountId, GameType.PvP));
     }
 
     [Fact]
@@ -94,9 +95,22 @@ public class MatchmakingModuleTest : EvosTest
     {
         long accountId = UniqueId();
 
-        _lobby.Groups.SetRequestedSubTypeMask(accountId, 3);
+        _lobby.Groups.SetRequestedSubTypeMask(accountId, GameType.PvP, 3);
 
-        Assert.Equal(3, _lobby.Groups.GetRequestedSubTypeMask(accountId));
+        Assert.Equal(3, _lobby.Groups.GetRequestedSubTypeMask(accountId, GameType.PvP));
+    }
+
+    [Fact]
+    public void RequestedSubTypeMask_KeptPerGameType()
+    {
+        long accountId = UniqueId();
+
+        _lobby.Groups.SetRequestedSubTypeMask(accountId, GameType.PvP, 5);
+        _lobby.Groups.SetRequestedSubTypeMask(accountId, GameType.Coop, 3);
+
+        Assert.Equal(5, _lobby.Groups.GetRequestedSubTypeMask(accountId, GameType.PvP));
+        Assert.Equal(3, _lobby.Groups.GetRequestedSubTypeMask(accountId, GameType.Coop));
+        Assert.Equal(1, _lobby.Groups.GetRequestedSubTypeMask(accountId, GameType.Practice));
     }
 
     // Case 2: SetContextualReadyState(Ready) for a solo player with no penalties: they are ready
@@ -205,7 +219,8 @@ public class MatchmakingModuleTest : EvosTest
         Assert.False(response.Success);
     }
 
-    // Case 7: SetGameSubTypeRequest → requested mask updated, one SetGameSubTypeResponse sent.
+    // Case 7: SetGameSubTypeRequest → requested mask updated for the request's game type, which need not be the
+    // group's yet; one SetGameSubTypeResponse sent.
     // Account is in a solo group so UpdateSelectedSubTypesForAccount takes its logged no-op path (offline leader).
     [Fact]
     public void SetGameSubType_UpdatesMaskAndSendsResponse()
@@ -216,14 +231,34 @@ public class MatchmakingModuleTest : EvosTest
 
         registry.Dispatch(new SetGameSubTypeRequest
         {
+            gameType = GameType.Coop,
             SubTypeMask = 5,
             RequestId = 7
         });
 
-        Assert.Equal(5, _lobby.Groups.GetRequestedSubTypeMask(accountId));
+        Assert.Equal(5, _lobby.Groups.GetRequestedSubTypeMask(accountId, GameType.Coop));
+        Assert.Equal(1, _lobby.Groups.GetRequestedSubTypeMask(accountId, GameType.PvP));
         Assert.Single(conn.Sent);
         var response = Assert.IsType<SetGameSubTypeResponse>(conn.Sent[0]);
         Assert.Equal(7, response.ResponseId);
+    }
+
+    // Case 7b: a client that has not received its group yet sends None; the selection is for the group's game type.
+    [Fact]
+    public void SetGameSubType_NoGameType_UsesGroupsGameType()
+    {
+        long accountId = UniqueId();
+        GroupManager.CreateGroup(accountId);
+        var (_, _, registry) = MakeModuleWithRegistry(accountId);
+
+        registry.Dispatch(new SetGameSubTypeRequest
+        {
+            gameType = GameType.None,
+            SubTypeMask = 5,
+            RequestId = 7
+        });
+
+        Assert.Equal(5, _lobby.Groups.GetRequestedSubTypeMask(accountId, GroupInfo.DefaultGameType));
     }
 
     // Case 8: game types that aren't queued have no queue. MatchmakingManager.UpdateSelectedSubTypes relies on

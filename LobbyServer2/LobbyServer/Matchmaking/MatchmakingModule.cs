@@ -106,8 +106,13 @@ public class MatchmakingModule : ILobbyModule
 
     private void HandleSetGameSubTypeRequest(SetGameSubTypeRequest request)
     {
-        // SubType update comes before GameType update in PlayerInfoUpdateRequest
-        _groupRegistry.SetRequestedSubTypeMask(_conn.AccountId, request.SubTypeMask);
+        // The selection is for the game type the client displays. When the player switches game types, it comes
+        // before the game type update (PlayerInfoUpdateRequest), which then applies it (OnGameTypeChanged).
+        // A client that has not received its group yet displays None.
+        GameType gameType = request.gameType != GameType.None
+            ? request.gameType
+            : _groupRegistry.GetPlayerGroup(_conn.AccountId)?.SelectedGameType ?? GameType.None;
+        _groupRegistry.SetRequestedSubTypeMask(_conn.AccountId, gameType, request.SubTypeMask);
         _conn.Send(new SetGameSubTypeResponse { ResponseId = request.RequestId }); // we need to confirm success before sending a group update
         _matchmakingManager.UpdateSelectedSubTypesForAccount(_conn.AccountId);
     }

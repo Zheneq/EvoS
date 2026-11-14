@@ -22,8 +22,9 @@ namespace CentralServer.LobbyServer.Group
         private readonly Dictionary<long, GroupInfo> ActiveGroups = new();
         private readonly Dictionary<long, long> PlayerToGroup = new();
         private readonly Dictionary<long, GroupRequestInfo> GroupRequests = new();
-        // See IGroupRegistry.GetRequestedSubTypeMask. Kept until the player's next session starts.
-        private readonly Dictionary<long, ushort> RequestedSubTypeMasks = new();
+        // Per player, per game type, see IGroupRegistry.GetRequestedSubTypeMask. Kept until the player's next
+        // session starts.
+        private readonly Dictionary<long, Dictionary<GameType, ushort>> RequestedSubTypeMasks = new();
         // The game type of the group a player left, until they are in a group again: a player who is kicked
         // is without a group until something asks for it, and a player who leaves is for a moment.
         private readonly Dictionary<long, GameType> LeftGroupGameTypes = new();
@@ -36,6 +37,7 @@ namespace CentralServer.LobbyServer.Group
         public static object Lock => Instance._lock;
 
         public event Action<GroupInfo> OnMembersChanged;
+        public event Action<GroupInfo> OnGameTypeChanged;
 
         public GroupManager(ISessionRegistry sessions)
         {
@@ -118,16 +120,24 @@ namespace CentralServer.LobbyServer.Group
 
         public void SetGameType(long accountId, GameType gameType)
         {
+            GroupInfo group;
             lock (_lock)
             {
-                if (PlayerToGroup.TryGetValue(accountId, out long groupId))
+                if (!PlayerToGroup.TryGetValue(accountId, out long groupId))
                 {
-                    ActiveGroups[groupId].SelectedGameType = gameType;
+                    log.Warn($"Player {accountId} attempted to select {gameType} while not being in a group");
                     return;
                 }
+
+                group = ActiveGroups[groupId];
+                if (group.SelectedGameType == gameType)
+                {
+                    return;
+                }
+                group.SelectedGameType = gameType;
             }
 
-            log.Warn($"Player {accountId} attempted to select {gameType} while not being in a group");
+            OnGameTypeChanged?.Invoke(group);
         }
 
         public void SetReady(long accountId, bool ready)
@@ -150,19 +160,25 @@ namespace CentralServer.LobbyServer.Group
             }
         }
 
-        public ushort GetRequestedSubTypeMask(long accountId)
+        public ushort GetRequestedSubTypeMask(long accountId, GameType gameType)
         {
             lock (_lock)
             {
-                return Math.Max((ushort)1, RequestedSubTypeMasks.GetValueOrDefault(accountId));
+                ushort mask = RequestedSubTypeMasks.GetValueOrDefault(accountId)?.GetValueOrDefault(gameType) ?? 0;
+                return Math.Max((ushort)1, mask);
             }
         }
 
-        public void SetRequestedSubTypeMask(long accountId, ushort mask)
+        public void SetRequestedSubTypeMask(long accountId, GameType gameType, ushort mask)
         {
             lock (_lock)
             {
-                RequestedSubTypeMasks[accountId] = mask;
+                if (!RequestedSubTypeMasks.TryGetValue(accountId, out Dictionary<GameType, ushort> masks))
+                {
+                    masks = new Dictionary<GameType, ushort>();
+                    RequestedSubTypeMasks.Add(accountId, masks);
+                }
+                masks[gameType] = mask;
             }
         }
 

@@ -13,7 +13,7 @@ namespace Tests;
 
 /// <summary>
 /// Queue selection and ready state, which the group registry keeps: the game type and each member's ready
-/// flag on the group, each player's requested sub type mask for the session.
+/// flag on the group, each player's requested sub type mask per game type for the session.
 /// Joined to [Collection("ClientNotifierSeam")] because group, session and queue state is process-global.
 /// Players who need to be online (sub type filtering and queueing look for the leader's connection) log in
 /// through the global session manager with a <see cref="RecordingClientConnection"/>.
@@ -70,11 +70,11 @@ public class QueueSelectionStateTest(ITestOutputHelper output) : EvosTest(output
         return _lobby.Groups.GetGroup(groupId);
     }
 
-    private void SelectSubTypes(IClientConnection conn, ushort mask)
+    private void SelectSubTypes(IClientConnection conn, GameType gameType, ushort mask)
     {
         CapturingRegistry registry = new();
         _lobby.MatchmakingModule(conn).Register(registry);
-        registry.Dispatch(new SetGameSubTypeRequest { SubTypeMask = mask });
+        registry.Dispatch(new SetGameSubTypeRequest { gameType = gameType, SubTypeMask = mask });
     }
 
     private void SetReady(IClientConnection conn, bool ready)
@@ -96,8 +96,8 @@ public class QueueSelectionStateTest(ITestOutputHelper output) : EvosTest(output
         // Practice has no queue to filter the masks by, so the group's mask is exactly the requested one
         _lobby.Groups.SetGameType(leader, GameType.Practice);
         _lobby.Groups.SetGameType(member, GameType.Practice);
-        SelectSubTypes(leaderConn, 3);
-        SelectSubTypes(memberConn, 5);
+        SelectSubTypes(leaderConn, GameType.Practice, 3);
+        SelectSubTypes(memberConn, GameType.Practice, 5);
         Assert.Equal(5, _lobby.Groups.GetPlayerGroup(member).SubTypeMask);
 
         GroupInfo group = FormGroup(leader, member);
@@ -111,6 +111,88 @@ public class QueueSelectionStateTest(ITestOutputHelper output) : EvosTest(output
         Assert.Equal(3, group.SubTypeMask);
     }
 
+    // The member's last selection was for another game type; leaving puts them in the group's game type, and the
+    // client does not send its selection for it again, so the server must have kept it
+    [Fact]
+    public void MemberLeaves_SoloGroupHasTheirSelectionForGroupsGameType()
+    {
+        long leader = MakeAccount(9_300_151);
+        long member = MakeAccount(9_300_152);
+        RecordingClientConnection leaderConn = Login(leader);
+        RecordingClientConnection memberConn = Login(member);
+        // Practice and Custom have no queue to filter the masks by
+        _lobby.Groups.SetGameType(leader, GameType.Practice);
+        SelectSubTypes(leaderConn, GameType.Practice, 3);
+        SelectSubTypes(memberConn, GameType.Practice, 6);
+        _lobby.Groups.SetGameType(member, GameType.Custom);
+        SelectSubTypes(memberConn, GameType.Custom, 5);
+        Assert.Equal(5, _lobby.Groups.GetPlayerGroup(member).SubTypeMask);
+        FormGroup(leader, member);
+
+        _lobby.Groups.CreateGroup(member);
+
+        GroupInfo soloGroup = _lobby.Groups.GetPlayerGroup(member);
+        Assert.Equal(GameType.Practice, soloGroup.SelectedGameType);
+        Assert.Equal(6, soloGroup.SubTypeMask);
+    }
+
+    [Fact]
+    public void GameTypeChange_AppliesLeadersSelectionForNewGameType()
+    {
+        long leader = MakeAccount(9_300_161);
+        long member = MakeAccount(9_300_162);
+        RecordingClientConnection leaderConn = Login(leader);
+        Login(member);
+        // Practice and Custom have no queue to filter the masks by
+        _lobby.Groups.SetGameType(leader, GameType.Practice);
+        SelectSubTypes(leaderConn, GameType.Practice, 6);
+        GroupInfo group = FormGroup(leader, member);
+        Assert.Equal(6, group.SubTypeMask);
+        // As when the player switches game types: the selection for the new one comes before the game type
+        SelectSubTypes(leaderConn, GameType.Custom, 5);
+        Assert.Equal(6, group.SubTypeMask);
+        leaderConn.GroupRefreshes.Clear();
+
+        _lobby.Groups.SetGameType(leader, GameType.Custom);
+
+        Assert.Equal(5, group.SubTypeMask);
+        Assert.Equal([true], leaderConn.GroupRefreshes); // the members are told, with a ready state reset
+        _lobby.Groups.SetGameType(leader, GameType.Practice);
+        Assert.Equal(6, group.SubTypeMask);
+    }
+
+    [Fact]
+    public void OnGameTypeChanged_RaisedOnlyWhenItChanges()
+    {
+        long accountId = MakeAccount(9_300_171);
+        _lobby.Groups.CreateGroup(accountId);
+        long groupId = _lobby.Groups.GetGroupID(accountId);
+        int raised = 0;
+
+        // Tests in other collections may change their own groups concurrently
+        void OnGameTypeChanged(GroupInfo group)
+        {
+            if (group.GroupId == groupId)
+            {
+                raised++;
+            }
+        }
+
+        _lobby.Groups.OnGameTypeChanged += OnGameTypeChanged;
+        try
+        {
+            _lobby.Groups.SetGameType(accountId, GroupInfo.DefaultGameType);
+            Assert.Equal(0, raised);
+
+            _lobby.Groups.SetGameType(accountId, GameType.Coop);
+            Assert.Equal(1, raised);
+        }
+        finally
+        {
+            _lobby.Groups.OnGameTypeChanged -= OnGameTypeChanged;
+        }
+    }
+
     [Fact]
     public void SetGameSubTypeRequest_ByMember_KeepsTheirMaskButNotTheGroups()
     {
@@ -119,13 +201,13 @@ public class QueueSelectionStateTest(ITestOutputHelper output) : EvosTest(output
         RecordingClientConnection leaderConn = Login(leader);
         RecordingClientConnection memberConn = Login(member);
         _lobby.Groups.SetGameType(leader, GameType.Practice);
-        SelectSubTypes(leaderConn, 3);
+        SelectSubTypes(leaderConn, GameType.Practice, 3);
         GroupInfo group = FormGroup(leader, member);
         Assert.Equal(3, group.SubTypeMask);
 
-        SelectSubTypes(memberConn, 5);
+        SelectSubTypes(memberConn, GameType.Practice, 5);
 
-        Assert.Equal(5, _lobby.Groups.GetRequestedSubTypeMask(member));
+        Assert.Equal(5, _lobby.Groups.GetRequestedSubTypeMask(member, GameType.Practice));
         Assert.Equal(3, group.SubTypeMask);
     }
 
@@ -227,12 +309,12 @@ public class QueueSelectionStateTest(ITestOutputHelper output) : EvosTest(output
         Login(accountId);
         Assert.Equal(GameType.PvP, _lobby.Groups.GetPlayerGroup(accountId).SelectedGameType);
         _lobby.Groups.SetGameType(accountId, GameType.Coop);
-        _lobby.Groups.SetRequestedSubTypeMask(accountId, 5);
+        _lobby.Groups.SetRequestedSubTypeMask(accountId, GameType.Coop, 5);
 
         Login(accountId);
 
         Assert.Equal(GameType.PvP, _lobby.Groups.GetPlayerGroup(accountId).SelectedGameType);
-        Assert.Equal(1, _lobby.Groups.GetRequestedSubTypeMask(accountId));
+        Assert.Equal(1, _lobby.Groups.GetRequestedSubTypeMask(accountId, GameType.Coop));
     }
 
     [Fact]

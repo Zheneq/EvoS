@@ -15,6 +15,12 @@ public interface IGroupRegistry
     /// </summary>
     event Action<GroupInfo> OnMembersChanged;
 
+    /// <summary>
+    /// A group's <see cref="GroupInfo.SelectedGameType"/> changed, so its sub types are the leader's for the new
+    /// game type. Not raised under <see cref="Lock"/>.
+    /// </summary>
+    event Action<GroupInfo> OnGameTypeChanged;
+
     object Lock { get; }
     GroupInfo GetGroup(long groupId);
     List<long> GetGroupMembers(long groupId);
@@ -35,7 +41,10 @@ public interface IGroupRegistry
     ushort GetGroupSubTypeMask(long groupId);
     ushort GetGroupSubTypeMask(GroupInfo groupInfo);
 
-    /// <summary>Sets <see cref="GroupInfo.SelectedGameType"/> of the account's group.</summary>
+    /// <summary>
+    /// Sets <see cref="GroupInfo.SelectedGameType"/> of the account's group, raising <see cref="OnGameTypeChanged"/>
+    /// if it is a different one.
+    /// </summary>
     void SetGameType(long accountId, GameType gameType);
 
     /// <summary>
@@ -47,11 +56,13 @@ public interface IGroupRegistry
     bool IsReady(long accountId);
 
     /// <summary>
-    /// The sub types the player selected (at least 1), kept for the whole session. Only the leader's selection
-    /// applies to a group (filtered into <see cref="GroupInfo.SubTypeMask"/>), but a member's own is kept for
-    /// when they are solo again: the client does not send it again after leaving a group.
+    /// The sub types the player selected for the game type (at least 1, and 1 if they selected none this
+    /// session), kept for the whole session. Only the leader's selection applies to a group (filtered into
+    /// <see cref="GroupInfo.SubTypeMask"/>), but a member's own is kept for when they are solo again.
+    /// Like the client, the server keeps one selection per game type: the client sends one when the player
+    /// changes it or switches game types, but not when their game type changes because they left a group.
     /// </summary>
-    ushort GetRequestedSubTypeMask(long accountId);
+    ushort GetRequestedSubTypeMask(long accountId, GameType gameType);
 
-    void SetRequestedSubTypeMask(long accountId, ushort mask);
+    void SetRequestedSubTypeMask(long accountId, GameType gameType, ushort mask);
 }

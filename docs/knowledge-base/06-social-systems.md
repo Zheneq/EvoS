@@ -4,7 +4,7 @@
 
 | Class | Notes |
 |-------|-------|
-| `GroupManager` | Static registry: `ActiveGroups`, `PlayerToGroup`, `GroupRequests` (invites), guarded by a private `_lock`. Create/join/leave/kick/promote/disband, group broadcast helpers. Raises `OnMembersChanged` when a group's members or leader change; calls nothing in matchmaking |
+| `GroupManager` | Static registry: `ActiveGroups`, `PlayerToGroup`, `GroupRequests` (invites), guarded by a private `_lock`. Create/join/leave/kick/promote/disband, group broadcast helpers. Raises `OnMembersChanged` when a group's members or leader change and `OnGameTypeChanged` when its game type changes; calls nothing in matchmaking |
 | `GroupInfo` | Group state: id, leader, members, selected game type, effective sub-type mask, members' ready flags |
 | `GroupRequestInfo` | Pending invite/join request with expiry |
 | `GroupsTask` | `PeriodicRunner`: pings/expires pending group requests |
@@ -26,17 +26,24 @@ The group manager also keeps what the group queues for (until 2026-11-14 this li
 each member's connection):
 
 - **Game type** — `GroupInfo.SelectedGameType`, set by the leader (`PlayerGroupInfoUpdateRequest`)
-  or by a solo player (`PlayerInfoUpdateRequest`). A session starts with `PvP`. A player who
+  or by a solo player (`PlayerInfoUpdateRequest`); a change raises
+  `IGroupRegistry.OnGameTypeChanged`, on which matchmaking filters the group's sub types
+  again (doc 05). A session starts with `PvP`. A player who
   leaves a group, or is kicked, continues with that group's game type: the manager remembers
   it until the player is in a group again, so a kicked player, who has no group until
   something asks for one, is still told the right game type.
 - **Ready flags** — per member on `GroupInfo`. Leaving the group clears the flag; a
   disconnecting player leaves their group (`LobbyServerProtocol.HandleClose`), so
   disconnecting clears it too.
-- **Requested sub type mask** — per player for the session (`GetRequestedSubTypeMask`),
-  also while in someone else's group, because the client does not send it again after
-  leaving a group. Only the leader's applies to a group, filtered into
-  `GroupInfo.SubTypeMask` by matchmaking (doc 05).
+- **Requested sub type mask** — per player and game type for the session
+  (`GetRequestedSubTypeMask`), also while in someone else's group; 1 for a game type the
+  player selected nothing for. Only the leader's, for the group's game type, applies to a
+  group, filtered into `GroupInfo.SubTypeMask` by matchmaking (doc 05). The client keeps
+  one selection per game type as well and sends it (`SetGameSubTypeRequest`, which names
+  the game type) when the player changes it or switches game types, but not when the
+  server changes their game type, e.g. when they leave a group. Until 2026-11-14 the
+  server kept a single mask and applied it to whatever the game type was then, so a
+  selection made for one game type could be read as another game type's sub types.
 
 Invite flow is split awkwardly: `GroupModule.HandleGroupInviteRequest` (validation,
 blocked users, pings) → `GroupManager.CreateGroupRequest` → recipient's

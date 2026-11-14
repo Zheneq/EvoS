@@ -39,6 +39,7 @@ namespace CentralServer.LobbyServer.Matchmaking
                 queue.GroupRemoved += NotifyGroupLeftQueue;
             }
             groups.OnMembersChanged += UnqueueChangedGroup;
+            groups.OnGameTypeChanged += group => UpdateSelectedSubTypesCore(group);
         }
 
         public static MatchmakingManager Instance { get; internal set; } = new MatchmakingManager(GroupManager.Instance);
@@ -273,8 +274,9 @@ namespace CentralServer.LobbyServer.Matchmaking
             }
 
             // Game types that aren't queued (e.g. Practice) have nothing to filter the selected sub types against
-            MatchmakingQueue queue = GetQueueCore(groupInfo.SelectedGameType);
-            ushort requestedMask = _groups.GetRequestedSubTypeMask(groupInfo.Leader);
+            GameType gameType = groupInfo.SelectedGameType;
+            MatchmakingQueue queue = GetQueueCore(gameType);
+            ushort requestedMask = _groups.GetRequestedSubTypeMask(groupInfo.Leader, gameType);
             ushort newMask = queue?.FilterSubTypeMask(groupInfo, requestedMask) ?? requestedMask;
 
             ushort oldMask = groupInfo.SubTypeMask;
