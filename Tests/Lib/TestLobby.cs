@@ -30,6 +30,7 @@ public sealed class TestLobby
     public IServerPool Servers { get; } = ServerManager.Instance;
     public IGameRegistry Games { get; } = GameManager.Instance;
     public IMatchmakingManager Matchmaking { get; } = MatchmakingManager.Instance;
+    public IQueuePenaltyManager Penalties { get; } = QueuePenaltyManager.Instance;
 
     /// <summary>
     /// Forwards to the process-wide notifier, so that a <c>ClientNotifierScope</c> records what the modules send.
@@ -53,7 +54,7 @@ public sealed class TestLobby
     public AccountModule AccountModule(IClientConnection conn) => new(conn);
     public GroupModule GroupModule(IClientConnection conn) => new(conn, Sessions, Groups, Games);
     public FriendModule FriendModule(IClientConnection conn) => new(conn);
-    public MatchmakingModule MatchmakingModule(IClientConnection conn) => new(conn, Sessions, Groups, Matchmaking);
+    public MatchmakingModule MatchmakingModule(IClientConnection conn) => new(conn, Sessions, Groups, Matchmaking, Penalties);
     public GameLifecycleModule GameLifecycleModule(IClientConnection conn) => new(conn, Sessions, Groups, Games, Notifier);
     public DraftModule DraftModule(IClientConnection conn) => new(conn);
     public AdminModule AdminModule(IClientConnection conn) => new(conn, Games);
@@ -74,5 +75,5 @@ public sealed class TestLobby
             gameLifecycle ?? GameLifecycleModule(conn));
     }
 
-    public LobbyServerProtocol Protocol() => new(Sessions, Groups, Games, Matchmaking, Notifier);
+    public LobbyServerProtocol Protocol() => new(Sessions, Groups, Games, Matchmaking, Penalties, Notifier);
 }

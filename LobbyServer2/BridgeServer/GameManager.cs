@@ -15,9 +15,11 @@ public class GameManager : IGameRegistry
 {
     private static readonly ILog log = LogManager.GetLogger(typeof(GameManager));
 
-    public static GameManager Instance { get; internal set; } = new GameManager(ServerManager.Instance);
+    public static GameManager Instance { get; internal set; } =
+        new GameManager(ServerManager.Instance, QueuePenaltyManager.Instance);
 
     private readonly IServerPool _serverPool;
+    private readonly IQueuePenaltyManager _queuePenalties;
     private readonly ConcurrentDictionary<string, Game> _games = new ConcurrentDictionary<string, Game>();
 
     private static readonly Gauge GameNum = Metrics
@@ -45,9 +47,10 @@ public class GameManager : IGameRegistry
         });
     }
 
-    public GameManager(IServerPool serverPool)
+    public GameManager(IServerPool serverPool, IQueuePenaltyManager queuePenalties)
     {
         _serverPool = serverPool;
+        _queuePenalties = queuePenalties;
         _serverPool.OnServerReconnected += ReconnectServerCore;
     }
 
@@ -187,7 +190,7 @@ public class GameManager : IGameRegistry
                 if (wasRunning)
                 {
                     // Stopped before the game server could send the summary, so the game has no result
-                    QueuePenaltyManager.OnGameEnded(game);
+                    _queuePenalties.OnGameEnded(game);
                 }
                 game.SendGameInfoNotifications();
                 foreach (IClientConnection conn in game.GetClients())

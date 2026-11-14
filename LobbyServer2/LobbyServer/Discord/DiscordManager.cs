@@ -47,6 +47,8 @@ namespace CentralServer.LobbyServer.Discord
         private readonly DiscordClientWrapper adminActionLogChannel;
         private readonly DiscordClientWrapper adminErrorLogChannel;
         private DiscordBotWrapper discordBot;
+        // The one whose penalties and pardons are audited, set in Start
+        private IQueuePenaltyManager queuePenalties;
 
         private readonly CancellationTokenSource cancelTokenSource = new();
 
@@ -100,8 +102,10 @@ namespace CentralServer.LobbyServer.Discord
             return _instance ??= new DiscordManager();
         }
 
-        public async Task Start()
+        public async Task Start(IQueuePenaltyManager penalties)
         {
+            queuePenalties = penalties;
+
             if (lobbyChannel != null)
             {
                 _ = SendServerStatusLoop(cancelTokenSource.Token);
@@ -126,8 +130,8 @@ namespace CentralServer.LobbyServer.Discord
             if (adminSystemReportChannel is not null)
             {
                 AdminController.OnAdminScheduleShutdown += SendAdminScheduleShutdownAudit;
-                QueuePenaltyManager.OnPenalty += SendQueuePenaltyAudit;
-                QueuePenaltyManager.OnPardon += SendQueuePardonAudit;
+                queuePenalties.OnPenalty += SendQueuePenaltyAudit;
+                queuePenalties.OnPardon += SendQueuePardonAudit;
             }
 
             if (adminClientReportChannel is not null)
@@ -191,8 +195,8 @@ namespace CentralServer.LobbyServer.Discord
             if (adminSystemReportChannel is not null)
             {
                 AdminController.OnAdminScheduleShutdown -= SendAdminScheduleShutdownAudit;
-                QueuePenaltyManager.OnPenalty -= SendQueuePenaltyAudit;
-                QueuePenaltyManager.OnPardon -= SendQueuePardonAudit;
+                queuePenalties.OnPenalty -= SendQueuePenaltyAudit;
+                queuePenalties.OnPardon -= SendQueuePardonAudit;
             }
 
             if (adminClientReportChannel is not null)

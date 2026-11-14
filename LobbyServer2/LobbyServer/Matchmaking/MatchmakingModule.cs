@@ -18,6 +18,7 @@ public class MatchmakingModule : ILobbyModule
     private readonly ISessionRegistry _sessionRegistry;
     private readonly IGroupRegistry _groupRegistry;
     private readonly IMatchmakingManager _matchmakingManager;
+    private readonly IQueuePenaltyManager _queuePenalties;
 
     public BotDifficulty AllyDifficulty { get; set; }
     public BotDifficulty EnemyDifficulty { get; set; }
@@ -26,12 +27,14 @@ public class MatchmakingModule : ILobbyModule
         IClientConnection conn,
         ISessionRegistry sessionRegistry,
         IGroupRegistry groupRegistry,
-        IMatchmakingManager matchmakingManager)
+        IMatchmakingManager matchmakingManager,
+        IQueuePenaltyManager queuePenalties)
     {
         _conn = conn;
         _sessionRegistry = sessionRegistry;
         _groupRegistry = groupRegistry;
         _matchmakingManager = matchmakingManager;
+        _queuePenalties = queuePenalties;
     }
 
     public void Register(IHandlerRegistry registry)
@@ -56,7 +59,7 @@ public class MatchmakingModule : ILobbyModule
 
             foreach (long groupMember in group.Members)
             {
-                LocalizationPayload failure = QueuePenaltyManager.CheckQueuePenalties(groupMember, request.GameType, _conn.AccountId);
+                LocalizationPayload failure = _queuePenalties.CheckQueuePenalties(groupMember, request.GameType, _conn.AccountId);
                 if (failure is not null)
                 {
                     _conn.Send(new JoinMatchmakingQueueResponse { Success = false, ResponseId = request.RequestId, LocalizedFailure = failure });
@@ -137,7 +140,7 @@ public class MatchmakingModule : ILobbyModule
         log.Info($"SetContextualReadyState {contextualReadyState.ReadyState} {contextualReadyState.GameProcessCode}");
 
         GroupInfo group = _groupRegistry.GetPlayerGroup(_conn.AccountId);
-        LocalizationPayload failure = QueuePenaltyManager.CheckQueuePenalties(
+        LocalizationPayload failure = _queuePenalties.CheckQueuePenalties(
             _conn.AccountId, group?.SelectedGameType ?? GameType.None);
         if (failure is not null)
         {

@@ -16,40 +16,54 @@ namespace CentralServer.LobbyServer.Matchmaking;
 /// instead of the current time, so they keep the position in line they had earned.
 /// Nothing here is persisted.
 /// </summary>
-public static class QueuePriorityManager
+public class QueuePriorityManager(TimeProvider time) : IQueuePriorityManager
 {
     private static readonly ILog log = LogManager.GetLogger(typeof(QueuePriorityManager));
 
+    public static QueuePriorityManager Instance { get; internal set; } = new QueuePriorityManager(TimeProvider.System);
+
     private record PriorityCredit(DateTime OriginalQueueTime, DateTime ExpiresAt);
 
-    private static readonly ConcurrentDictionary<long, PriorityCredit> Credits = new();
+    private readonly ConcurrentDictionary<long, PriorityCredit> Credits = new();
 
-    /// <summary>
-    /// Grants (or refreshes) a priority credit for a player, remembering the queue time they had
-    /// before their match was cancelled. The credit expires after the configured requeue window.
-    /// </summary>
+    // ---- Static forwarders, for callers that are not converted yet: Game, MatchmakingQueue ----
+
     public static void GrantCredit(long accountId, DateTime originalQueueTime)
+        => Instance.GrantCreditCore(accountId, originalQueueTime);
+
+    public static bool TryGetGroupQueueTime(IEnumerable<long> members, out DateTime queueTime)
+        => Instance.TryGetGroupQueueTimeCore(members, out queueTime);
+
+    public static void Consume(IEnumerable<long> members) => Instance.ConsumeCore(members);
+
+    // ---- Explicit IQueuePriorityManager implementation of the forwarded methods ----
+
+    void IQueuePriorityManager.GrantCredit(long accountId, DateTime originalQueueTime)
+        => GrantCreditCore(accountId, originalQueueTime);
+    bool IQueuePriorityManager.TryGetGroupQueueTime(IEnumerable<long> members, out DateTime queueTime)
+        => TryGetGroupQueueTimeCore(members, out queueTime);
+    void IQueuePriorityManager.Consume(IEnumerable<long> members) => ConsumeCore(members);
+
+    private DateTime UtcNow => time.GetUtcNow().UtcDateTime;
+
+    private void GrantCreditCore(long accountId, DateTime originalQueueTime)
     {
-        GrantCredit(accountId, originalQueueTime, DateTime.UtcNow + LobbyConfiguration.GetQueuePriorityRequeueWindow());
+        GrantCredit(accountId, originalQueueTime, UtcNow + LobbyConfiguration.GetQueuePriorityRequeueWindow());
     }
 
-    public static void GrantCredit(long accountId, DateTime originalQueueTime, DateTime expiresAt)
+    public void GrantCredit(long accountId, DateTime originalQueueTime, DateTime expiresAt)
     {
         Credits[accountId] = new PriorityCredit(originalQueueTime, expiresAt);
         log.Info($"Granted queue priority credit to {LobbyServerUtils.GetHandle(accountId)} "
                  + $"(original queue time {originalQueueTime:o}, expires {expiresAt:o})");
     }
 
-    /// <summary>
-    /// If every member has a live (non-expired) priority credit, returns true and outputs the
-    /// latest of their original queue times (conservative). Does not consume the credits.
-    /// </summary>
-    public static bool TryGetGroupQueueTime(IEnumerable<long> members, out DateTime queueTime)
+    private bool TryGetGroupQueueTimeCore(IEnumerable<long> members, out DateTime queueTime)
     {
         PruneExpired();
         queueTime = default;
 
-        DateTime now = DateTime.UtcNow;
+        DateTime now = UtcNow;
         DateTime latest = DateTime.MinValue;
         bool any = false;
         foreach (long accountId in members)
@@ -74,11 +88,7 @@ public static class QueuePriorityManager
         return true;
     }
 
-    /// <summary>
-    /// Removes the priority credits of the given members. Call after they have successfully
-    /// requeued so a credit cannot be reused.
-    /// </summary>
-    public static void Consume(IEnumerable<long> members)
+    private void ConsumeCore(IEnumerable<long> members)
     {
         foreach (long accountId in members)
         {
@@ -86,9 +96,9 @@ public static class QueuePriorityManager
         }
     }
 
-    private static void PruneExpired()
+    private void PruneExpired()
     {
-        DateTime now = DateTime.UtcNow;
+        DateTime now = UtcNow;
         foreach (KeyValuePair<long, PriorityCredit> entry in Credits.ToList())
         {
             if (entry.Value.ExpiresAt <= now)

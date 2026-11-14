@@ -95,7 +95,7 @@ namespace CentralServer
                 sub => sub.Run(context => AcceptConnection(context, new BridgeServerProtocol())));
 
             ChatManager.Get(); // TODO Dependency injection
-            await DiscordManager.Get().Start();
+            await DiscordManager.Get().Start(_app.Services.GetRequiredService<IQueuePenaltyManager>());
             StatsApi.Get();
             AdminManager.Get().Start();
 

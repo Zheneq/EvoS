@@ -23,10 +23,12 @@ namespace CentralServer.LobbyServer.Matchmaking
         private bool _enabled = true;
         private Dictionary<GameType, MatchmakingQueue> _queues;
         private readonly IGroupRegistry _groups;
+        private readonly IQueuePenaltyManager _penalties;
 
-        public MatchmakingManager(IGroupRegistry groups)
+        public MatchmakingManager(IGroupRegistry groups, IQueuePenaltyManager penalties)
         {
             _groups = groups;
+            _penalties = penalties;
             _queues = new Dictionary<GameType, MatchmakingQueue>
             {
                 { GameType.Coop, new MatchmakingQueue(GameType.Coop, false) },
@@ -40,9 +42,11 @@ namespace CentralServer.LobbyServer.Matchmaking
             }
             groups.OnMembersChanged += UnqueueChangedGroup;
             groups.OnGameTypeChanged += group => UpdateSelectedSubTypesCore(group);
+            penalties.QueueBlockApplied += UnqueueBlockedPlayer;
         }
 
-        public static MatchmakingManager Instance { get; internal set; } = new MatchmakingManager(GroupManager.Instance);
+        public static MatchmakingManager Instance { get; internal set; } =
+            new MatchmakingManager(GroupManager.Instance, QueuePenaltyManager.Instance);
 
         // --- Static shims ---
 
@@ -128,7 +132,7 @@ namespace CentralServer.LobbyServer.Matchmaking
             // but this is the only choke point for every path into the queue (e.g. group ready-up).
             foreach (long member in group.Members)
             {
-                LocalizationPayload penalty = QueuePenaltyManager.CheckQueuePenalties(member, gameType, group.Leader);
+                LocalizationPayload penalty = _penalties.CheckQueuePenalties(member, gameType, group.Leader);
                 if (penalty is not null)
                 {
                     ClientNotifier.Get().SendSystemMessage(group.Leader, penalty);
@@ -247,6 +251,16 @@ namespace CentralServer.LobbyServer.Matchmaking
             if (!groupInfo.IsEmpty())
             {
                 UpdateSelectedSubTypesCore(groupInfo);
+            }
+        }
+
+        // A player with a queue block cannot stay in the queue, and neither can their group
+        private void UnqueueBlockedPlayer(long accountId)
+        {
+            GroupInfo groupInfo = _groups.GetPlayerGroup(accountId);
+            if (groupInfo is not null)
+            {
+                RemoveGroupFromQueueCore(groupInfo, true);
             }
         }
 

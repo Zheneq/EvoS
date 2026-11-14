@@ -1,6 +1,7 @@
 using System.Net;
 using CentralServer;
 using CentralServer.LobbyServer.Group;
+using CentralServer.LobbyServer.Matchmaking;
 using CentralServer.LobbyServer.Session;
 using EvoS.Framework.DataAccess;
 using EvoS.Framework.Network.NetworkMessages;
@@ -17,6 +18,17 @@ namespace Tests;
 /// </summary>
 public class LobbyServicesTest(ITestOutputHelper output) : EvosTest(output)
 {
+    // Their dependencies are registered, the clock among them. Not resolving the whole protocol: building a second
+    // MatchmakingManager while another test builds the static one races on GameModeManager's subtype bans.
+    [Fact]
+    public void QueueManagers_Resolve()
+    {
+        using ServiceProvider services = new ServiceCollection().AddLobbyServices().BuildServiceProvider();
+
+        Assert.NotNull(services.GetRequiredService<IQueuePenaltyManager>());
+        Assert.NotNull(services.GetRequiredService<IQueuePriorityManager>());
+    }
+
     // The pre-initialized GroupManager listens to the pre-initialized SessionManager, the container's to the
     // container's, so a login through the container creates exactly one group, in the container's registry
     [Fact]

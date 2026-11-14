@@ -1,4 +1,6 @@
 using CentralServer.BridgeServer;
+using CentralServer.LobbyServer.Matchmaking;
+using Moq;
 using Tests.Lib;
 using Xunit.Abstractions;
 
@@ -18,7 +20,7 @@ public class GameRegistryReconnectTest : EvosTest
     public GameRegistryReconnectTest(ITestOutputHelper output) : base(output)
     {
         _servers = new ServerManager();
-        _games = new GameManager(_servers);
+        _games = new GameManager(_servers, Mock.Of<IQueuePenaltyManager>());
     }
 
     private static BridgeServerProtocol Server(string processCode) => new() { ProcessCode = processCode };

@@ -165,6 +165,7 @@ namespace CentralServer.LobbyServer
             IGroupRegistry groupRegistry,
             IGameRegistry gameRegistry,
             IMatchmakingManager matchmakingManager,
+            IQueuePenaltyManager queuePenalties,
             IClientNotifier notifier)
         {
             _sessionRegistry = sessionRegistry;
@@ -172,7 +173,7 @@ namespace CentralServer.LobbyServer
             _gameRegistry = gameRegistry;
             _matchmakingManager = matchmakingManager;
             _notifier = notifier;
-            _matchmaking = new MatchmakingModule(this, _sessionRegistry, _groupRegistry, _matchmakingManager);
+            _matchmaking = new MatchmakingModule(this, _sessionRegistry, _groupRegistry, _matchmakingManager, queuePenalties);
             _gameLifecycle = new GameLifecycleModule(this, _sessionRegistry, _groupRegistry, _gameRegistry, _notifier);
 
             ILobbyModule[] modules = [

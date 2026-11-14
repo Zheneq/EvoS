@@ -8,14 +8,20 @@ using CentralServer.LobbyServer.Utils;
 using EvoS.Framework;
 using EvoS.Framework.Constants.Enums;
 using EvoS.Framework.DataAccess;
+using EvoS.Framework.DataAccess.Daos;
 using EvoS.Framework.Network.Static;
 using log4net;
 
 namespace CentralServer.LobbyServer.Matchmaking;
 
-public static class QueuePenaltyManager
+public class QueuePenaltyManager(AccountDao accounts, IGroupRegistry groups, IClientNotifier notifier, TimeProvider time)
+    : IQueuePenaltyManager
 {
     private static readonly ILog log = LogManager.GetLogger(typeof(QueuePenaltyManager));
+
+    // Shared by tests, so it notifies through ClientNotifier.Ambient, which a ClientNotifierScope reaches
+    public static QueuePenaltyManager Instance { get; internal set; } =
+        new QueuePenaltyManager(DB.Get().AccountDao, GroupManager.Instance, ClientNotifier.Ambient, TimeProvider.System);
 
     public enum PardonReason
     {
@@ -32,10 +38,27 @@ public static class QueuePenaltyManager
     // A penalty for leaving a game: the block the player got, and when they last left
     public record GamePenalty(TimeSpan AppliedSpan, DateTime LeftAt);
 
-    public static event Action<PenaltyReport> OnPenalty = delegate { };
-    public static event Action<PardonReport> OnPardon = delegate { };
+    public event Action<PenaltyReport> OnPenalty = delegate { };
+    public event Action<PardonReport> OnPardon = delegate { };
+    public event Action<long> QueueBlockApplied = delegate { };
 
-    public static void IssueQueuePenalties(long accountId, Game game)
+    // ---- Static forwarders, for callers that are not converted yet: Game, AdminController ----
+
+    public static void IssueQueuePenalties(long accountId, Game game) => Instance.IssueQueuePenaltiesCore(accountId, game);
+
+    public static void OnGameEnded(Game game) => Instance.OnGameEndedCore(game);
+
+    public static bool ClearQueuePenalties(long accountId) => Instance.ClearQueuePenaltiesCore(accountId);
+
+    // ---- Explicit IQueuePenaltyManager implementation of the forwarded methods ----
+
+    void IQueuePenaltyManager.IssueQueuePenalties(long accountId, Game game) => IssueQueuePenaltiesCore(accountId, game);
+    void IQueuePenaltyManager.OnGameEnded(Game game) => OnGameEndedCore(game);
+    bool IQueuePenaltyManager.ClearQueuePenalties(long accountId) => ClearQueuePenaltiesCore(accountId);
+
+    private DateTime UtcNow => time.GetUtcNow().UtcDateTime;
+
+    private void IssueQueuePenaltiesCore(long accountId, Game game)
     {
         if (!LobbyConfiguration.GetMatchAbandoningPenalty() ||
             game.GameInfo?.GameConfig is null ||
@@ -87,15 +110,15 @@ public static class QueuePenaltyManager
                     : LobbyConfiguration.GetQueuePenaltyPvPBaseDuration();
                 PenalizeLeaver(accountId, game, baseDuration);
             }
-            else if (game.HasResult && game.StopTime > DateTime.UtcNow)
+            else if (game.HasResult && game.StopTime > UtcNow)
             {
-                SetQueuePenalty(accountId, GameType.PvP, DateTime.UtcNow.Subtract(game.StopTime).Add(TimeSpan.FromSeconds(30)), escalate: false);
+                SetQueuePenalty(accountId, GameType.PvP, UtcNow.Subtract(game.StopTime).Add(TimeSpan.FromSeconds(30)), escalate: false);
             }
         }
     }
 
     // Leaving the same game again re-applies the block, but it's still one offense
-    private static void PenalizeLeaver(long accountId, Game game, TimeSpan baseDuration)
+    private void PenalizeLeaver(long accountId, Game game, TimeSpan baseDuration)
     {
         bool leftAgain = game.PenalizedPlayers.TryGetValue(accountId, out GamePenalty penalty);
         PenaltyEvaluation? eval = leftAgain
@@ -106,11 +129,11 @@ public static class QueuePenaltyManager
             return;
         }
 
-        game.PenalizedPlayers[accountId] = new GamePenalty(eval.Value.AppliedSpan, DateTime.UtcNow);
+        game.PenalizedPlayers[accountId] = new GamePenalty(eval.Value.AppliedSpan, UtcNow);
         OnPenalty(new PenaltyReport(accountId, game, eval.Value.AppliedSpan, eval.Value.Count, leftAgain));
     }
 
-    public static void OnGameEnded(Game game)
+    private void OnGameEndedCore(Game game)
     {
         // A canceled match has no result, but whoever caused the cancellation is to blame for that,
         // so only started matches count
@@ -139,11 +162,11 @@ public static class QueuePenaltyManager
 
     // Forgives players penalized for leaving this game: the offense no longer counts towards escalation,
     // and the block is cut down to a few seconds. Each penalty is pardoned at most once.
-    public static void PardonQueuePenalties(Game game, PardonReason reason)
+    public void PardonQueuePenalties(Game game, PardonReason reason)
     {
         lock (game)
         {
-            DateTime now = DateTime.UtcNow;
+            DateTime now = UtcNow;
             TimeSpan lateLeaveWindow = LobbyConfiguration.GetQueuePenaltyLateLeaveWindow();
             List<long> players = game.PenalizedPlayers
                 .Where(entry => reason switch
@@ -171,16 +194,16 @@ public static class QueuePenaltyManager
                     LocalizationArg argDuration = LocalizationArg_TimeSpan.Create(duration);
                     LocalizationPayload msg =
                         LocalizationPayload.Create("QueueDodgerPenaltyAppliedToSelf", "Matchmaking", argDuration);
-                    ClientNotifier.Get().SendSystemMessage(accountId, msg);
+                    notifier.SendSystemMessage(accountId, msg);
                 }
                 OnPardon(new PardonReport(accountId, game, reason, eval.Value.Count));
             }
         }
     }
 
-    public static bool ClearQueuePenalties(long accountId)
+    private bool ClearQueuePenaltiesCore(long accountId)
     {
-        PersistedAccountData account = DB.Get().AccountDao.GetAccount(accountId);
+        PersistedAccountData account = accounts.GetAccount(accountId);
         if (account is null)
         {
             return false;
@@ -192,7 +215,7 @@ public static class QueuePenaltyManager
         }
         penalties.ResetQueueDodge();
         account.AdminComponent.ActiveQueuePenalties[GameType.PvP] = penalties;
-        DB.Get().AccountDao.UpdateAdminComponent(account);
+        accounts.UpdateAdminComponent(account);
         log.Info($"{GameType.PvP} queue penalty cleared for {account.Handle}");
         return true;
     }
@@ -281,7 +304,7 @@ public static class QueuePenaltyManager
     }
 
     // Returns the applied evaluation, or null if nothing was applied
-    private static PenaltyEvaluation? SetQueuePenalty(
+    private PenaltyEvaluation? SetQueuePenalty(
         long accountId,
         GameType gameType,
         TimeSpan timeSpan,
@@ -289,14 +312,14 @@ public static class QueuePenaltyManager
         bool capPenalty = false,
         bool escalate = false)
     {
-        PersistedAccountData account = DB.Get().AccountDao.GetAccount(accountId);
+        PersistedAccountData account = accounts.GetAccount(accountId);
         if (account is null)
         {
             return null;
         }
         account.AdminComponent.ActiveQueuePenalties ??= new Dictionary<GameType, QueuePenalties>();
         QueuePenalties penalties = account.AdminComponent.ActiveQueuePenalties.GetValueOrDefault(gameType);
-        DateTime referenceDateTime = DateTime.UtcNow;
+        DateTime referenceDateTime = UtcNow;
         if (penalties is null)
         {
             penalties = new QueuePenalties();
@@ -334,21 +357,17 @@ public static class QueuePenaltyManager
                  + (blockChanged && oldTimeout > referenceDateTime ? $" (was {oldTimeout.Subtract(referenceDateTime)})" : ""));
 
         account.AdminComponent.ActiveQueuePenalties[gameType] = penalties;
-        DB.Get().AccountDao.UpdateAdminComponent(account);
+        accounts.UpdateAdminComponent(account);
 
         if (!capPenalty)
         {
-            GroupInfo playerGroup = GroupManager.GetPlayerGroup(accountId);
-            if (playerGroup is not null)
-            {
-                MatchmakingManager.RemoveGroupFromQueue(playerGroup, true);
-            }
+            QueueBlockApplied(accountId);
         }
 
         return eval;
     }
 
-    public static LocalizationPayload CheckQueuePenalties(long accountId, GameType selectedGameType, long requestedBy = 0)
+    public LocalizationPayload CheckQueuePenalties(long accountId, GameType selectedGameType, long requestedBy = 0)
     {
         if (!LobbyConfiguration.GetMatchAbandoningPenalty())
         {
@@ -356,18 +375,19 @@ public static class QueuePenaltyManager
         }
         if (requestedBy == 0) requestedBy = accountId;
 
-        PersistedAccountData account = DB.Get().AccountDao.GetAccount(accountId);
+        PersistedAccountData account = accounts.GetAccount(accountId);
         QueuePenalties queuePenalties = account?.AdminComponent.ActiveQueuePenalties?.GetValueOrDefault(selectedGameType);
-        if (IsQueueBlocked(queuePenalties, DateTime.UtcNow))
+        DateTime now = UtcNow;
+        if (IsQueueBlocked(queuePenalties, now))
         {
-            TimeSpan duration = queuePenalties.QueueDodgeBlockTimeout.Subtract(DateTime.UtcNow);
+            TimeSpan duration = queuePenalties.QueueDodgeBlockTimeout.Subtract(now);
             LocalizationArg argDuration = LocalizationArg_TimeSpan.Create(duration);
             LocalizationPayload failure = accountId == requestedBy
                 ? MakeSelfBlockedMessage(argDuration)
                 : MakeGroupmateBlockedMessage(accountId, argDuration);
             log.Info($"{account.Handle} cannot join {selectedGameType} queue until {queuePenalties.QueueDodgeBlockTimeout}");
             
-            GroupInfo group = GroupManager.GetPlayerGroup(accountId);
+            GroupInfo group = groups.GetPlayerGroup(accountId);
             if (group != null)
             {
                 foreach (long groupMember in group.Members)
@@ -376,7 +396,7 @@ public static class QueuePenaltyManager
                     LocalizationPayload localizationPayload = accountId != groupMember
                         ? MakeGroupmateBlockedMessage(account.AccountId, argDuration)
                         : MakeSelfBlockedMessage(argDuration);
-                    ClientNotifier.Get().SendSystemMessage(groupMember, localizationPayload);
+                    notifier.SendSystemMessage(groupMember, localizationPayload);
                 }
             }
             
@@ -404,7 +424,7 @@ public static class QueuePenaltyManager
             argDuration);
     }
 
-    public static LocalizationPayload MakeGroupmateBlockedMessage(long accountId, LocalizationArg argDuration)
+    public LocalizationPayload MakeGroupmateBlockedMessage(long accountId, LocalizationArg argDuration)
     {
         return LocalizationPayload.Create(
             "QueueDodgerPenaltyAppliedToGroupmate",

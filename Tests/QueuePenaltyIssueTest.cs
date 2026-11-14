@@ -20,6 +20,8 @@ public class QueuePenaltyIssueTest : EvosTest
 {
     private const int PlayerCount = 8;
 
+    private static readonly TestLobby Lobby = new();
+
     public QueuePenaltyIssueTest(ITestOutputHelper output) : base(output)
     {
     }
@@ -62,7 +64,7 @@ public class QueuePenaltyIssueTest : EvosTest
             GameInfo.GameResult = result ?? GameResult.TieGame;
             GameInfo.GameStatus = GameStatus.Stopped;
             StopTime = DateTime.UtcNow.AddSeconds(8);
-            QueuePenaltyManager.OnGameEnded(this);
+            Lobby.Penalties.OnGameEnded(this);
         }
 
         // Mirrors Game.AddBot: characters a player controls besides their own (ControlAllBots, asymmetric games)
@@ -136,7 +138,7 @@ public class QueuePenaltyIssueTest : EvosTest
     private static void Leave(TestGame game, int index)
     {
         game.Player(index).ReplacedWithBots = true;
-        QueuePenaltyManager.IssueQueuePenalties(game.Player(index).AccountId, game);
+        Lobby.Penalties.IssueQueuePenalties(game.Player(index).AccountId, game);
     }
 
     // Leaving long enough before the match is won not to be pardoned for leaving near the end
@@ -588,7 +590,7 @@ public class QueuePenaltyIssueTest : EvosTest
         using ClientNotifierScope _ = new();
         TestGame game = new(draft: false, GameStatus.Started, MakeAccounts(PlayerCount));
         Leave(game, 0);
-        IGameRegistry registry = new GameManager(new ServerManager());
+        IGameRegistry registry = new GameManager(new ServerManager(), Lobby.Penalties);
         registry.RegisterGame(game.ProcessCode, game);
 
         registry.StopAllGames();
@@ -603,7 +605,7 @@ public class QueuePenaltyIssueTest : EvosTest
         TestGame game = new(draft: false, GameStatus.Started, MakeAccounts(PlayerCount));
         LeaveEarly(game, 0);
         game.End(GameResult.TeamAWon);
-        IGameRegistry registry = new GameManager(new ServerManager());
+        IGameRegistry registry = new GameManager(new ServerManager(), Lobby.Penalties);
         registry.RegisterGame(game.ProcessCode, game);
 
         registry.StopAllGames();
@@ -652,7 +654,7 @@ public class QueuePenaltyIssueTest : EvosTest
         long leaver = game.Player(0).AccountId;
         Leave(game, 0);
 
-        QueuePenaltyManager.PardonQueuePenalties(game, QueuePenaltyManager.PardonReason.NoResult);
+        Lobby.Penalties.PardonQueuePenalties(game, QueuePenaltyManager.PardonReason.NoResult);
 
         Assert.Equal(0, OffenseCount(leaver));
         Assert.True(Penalties(leaver)!.QueueDodgeBlockTimeout <= DateTime.UtcNow.AddSeconds(15));
@@ -668,7 +670,7 @@ public class QueuePenaltyIssueTest : EvosTest
         Leave(game, 0);
         Penalties(leaver)!.QueueDodgeBlockTimeout = DateTime.UtcNow.AddSeconds(-1);
 
-        QueuePenaltyManager.PardonQueuePenalties(game, QueuePenaltyManager.PardonReason.NoResult);
+        Lobby.Penalties.PardonQueuePenalties(game, QueuePenaltyManager.PardonReason.NoResult);
 
         Assert.Equal(0, OffenseCount(leaver));
         Assert.DoesNotContain(scope.Notifier.SystemMessages, m => m.AccountId == leaver); // no block left to cut
@@ -683,7 +685,7 @@ public class QueuePenaltyIssueTest : EvosTest
         SetPriorOffenses(stayer, 2);
         Leave(game, 0);
 
-        QueuePenaltyManager.PardonQueuePenalties(game, QueuePenaltyManager.PardonReason.NoResult);
+        Lobby.Penalties.PardonQueuePenalties(game, QueuePenaltyManager.PardonReason.NoResult);
 
         Assert.Equal(2, OffenseCount(stayer));
     }
@@ -697,8 +699,8 @@ public class QueuePenaltyIssueTest : EvosTest
         SetPriorOffenses(leaver, 1);
         Leave(game, 0);
 
-        QueuePenaltyManager.PardonQueuePenalties(game, QueuePenaltyManager.PardonReason.NoResult);
-        QueuePenaltyManager.PardonQueuePenalties(game, QueuePenaltyManager.PardonReason.NoResult);
+        Lobby.Penalties.PardonQueuePenalties(game, QueuePenaltyManager.PardonReason.NoResult);
+        Lobby.Penalties.PardonQueuePenalties(game, QueuePenaltyManager.PardonReason.NoResult);
 
         Assert.Equal(1, OffenseCount(leaver));
     }
@@ -712,7 +714,7 @@ public class QueuePenaltyIssueTest : EvosTest
         Leave(game, 1);
         game.Player(1).ReplacedWithBots = false; // reconnected (Game.ReconnectPlayer)
 
-        QueuePenaltyManager.PardonQueuePenalties(game, QueuePenaltyManager.PardonReason.CameBack);
+        Lobby.Penalties.PardonQueuePenalties(game, QueuePenaltyManager.PardonReason.CameBack);
 
         Assert.Equal(1, OffenseCount(game.Player(0).AccountId));
         Assert.Equal(0, OffenseCount(game.Player(1).AccountId));
@@ -731,7 +733,7 @@ public class QueuePenaltyIssueTest : EvosTest
         {
             if (r.Game == game) reports.Add(r);
         };
-        QueuePenaltyManager.OnPenalty += handler;
+        Lobby.Penalties.OnPenalty += handler;
         try
         {
             Leave(game, 0);
@@ -741,7 +743,7 @@ public class QueuePenaltyIssueTest : EvosTest
         }
         finally
         {
-            QueuePenaltyManager.OnPenalty -= handler;
+            Lobby.Penalties.OnPenalty -= handler;
         }
 
         TimeSpan draftBase = LobbyConfiguration.GetQueuePenaltyDraftBaseDuration();
@@ -769,14 +771,14 @@ public class QueuePenaltyIssueTest : EvosTest
         {
             if (r.Game == game) reports.Add(r);
         };
-        QueuePenaltyManager.OnPardon += handler;
+        Lobby.Penalties.OnPardon += handler;
         try
         {
             game.End(result);
         }
         finally
         {
-            QueuePenaltyManager.OnPardon -= handler;
+            Lobby.Penalties.OnPardon -= handler;
         }
 
         QueuePenaltyManager.PardonReport[] expected = result == GameResult.NoResult
