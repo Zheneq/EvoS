@@ -179,9 +179,12 @@ still pulls the concrete classes in; narrow these as their consumers are convert
 - Sync-over-async (`Send` → `.GetAwaiter().GetResult()`), `async void`
   (`Game.OnServerDisconnect`, 15 in `DiscordManager`), periodic tasks started with
   `Task.Run` and `CancellationToken.None`.
-- Group notifications are sent while the group lock is held when the change comes through
-  a join (the leave half notifies inside the join's lock), and they block on socket
-  writes.
+- Group notifications are sent after the group lock is released (plan 17), but still
+  under the session lock when a session ends, and under both locks when a session starts
+  for a player still in an old group (B9); they block on socket writes. Draft snapshots
+  are sent under the draft lock (B9).
+- Check-then-act around the group lock: callers check leadership or being solo before
+  `SetGameType`, and being online before a join, outside the lock (B9).
 - Time and delays hard-coded (`DateTime.Now`/`UtcNow`, `Task.Delay` in the
   `PvpGame`/`CustomGame` start flows and `ServerManager.DisconnectServer`).
 
@@ -217,8 +220,85 @@ dictionary because the field is not serialized.
 
 ### B9. Known defects (reviews of 2026-11-15 and 2026-11-16)
 
-Found when the work of plans 01–15 was reviewed, and fixed by plans 16–19 unless marked
-open. The open ones, all from reading and not reproduced:
+Two sources: the review of the work of plans 01–15 (2026-11-15), and the review of the
+refactoring branches against master before a public beta (2026-11-16). Open defects
+first, then the fixed ones. Everything open comes from reading the code and was not
+reproduced; nothing was run with a live client or game server.
+
+#### Open: sessions and groups
+
+- **A reconnect into a live game can end the new session** (major; on master too).
+  `OnPlayerDisconnect` tells an old connection from the current one by session token,
+  and a login with `hasLiveGame` keeps the token. A player in a game whose lobby socket
+  is half-open reconnects; when the old socket's close arrives (about a keep-alive
+  timeout later), it ends the new session: the client is connected but not registered,
+  handlers fail on a null group, and the player is out of their group. Plan 17 covered
+  only the case of different tokens. Fix: compare the connection itself.
+- **The old socket's `HandleClose` still acts for an account whose new session is
+  alive**: it notifies the current game (`OnPlayerDisconnectedFromLobby`) and clears
+  custom game invites.
+- **Group-leave notifications run under the session lock** (minor; new in this work; the
+  one to watch under load). `OnSessionEnded` is raised under the session lock, and the
+  group manager's handler (`EndSession` → `NotifyLeft`) does everything there: the
+  matchmaking handlers (dequeue, sub type filtering with a DB read), a group refresh for
+  each remaining member, system messages, all synchronous sends. If a remaining member's
+  socket does not take data, every login, registration and disconnect on the server
+  waits. If anything in `NotifyLeft` throws, `LastLogout` is not saved, and when the
+  session ended because of a new login, that login fails and the old socket is not
+  closed. Fix: remove the player from the group under the session lock (it keeps session
+  end and start in order), notify after releasing it, and catch around the event.
+- **Leave notifications at login run under the session and the group lock** (minor): a
+  player who registers while still in an old group (`CreateSessionGroup`, raised from
+  `OnSessionStarting`). The lock order is session → group everywhere, so nothing
+  deadlocks; a slow send stalls group operations too.
+- **A member who is not the leader can change the group's game type** (minor; narrow
+  race; new since the game type is the group's). `CharacterModule` checks `IsSolo()` and
+  `GroupModule` checks `IsLeader` before calling `SetGameType`, not under the lock. A
+  solo player's `PlayerInfoUpdateRequest` passes the check, a leader accepts their join
+  request on another thread, and `SetGameType` then changes that group's game type,
+  filters sub types and resets ready flags. Fix: `SetGameType` returns unless the caller
+  leads the group, checked under the lock.
+- **An offline member can be left in a group** (minor; older race with one new variant).
+  `CreateGroup` and `JoinGroup` do not check that the player is still online, so a leader
+  accepting a join request can race the joiner's session end. The group can then never be
+  all ready, and the leader cannot kick the member (the kick looks among online players)
+  until that player logs in again. New: a killed socket that has not finished closing
+  still processes group messages in flight, and its close no longer cleans up. Fix: check
+  the session registry under the group lock before adding.
+- **Group messages can arrive out of order** (cosmetic; partly new): notifications are
+  sent after the lock from snapshots, so when two members leave a group of three at once,
+  one of them, already solo, can get "A left your group", and "group disbanded" can come
+  from an old snapshot. The next refresh corrects the state.
+- **The sub type mask can differ from what the client shows** after a game type change
+  the player did not make (kicked or leaving into a solo group, becoming the leader): the
+  server uses mask 1 when the player selected nothing for that game type this session,
+  and the client shows its saved preference without sending it. Masks per game type
+  (decision 5) fixed part of it.
+
+#### Open: matchmaking
+
+- **Changing sub type files while the server runs stops all matchmaking** (major if done;
+  on master too). Every tick reloads `Config/GameSubTypes/*.json`, but a queue builds its
+  `Matchmakers` dictionary once, in its constructor; a new or renamed sub type makes the
+  indexer throw on every tick. Queues are updated one after another without a `try` per
+  queue, Coop first, so PvP stops as well until a restart. Fix: a `try`/`catch` per
+  `queue.Update()`, and `TryGetValue` or rebuilding the missing matchmakers in
+  `FindMatches`.
+- **Groups leave the queue for nothing when the last server is taken** between the check
+  and the allocation: `StartMatch` checks availability, removes the groups, and the
+  server is allocated after that (`MatchmakingManager.StartGameAsync`). When that fails,
+  the groups are out of the queue. Fix: reserve the server first, or put the groups back
+  with their queue times.
+- **A player who is kicked, leaves or accepts an invite while their group is queued is
+  not told the queue was left**: the cleared assignment goes to the group's current
+  members, and nothing is sent for a solo group that was disbanded.
+- **`evos_lobby_games{gameType="Total"}` is never published**: `GameManager` passes one
+  label to a gauge with two, the scrape callback throws and the exception is swallowed.
+  Fix: `WithLabels("Total", "")`.
+- **A queue size scrape can race a sub type reload**: the callback reads the number of
+  sub types and then indexes while the tick swaps the list. The exception is swallowed.
+
+#### Open: games and the draft
 
 - **A game can stay registered for ever.** `FinalizeGame` is started fire-and-forget and
   has no `try`/`finally`: if `TrustWarManager.CalculateTrustWar` or `StatsApi` throws,
@@ -226,10 +306,48 @@ open. The open ones, all from reading and not reproduced:
 - **A cancelled game ends a second time** when its server disconnects
   (`OnServerDisconnect` → `OnGameEnded(null)`): with `GameInfo` null,
   `MatchmakingManager.OnGameEnded` throws (caught and logged), and `Terminate` runs twice.
-- `CustomGame` starts `StartCustomGameAsync` without `LogError`, unlike the PvP path, so
-  an exception in a custom game's start is lost.
+- **A custom game's draft can get stuck** (major for custom games; on master too). A
+  player who is not the owner leaves during the draft and their roster entry is removed
+  (`CustomGame.OnPlayerLeft`); the draft finds slots by index, so it reads the wrong slot
+  or throws. `StartCustomGameAsync` is started without `LogError`, unlike the PvP path,
+  so the exception is lost and the game stays in freelancer selection; any other
+  exception in the draft loop strands a custom game the same way.
+- **A player can ban twice in one ban sub-phase**: `DraftController.Ban` does not check
+  that the deck entry is still `Selected`, so a second ban with another character, sent
+  before the sub-phase closes, records two bans (a TODO in the code). Fix: require
+  `OnDeckness == Selected`. Not pinned by a test.
+- **A bot first in a double pick cancels the human as AFK** (custom games only): when
+  the first player of a sub-phase with two picks is a bot and the second a human, the
+  sub-phase ends after the bots' 5 s, because only the first player is looked at. PvP
+  places humans before bots.
+- **`Hover` has no gate** (cosmetic; a TODO in the code): a hover from a player who has
+  locked in or banned rewrites their entry, and it shows in the next ban slot.
+- **Draft snapshots are sent under the draft lock** (minor; new with `DraftController`):
+  sends are synchronous, client after client, so one client that stops reading holds up
+  the other players' draft requests and the phase loop. Master stalled on that client's
+  send lock in much the same way. Fix: build the snapshots under the lock, send after it.
 - `CustomGame.CheckIfAllSelected` calls `CreateTeamInfo(...)` and discards the result.
-- The stale-socket items and the double ban listed below.
+
+#### Changed on purpose, visible to players
+
+- A ban, trade or lock-in that arrives after its sub-phase closed, or outside the draft,
+  now fails with a response the client matches to the request, so the client prints
+  "UnknownErrorTryAgain" (ban, trade) or "CannotReady@Global" (select) in chat. Master
+  answered a ban with a response type the client ignored.
+- A promotion takes a queued group out of the queue and resets every member's ready
+  state (G); before, the group stayed queued.
+- A solo player who changes game type can lose their ready state; a player who leaves or
+  is kicked keeps the group's game type in their solo group; "kicked" is shown once.
+
+#### Fixed
+
+- **Players were not told they left the queue when their match started** (regression of
+  the Group ↔ Matchmaking cut, commit `2afb735`; fixed 2026-11-16; not yet checked with a
+  real client). `StartMatch` removed the matched groups from the queue directly, past the
+  notification the manager sends, so after every matchmade game the client still believed
+  it was queued. The queue now tells its host of every removal
+  (`IQueueHost.OnGroupLeftQueue`, doc 05); `MatchmakingQueueTest` and
+  `MatchmakingManagerTest` cover removal and match start.
 
 - **Joining or leaving a group threw** (regression, commit `e401304`; fixed 2026-11-15,
   plan 16). `GroupManager.OnLeaveGroup` refreshed the leaving player with
@@ -247,15 +365,8 @@ open. The open ones, all from reading and not reproduced:
 - **An old socket closing after a reconnect removed the player from their group** (fixed
   2026-11-15, plan 17): `HandleClose` called `LeaveGroup` even when the session belonged
   to a newer connection. A player now leaves their group only when their session ends
-  (`ISessionRegistry.OnSessionEnded`), and the public `LeaveGroup` is gone.
-  Still open, from reading, not reproduced:
-  - the old socket's `HandleClose` still notifies the current game
-    (`OnPlayerDisconnectedFromLobby`) and clears custom game invites for an account whose
-    new session is alive;
-  - `OnPlayerDisconnect` tells an old connection from the current one by session token,
-    and a login with `hasLiveGame` keeps the token. If the old socket's close arrives
-    after the new connection has registered, it ends the new session. Comparing the
-    connection itself would be exact.
+  (`ISessionRegistry.OnSessionEnded`), and the public `LeaveGroup` is gone. Two cases
+  remain open (first two items above).
 - **Group changes notified in the middle of the change** (fixed 2026-11-15, plan 17),
   which is what made the create-on-read fallback dangerous. Moves are now atomic under the
   group lock and notify afterwards; the fallback stays, and runs only on a state that is
@@ -276,8 +387,6 @@ open. The open ones, all from reading and not reproduced:
   so the discarded pre-initialized instances also set the lobby size and queue size gauges,
   and every test that built a queue added one for the rest of the run. `LobbyMetrics`
   now registers one callback per service, once, for the container's instances.
-- **A player may be able to ban twice in one ban sub-phase** (from reading; not
-  reproduced; see the TODO in `DraftController.Ban`). No plan yet.
 
 ## C. What already points the right way (build on these)
 
