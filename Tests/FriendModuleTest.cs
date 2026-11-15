@@ -93,7 +93,7 @@ public class FriendModuleTest : EvosTest
 
         long accountId = UniqueId();
         MakeAccount(accountId);
-        GroupManager.CreateGroup(accountId);
+        _lobby.Groups.CreateGroup(accountId);
         var (_, conn, registry) = MakeModule(accountId);
 
         registry.Dispatch(new FriendUpdateRequest
@@ -126,8 +126,8 @@ public class FriendModuleTest : EvosTest
         long accountIdB = UniqueId();
         MakeAccount(accountIdA);
         MakeAccount(accountIdB);
-        GroupManager.CreateGroup(accountIdA);
-        GroupManager.CreateGroup(accountIdB);
+        _lobby.Groups.CreateGroup(accountIdA);
+        _lobby.Groups.CreateGroup(accountIdB);
         var (_, conn, registry) = MakeModule(accountIdA);
 
         registry.Dispatch(new FriendUpdateRequest
@@ -154,8 +154,8 @@ public class FriendModuleTest : EvosTest
         long accountIdB = UniqueId();
         MakeAccount(accountIdA);
         MakeAccount(accountIdB);
-        GroupManager.CreateGroup(accountIdA);
-        GroupManager.CreateGroup(accountIdB);
+        _lobby.Groups.CreateGroup(accountIdA);
+        _lobby.Groups.CreateGroup(accountIdB);
         var (_, conn, registry) = MakeModule(accountIdA);
 
         registry.Dispatch(new FriendUpdateRequest
@@ -182,8 +182,8 @@ public class FriendModuleTest : EvosTest
         long accountIdB = UniqueId();
         MakeAccount(accountIdA);
         MakeAccount(accountIdB);
-        GroupManager.CreateGroup(accountIdA);
-        GroupManager.CreateGroup(accountIdB);
+        _lobby.Groups.CreateGroup(accountIdA);
+        _lobby.Groups.CreateGroup(accountIdB);
         var (_, conn, registry) = MakeModule(accountIdA);
 
         registry.Dispatch(new FriendUpdateRequest
@@ -209,7 +209,7 @@ public class FriendModuleTest : EvosTest
 
         long accountId = UniqueId();
         MakeAccount(accountId);
-        GroupManager.CreateGroup(accountId);
+        _lobby.Groups.CreateGroup(accountId);
         var (_, conn, registry) = MakeModule(accountId);
 
         registry.Dispatch(new FriendUpdateRequest

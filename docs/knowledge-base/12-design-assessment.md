@@ -440,7 +440,13 @@ unless stated.
 
 Plans 01–19 (Stage 4a, Stage 3a, 3b and 3c through the matchmaking manager, and the fixes
 for B9) have been carried out and removed; they are in the git history of `docs/plans/`.
-There is no open plan.
+Open plans: 20–29 in [`docs/plans/`](../plans/README.md), the next ten steps: Stage 0
+(20–27), 3c item 5 (28) and the rebase of `tournaments` (29). They propose doing the
+rebase earlier than the order above and decision 8 say — after plan 28, before 3d, Stage 4
+and 3e, because those move the code in the files `tournaments` changes most
+(`AdminController`, `Game`, `GroupModule`), and because `tournaments` brings the game-end
+event 3d needs. Not yet confirmed; if it is, the order becomes: 0 → 3c item 5 → rebase
+`tournaments` and convert its managers → 3c items 6–8 → 3d → 4b–4d → 3e → 3f → 6 → 5.
 
 Decisions taken on 2026-11-14 and 2026-11-15:
 

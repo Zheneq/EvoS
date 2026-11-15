@@ -163,7 +163,7 @@ public class CharacterModuleTest : EvosTest
     {
         long accountId = UniqueId();
         MakeAccount(accountId, CharacterType.Archer);
-        GroupManager.CreateGroup(accountId);
+        _lobby.Groups.CreateGroup(accountId);
         var (_, _, conn, registry) = MakeModuleWithRegistry(accountId);
 
         registry.Dispatch(new PlayerInfoUpdateRequest
@@ -196,7 +196,7 @@ public class CharacterModuleTest : EvosTest
     {
         long accountId = UniqueId();
         MakeAccount(accountId, CharacterType.Archer);
-        GroupManager.CreateGroup(accountId);
+        _lobby.Groups.CreateGroup(accountId);
         var (_, _, _, registry) = MakeModuleWithRegistry(accountId);
 
         registry.Dispatch(new PlayerInfoUpdateRequest
@@ -219,7 +219,7 @@ public class CharacterModuleTest : EvosTest
     {
         long accountId = UniqueId();
         MakeAccount(accountId, CharacterType.Archer);
-        GroupManager.CreateGroup(accountId);
+        _lobby.Groups.CreateGroup(accountId);
         var (_, _, _, registry) = MakeModuleWithRegistry(accountId);
 
         registry.Dispatch(new PlayerInfoUpdateRequest
@@ -285,7 +285,7 @@ public class CharacterModuleTest : EvosTest
     {
         long accountId = UniqueId();
         MakeAccount(accountId, CharacterType.BattleMonk);
-        GroupManager.CreateGroup(accountId);
+        _lobby.Groups.CreateGroup(accountId);
         var (_, _, conn, registry) = MakeModuleWithRegistry(accountId);
         CharacterVisualInfo skin = new CharacterVisualInfo(1, 1, 0);
 
@@ -314,7 +314,7 @@ public class CharacterModuleTest : EvosTest
     {
         long accountId = UniqueId();
         MakeAccount(accountId, CharacterType.PendingWillFill);
-        GroupManager.CreateGroup(accountId);
+        _lobby.Groups.CreateGroup(accountId);
         var (_, _, conn, registry) = MakeModuleWithRegistry(accountId);
 
         registry.Dispatch(new PlayerInfoUpdateRequest

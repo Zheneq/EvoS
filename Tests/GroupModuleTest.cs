@@ -77,7 +77,7 @@ public class GroupModuleTest : EvosTest
     public void GroupPromote_WhileSolo_ReturnsNotInGroupMember()
     {
         long accountId = UniqueId();
-        GroupManager.CreateGroup(accountId);
+        _lobby.Groups.CreateGroup(accountId);
         var (_, conn, registry) = MakeModule(accountId);
 
         registry.Dispatch(new GroupPromoteRequest
@@ -97,7 +97,7 @@ public class GroupModuleTest : EvosTest
     public void GroupKick_WhileSolo_ReturnsNotInGroupMember()
     {
         long accountId = UniqueId();
-        GroupManager.CreateGroup(accountId);
+        _lobby.Groups.CreateGroup(accountId);
         var (_, conn, registry) = MakeModule(accountId);
 
         registry.Dispatch(new GroupKickRequest
@@ -117,7 +117,7 @@ public class GroupModuleTest : EvosTest
     public void GroupInvite_UnknownHandle_PlayerNotFoundFailure()
     {
         long accountId = UniqueId();
-        GroupManager.CreateGroup(accountId);
+        _lobby.Groups.CreateGroup(accountId);
         var (_, conn, registry) = MakeModule(accountId);
 
         registry.Dispatch(new GroupInviteRequest
@@ -137,7 +137,7 @@ public class GroupModuleTest : EvosTest
     public void GroupInvite_NullHandle_PlayerNotFoundFailure()
     {
         long accountId = UniqueId();
-        GroupManager.CreateGroup(accountId);
+        _lobby.Groups.CreateGroup(accountId);
         var (_, conn, registry) = MakeModule(accountId);
 
         registry.Dispatch(new GroupInviteRequest
@@ -157,7 +157,7 @@ public class GroupModuleTest : EvosTest
     public void GroupJoin_UnknownHandle_PlayerNotFoundFailure()
     {
         long accountId = UniqueId();
-        GroupManager.CreateGroup(accountId);
+        _lobby.Groups.CreateGroup(accountId);
         var (_, conn, registry) = MakeModule(accountId);
 
         registry.Dispatch(new GroupJoinRequest
@@ -177,12 +177,12 @@ public class GroupModuleTest : EvosTest
     public void GroupLeave_PlayerEndsSolo_FriendListRefreshed()
     {
         long accountId = UniqueId();
-        GroupManager.CreateGroup(accountId);
+        _lobby.Groups.CreateGroup(accountId);
         var (_, conn, registry) = MakeModule(accountId);
 
         registry.Dispatch(new GroupLeaveRequest { RequestId = 5 });
 
-        Assert.True(GroupManager.GetPlayerGroup(accountId)?.IsSolo() ?? false);
+        Assert.True(_lobby.Groups.GetPlayerGroup(accountId)?.IsSolo() ?? false);
         Assert.Equal(1, conn.FriendListRefreshes);
     }
 
@@ -192,7 +192,7 @@ public class GroupModuleTest : EvosTest
     public void GroupConfirmation_UnknownConfirmationNumber_OneSystemMessage()
     {
         long accountId = UniqueId();
-        GroupManager.CreateGroup(accountId);
+        _lobby.Groups.CreateGroup(accountId);
         var (_, conn, registry) = MakeModule(accountId);
 
         // Use GroupId = -1 (won't match the player's actual group) so we hit the

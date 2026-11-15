@@ -293,9 +293,9 @@ public class GameLifecycleModuleTest : EvosTest
     }
 
     // Creates a custom game owned by the account. The owner takes a player slot.
-    private static Game CreateCustomGame(long owner, int teamPlayers = 4, int spectators = 0)
+    private Game CreateCustomGame(long owner, int teamPlayers = 4, int spectators = 0)
     {
-        GroupManager.CreateGroup(owner);
+        _lobby.Groups.CreateGroup(owner);
         Game game = CustomGameManager.CreateGame(
             owner,
             new LobbyGameConfig
@@ -311,7 +311,7 @@ public class GameLifecycleModuleTest : EvosTest
     }
 
     // Creates a custom game owned by the account and puts the module in it
-    private static Game JoinNewCustomGame(GameLifecycleModule module, long owner)
+    private Game JoinNewCustomGame(GameLifecycleModule module, long owner)
     {
         Game game = CreateCustomGame(owner);
         module.JoinGame(game);
@@ -368,8 +368,8 @@ public class GameLifecycleModuleTest : EvosTest
     {
         using var scope = new ClientNotifierScope();
         long accountId = MakeAccount();
-        GroupManager.CreateGroup(accountId);
-        GroupManager.JoinGroup(GroupManager.GetGroupID(accountId), UniqueId());
+        _lobby.Groups.CreateGroup(accountId);
+        _lobby.Groups.JoinGroup(_lobby.Groups.GetGroupID(accountId), UniqueId());
         var (_, conn, registry) = MakeModuleWithRegistry(accountId);
 
         CreateGameResponse response = CreateGame(conn, registry, gameType);
@@ -393,7 +393,7 @@ public class GameLifecycleModuleTest : EvosTest
     {
         using var scope = new ClientNotifierScope();
         long accountId = MakeAccount();
-        GroupManager.CreateGroup(accountId);
+        _lobby.Groups.CreateGroup(accountId);
         var (_, conn, registry) = MakeModuleWithRegistry(accountId);
 
         CreateGameResponse response = CreateGame(conn, registry, gameType);

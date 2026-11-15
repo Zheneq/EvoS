@@ -18,6 +18,8 @@ namespace Tests;
 [Collection("ClientNotifierSeam")]
 public class CustomGameManagerTest(ITestOutputHelper output) : EvosTest(output)
 {
+    private readonly TestLobby _lobby = new();
+
     private static long UniqueId() => (Guid.NewGuid().GetHashCode() & 0x7FFFFFFF) + 10_000_000L;
 
     private static long MakeAccount()
@@ -40,9 +42,9 @@ public class CustomGameManagerTest(ITestOutputHelper output) : EvosTest(output)
     }
 
     // A 1v1 game with one spectator slot. The owner takes a player slot.
-    private static Game CreateGame(long owner)
+    private Game CreateGame(long owner)
     {
-        GroupManager.CreateGroup(owner);
+        _lobby.Groups.CreateGroup(owner);
         Game game = CustomGameManager.CreateGame(
             owner,
             new LobbyGameConfig

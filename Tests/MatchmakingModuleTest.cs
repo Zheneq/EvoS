@@ -119,7 +119,7 @@ public class MatchmakingModuleTest : EvosTest
     public void SetContextualReadyState_Ready_IsReady()
     {
         long accountId = UniqueId();
-        GroupManager.CreateGroup(accountId);
+        _lobby.Groups.CreateGroup(accountId);
         var (module, _) = MakeModule(accountId);
 
         module.SetContextualReadyState(new ContextualReadyState
@@ -153,7 +153,7 @@ public class MatchmakingModuleTest : EvosTest
     public void ResetReadyState_AfterReady_NotReady()
     {
         long accountId = UniqueId();
-        GroupManager.CreateGroup(accountId);
+        _lobby.Groups.CreateGroup(accountId);
         var (module, _) = MakeModule(accountId);
 
         module.SetContextualReadyState(new ContextualReadyState
@@ -226,7 +226,7 @@ public class MatchmakingModuleTest : EvosTest
     public void SetGameSubType_UpdatesMaskAndSendsResponse()
     {
         long accountId = UniqueId();
-        GroupManager.CreateGroup(accountId);
+        _lobby.Groups.CreateGroup(accountId);
         var (_, conn, registry) = MakeModuleWithRegistry(accountId);
 
         registry.Dispatch(new SetGameSubTypeRequest
@@ -248,7 +248,7 @@ public class MatchmakingModuleTest : EvosTest
     public void SetGameSubType_NoGameType_UsesGroupsGameType()
     {
         long accountId = UniqueId();
-        GroupManager.CreateGroup(accountId);
+        _lobby.Groups.CreateGroup(accountId);
         var (_, _, registry) = MakeModuleWithRegistry(accountId);
 
         registry.Dispatch(new SetGameSubTypeRequest
