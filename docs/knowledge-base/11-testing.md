@@ -68,7 +68,7 @@
 | `QueuePenaltyClockTest` | a block runs out at its timeout; the remaining time in the blocked message; a second offense escalates only while the first is on parole; `QueueBlockApplied` raised for a block, not for a pardon | own `QueuePenaltyManager` per test on a `FakeTimeProvider`, a Moq `AccountDao`, a mocked group registry (no groups) and a `RecordingClientNotifier`; a `LeftMatch : PvpGame(null)`; no collection |
 | `QueuePriorityManagerTest` | credits: group queue time, missing member, expiry after the requeue window, consume | own `QueuePriorityManager` per test on a `FakeTimeProvider` |
 | `GameRegistryReconnectTest` | a reconnecting game server re-attaches to its game; first connections and unknown process codes leave games alone | fresh `ServerManager` + `GameManager(pool, mocked penalties)` pair, `BridgeServerProtocol` without a socket |
-| `QueuePenaltyIssueTest` | when leavers are penalized and pardoned | `TestGame : Game` driven through protected members (`OnStatusUpdate`, `CancelMatch`, setters), the global penalty manager through `TestLobby.Penalties`, mock DAO mode, `ClientNotifierScope` |
+| `QueuePenaltyIssueTest` | when leavers are penalized and pardoned | `TestGame : PvpGame(null)` driven through protected members (`OnStatusUpdate`, `CancelMatch`, setters), the global penalty manager through `TestLobby.Penalties`, mock DAO mode, `ClientNotifierScope` |
 | `TrustWarManagerTest` | who earns points (proxies, bots) | `TestGame : PvpGame`, `ClientNotifierScope` |
 | `GroupManagerTest` | session start (one solo group; a reconnect leaves the old group), session end (the player leaves the group, the others are told, the requested sub types are forgotten; a second end does nothing), create/join/leave/kick/promote with the system messages each member gets, leader succession, disbanding, a kick into a solo group with the group's game type (and not from a group the player has left), joining a full group or one disbanded after the invite; `OnMembersChanged` raised once per join (and once for the group left), session end (including the one that empties the group) and promotion; group requests: pop once, expiry on pop and through `PingGroupRequests` with each message, a request still valid at the end of the 10 s padding after its expiration time and expired one tick later; `GetGroupInfo` solo, as a member (ready and in-game flags) and without a group; broadcast fan-out | own `GroupManager` per test over `FakeSessionRegistry`, `RecordingClientNotifier`, a `FakeTimeProvider` and a Moq `AccountDao`; no collection. Messages are checked by term, because `GroupMessages` looks handles up in the global DB |
 | `GroupManagerConnectionTest` | group changes with real connection callbacks: join, leave to a solo group, kick, a session starting while the previous connection is still registered, the last but one member leaving, a disconnect (the player leaves the group), and the socket of a replaced connection closing (the player stays in their group). After each: no exception, no error logged about the test's players, every online player in exactly one group, `GetGroupID` agreeing with the groups' members. The only test that runs `LobbyServerProtocol`'s group callbacks (its group refresh looks the group up again) | own `GroupManager` per test over `FakeSessionRegistry`, the real `SessionManagerClientNotifier`, and real `LobbyServerProtocol`s without a socket (Moq game registry, matchmaking manager and penalty manager). A disconnect runs `RunConnection` over a `ClosingWebSocket`, so `HandleClose` runs as in production. Accounts in the global DB with ids unique to the class, so the logged-error check sees only its own players. Setup groups are formed offline and the connections attached afterwards, so each test fails at its own action, not in setup |
@@ -125,6 +125,46 @@ does, at startup). The gauges are process-wide, so a test that reads one calls
 `CollectMetrics()` on its own instance, and only one test class collects each gauge
 (`SessionManagerTest` the lobby ones, `MatchmakingQueueTest` the Coop queue sizes).
 
+## Known weaknesses of the infrastructure (review of 2026-11-16)
+
+From reading; none has been seen to fail a run. Doc 12, Stage 0 lists the fixes.
+
+- **Mock DAO mode is not a store.** It is selected by `LobbyServer2/Config/settings.yaml`
+  (`Type: "None"`), which reaches the test output through the project reference; no test
+  sets it. The mock DAOs return null and save nothing (`AccountMockDao`,
+  `MatchHistoryMockDao`); the state is the cached decorator over them, and
+  `AccountDaoCached` is an LRU cache of 1,024 entries shared by the whole run. An account
+  that is not read for a while can be evicted and then reads as null. A saved match
+  cannot be read back.
+- **Account ids are not separated by class.** The usual formula is a random 31-bit number
+  plus a per-class offset (1,000,000, 2,000,000, ...), so every class's range overlaps
+  every other's, and the fixed "unique to the class" ids (`GroupManagerConnectionTest`,
+  `GroupManagerInvariantTest`, `LobbyServicesTest`, `ClientNotifierTest`) lie inside
+  them. A collision is unlikely, not impossible. `LogCapture.ErrorsAbout` matches ids as
+  substrings.
+- **The `ClientNotifierSeam` collection** (11 classes) serializes those classes against
+  each other only. A class outside it that makes the shared services notify writes into
+  whatever recorder a `ClientNotifierScope` has installed; `RecordingClientNotifier`
+  keeps plain lists.
+- **Global state changed outside any collection**: `LoginManagerTest` sets the password
+  salt in `EvosConfiguration`; `GameLifecycleModuleTest` leaves custom games registered
+  in the static `CustomGameManager` and the shared game registry.
+- **Mongo starts for every run**: `DbTestFramework` is the assembly's test framework, so
+  a run of unit tests alone starts Mongo2Go too.
+- **Copies instead of shared fakes**: `CapturingRegistry : IHandlerRegistry` in 10 test
+  classes, a dictionary-backed Moq `AccountDao` in 4, the login helper (`CreateSession` +
+  `OnPlayerConnect`) in 3, the `GameInfo` setup of the `PvpGame` test subclasses in 4.
+  No shared fake exists for `IGroupRegistry`, `IGameRegistry`, `IMatchmakingManager`,
+  `IQueuePenaltyManager` or any DAO.
+- **`QueuePenaltyIssueTest.TestGame.End` re-implements `Game.OnGameEnded`** instead of
+  calling it, so it can drift from the real code; its time checks bracket the wall clock
+  because the shared penalty manager runs on the system clock.
+- **`TestLobby` cannot be a per-test graph yet.** On a container of its own the modules
+  would see the container's registries while `InviteRules`, `CustomGameManager`,
+  `FriendManager`, `ChatManager` and the games see `X.Instance`. Test classes that touch
+  converted services only could move today: `MatchmakingModuleTest`,
+  `CharacterModuleTest`, `QueueSelectionStateTest`, `SessionManagerTest`.
+
 ## Root causes of the gaps
 
 
@@ -140,6 +180,8 @@ does, at startup). The gauges are process-wide, so a test that reads one calls
    shutdown delays; the draft is on `TimeProvider` now).
 
 Doc 12 addresses these in order: the draft is done (Stage 4a: `DraftController` on a
-`TimeProvider`); constructor injection everywhere with a per-test `TestLobby` graph
-replacing the shared `Instance`s is under way (Stage 3); the rest of the `Game` split
-follows (Stage 4b–4d).
+`TimeProvider`); the test foundation above comes next (Stage 0); constructor injection
+everywhere with a per-test `TestLobby` graph replacing the shared `Instance`s is under
+way (Stage 3), with the game factory and the rest of the `Game` split inside it (3d,
+Stage 4b–4d); scenario tests that run a whole game come after the static shims are gone
+(Stage 6).

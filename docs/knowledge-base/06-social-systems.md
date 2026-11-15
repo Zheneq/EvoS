@@ -62,7 +62,7 @@ each member's connection):
   server kept a single mask and applied it to whatever the game type was then, so a
   selection made for one game type could be read as another game type's sub types.
 
-Defects fixed by plans 16–17 (doc 12, B9; `docs/plans/`):
+Defects fixed by plans 16–17 (doc 12, B9; the plans are in the git history of `docs/plans/`):
 
 - Fixed 2026-11-15 (plan 16): joining or leaving a group threw. The refresh sent to the
   leaving player (`BroadcastRefreshGroup`) looked their group up while they had none, and
