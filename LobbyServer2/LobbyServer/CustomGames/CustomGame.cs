@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Collections.Immutable;
 using System.Linq;
 using System.Threading.Tasks;
 using CentralServer.BridgeServer;
@@ -30,14 +31,12 @@ public class CustomGame : Game
     {
         Owner = accountId;
         // Name = $"CG-{LobbyServerUtils.GetHandle(accountId)}";
-        List<GroupInfo> teamA = new List<GroupInfo>
-        {
-            GroupManager.GetPlayerGroup(accountId)
-        };
+        // Read once: the group may change while the game is being set up
+        ImmutableList<long> teamA = GroupManager.GetPlayerGroup(accountId).Members;
 
         LobbyGameInfo lobbyGameInfo = new LobbyGameInfo
         {
-            AcceptedPlayers = GroupManager.GetPlayerGroup(accountId).Members.Count,
+            AcceptedPlayers = teamA.Count,
             AcceptTimeout = new TimeSpan(0, 0, 0),
             SelectTimeout = TimeSpan.FromSeconds(30),
             LoadoutSelectTimeout = TimeSpan.FromSeconds(30),
@@ -45,8 +44,8 @@ public class CustomGame : Game
             SelectSubPhaseBan2Timeout = TimeSpan.FromSeconds(30),
             SelectSubPhaseFreelancerSelectTimeout = TimeSpan.FromSeconds(30),
             SelectSubPhaseTradeTimeout = TimeSpan.FromSeconds(30),
-            ActiveHumanPlayers = GroupManager.GetPlayerGroup(accountId).Members.Count,
-            ActivePlayers = GroupManager.GetPlayerGroup(accountId).Members.Count,
+            ActiveHumanPlayers = teamA.Count,
+            ActivePlayers = teamA.Count,
             CreateTimestamp = DateTime.UtcNow.Ticks,
             GameConfig = gameConfig,
             GameResult = GameResult.NoResult,
@@ -63,7 +62,7 @@ public class CustomGame : Game
         };
 
         int playerId = 0;
-        foreach (long groupAccountId in teamA.SelectMany(group => group.Members).ToList())
+        foreach (long groupAccountId in teamA)
         {
             PersistedAccountData playerAccount = DB.Get().AccountDao.GetAccount(groupAccountId);
             LobbyServerPlayerInfo teamPlayerInfo = LobbyServerPlayerInfo.Of(playerAccount);
@@ -78,7 +77,7 @@ public class CustomGame : Game
         TeamInfo = teamInfo;
         GameInfo = lobbyGameInfo;
 
-        foreach (long groupAccountId in teamA.SelectMany(group => group.Members).ToList())
+        foreach (long groupAccountId in teamA)
         {
             if (ClientNotifier.Get().IsOnline(groupAccountId))
             {

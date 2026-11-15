@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
@@ -26,7 +27,8 @@ namespace CentralServer.LobbyServer.Group
         private readonly IClientNotifier _notifier;
         private readonly AccountDao _accounts;
 
-        private readonly Dictionary<long, GroupInfo> ActiveGroups = new();
+        // Written only under the lock, but GetGroup and GetGroups read it without the lock, from any thread
+        private readonly ConcurrentDictionary<long, GroupInfo> ActiveGroups = new();
         private readonly Dictionary<long, long> PlayerToGroup = new();
         private readonly Dictionary<long, GroupRequestInfo> GroupRequests = new();
         // Per player, per game type, see IGroupRegistry.GetRequestedSubTypeMask. Kept until the session ends.
@@ -192,7 +194,7 @@ namespace CentralServer.LobbyServer.Group
         private List<long> GetGroupMembersCore(long groupId)
         {
             GroupInfo groupInfo = GetGroupCore(groupId);
-            return groupInfo is null ? new List<long>() : groupInfo.Members;
+            return groupInfo is null ? new List<long>() : groupInfo.Members.ToList();
         }
 
         private List<GroupInfo> GetGroupsCore()
@@ -334,7 +336,7 @@ namespace CentralServer.LobbyServer.Group
             log.Info($"Removed {accountId} from group {groupId}");
             if (groupInfo.IsEmpty())
             {
-                ActiveGroups.Remove(groupId);
+                ActiveGroups.TryRemove(groupId, out _);
                 log.Info($"Group {groupId} disbanded");
             }
             return new Departure(accountId, groupInfo, wasLeader);
@@ -345,7 +347,7 @@ namespace CentralServer.LobbyServer.Group
         {
             long groupId = Interlocked.Increment(ref _lastGroupId);
             GroupInfo group = new GroupInfo(groupId, gameType);
-            ActiveGroups.Add(groupId, group);
+            ActiveGroups[groupId] = group;
             return group;
         }
 

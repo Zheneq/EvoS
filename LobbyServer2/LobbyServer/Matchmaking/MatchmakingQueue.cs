@@ -296,7 +296,7 @@ namespace CentralServer.LobbyServer.Matchmaking
 
             // TODO also check QueueRequirement
             
-            List<long> members = groupInfo.Members;
+            IReadOnlyList<long> members = groupInfo.Members;
             bool restoredPriority = _priority.TryGetGroupQueueTime(members, out DateTime queueTime);
             if (!restoredPriority)
             {

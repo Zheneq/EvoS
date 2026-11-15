@@ -207,7 +207,7 @@ namespace CentralServer.ApiServer
             {
                 return new Group
                 {
-                    accountIds = g.Members,
+                    accountIds = g.Members.ToList(),
                     groupId = g.GroupId
                 };
             }

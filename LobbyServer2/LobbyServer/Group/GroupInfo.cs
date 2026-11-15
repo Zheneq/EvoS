@@ -12,7 +12,15 @@ namespace CentralServer.LobbyServer.Group
         public const GameType DefaultGameType = GameType.PvP;
 
         public readonly long GroupId;
-        public readonly List<long> Members;
+
+        /// <summary>
+        /// The members in the order they joined. An immutable snapshot, so it can be read and enumerated without a
+        /// lock; the group manager replaces it under its lock when a player joins or leaves. Read it once
+        /// when you need a consistent view: two reads may return different lists.
+        /// </summary>
+        public ImmutableList<long> Members => Volatile.Read(ref _members);
+
+        private ImmutableList<long> _members = ImmutableList<long>.Empty;
         public long Leader { get; private set; }
         public ushort SubTypeMask { get; set; }
 
@@ -27,7 +35,6 @@ namespace CentralServer.LobbyServer.Group
         public GroupInfo(long id, GameType selectedGameType = DefaultGameType)
         {
             this.GroupId = id;
-            this.Members = new List<long>();
             this.Leader = -1;
             this.SubTypeMask = 1;
             this.SelectedGameType = selectedGameType;
@@ -75,8 +82,9 @@ namespace CentralServer.LobbyServer.Group
             {
                 log.Error($"Attempted to re-add player {accountId} to group {GroupId}");
             }
-            Members.Add(accountId);
-            if (Members.Count == 1)
+            ImmutableList<long> members = Members.Add(accountId);
+            Volatile.Write(ref _members, members);
+            if (members.Count == 1)
             {
                 Leader = accountId;
             }
@@ -84,19 +92,21 @@ namespace CentralServer.LobbyServer.Group
 
         public void RemovePlayer(long accountId)
         {
-            if (!Members.Remove(accountId))
+            ImmutableList<long> members = Members.Remove(accountId);
+            if (members == Members)
             {
                 log.Error($"Attempted to remove player {accountId} from group {GroupId} when they weren't there");
                 return;
             }
+            Volatile.Write(ref _members, members);
             SetReady(accountId, false);
-            if (Members.Count == 0)
+            if (members.Count == 0)
             {
                 Leader = -1;
             }
             else if (Leader == accountId)
             {
-                Leader = Members[0];
+                Leader = members[0];
             }
         }
     }

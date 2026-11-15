@@ -29,7 +29,14 @@ public interface IGroupRegistry
     object Lock { get; }
 
     GroupInfo GetGroup(long groupId);
+
+    /// <summary>A copy of the group's members, empty if there is no such group</summary>
     List<long> GetGroupMembers(long groupId);
+
+    /// <summary>
+    /// A snapshot of the groups. Not under <see cref="Lock"/>, so a player who is moving between two groups may be
+    /// seen in both of them or in neither.
+    /// </summary>
     List<GroupInfo> GetGroups();
     GroupInfo GetPlayerGroup(long accountId);
     long CreateGroupRequest(long requesterAccountId, long requesteeAccountId, long groupId,
