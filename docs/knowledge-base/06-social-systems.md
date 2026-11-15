@@ -20,10 +20,16 @@ manager refreshes the group with a ready-state reset. (Until 2026-11-14 a promot
 re-filtered the sub types, so a queued group stayed queued when the mask did not change.)
 Client notifications go out through `IClientNotifier` (friend list and group refreshes,
 system messages); a connection refreshing its group reads it back from the group
-registry. The player who left is refreshed alone (`IClientNotifier.RefreshGroup`): they
-have no group at that point, and `BroadcastRefreshGroup` would look it up through
-`GetPlayerGroup`, which creates one. The notifications for the leave half of a move are sent before the player is
-added to their new group, and under the group lock when the move is a join. A member's ready flag is cleared by `GroupInfo.RemovePlayer`, so it never
+registry. A move from one group to another (join, create, a session's solo group) changes
+the state under the group lock in one go, so an online player is in exactly one group
+whenever anyone can look. Its notifications are sent after the lock is released: first
+those for the group left, then those for the group joined. The player who left is
+refreshed alone (`IClientNotifier.RefreshGroup`), without a lookup, because they may be in
+no group (kicked, or disconnected) and `GetPlayerGroup` would create one. That fallback in
+`GetPlayerGroup` (a solo group for an online player without one, logged as an error) is
+for states that should not happen; it never runs in the middle of a move. Until
+2026-11-15 a move notified for the group left before adding the player to the new one,
+which is how plan 16's defect happened. A member's ready flag is cleared by `GroupInfo.RemovePlayer`, so it never
 carries over into the next group. (Until 2026-11-14 the manager called
 `OnJoinGroup`/`OnLeaveGroup`/`OnGroupDisbanded` on the connection, which also cleared the
 flag.)

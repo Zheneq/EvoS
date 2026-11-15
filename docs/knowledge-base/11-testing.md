@@ -33,6 +33,12 @@
   built directly over it, without a `Game`. Tests put a controller in a sub-phase with
   `OpenSubPhaseForTest` and read its state with `GetStateForTest` (a copy taken under the
   draft's lock).
+- `Tests/Lib/LogCapture.cs` — records everything logged, from every thread, while open;
+  `ErrorsAbout(ids)` returns the errors that mention the given accounts. Other classes log
+  at the same time, so use account ids no other class uses.
+- `Tests/Lib/GroupInvariants.cs` — `AssertConsistent`: every online player is in exactly
+  one group (or, for the ones named, in none) and `GetGroupID` agrees with the groups'
+  members.
 - `Tests/DataAccess/DbTestFramework.cs` — harness for DAO tests (Mongo-backed DAOs and
   cached decorators).
 
@@ -60,6 +66,7 @@
 | `TrustWarManagerTest` | who earns points (proxies, bots) | `TestGame : PvpGame`, `ClientNotifierScope` |
 | `GroupManagerTest` | session start (one solo group; a reconnect leaves the old group), create/join/leave/kick/promote with the system messages each member gets, leader succession, disbanding, joining a full group or one disbanded after the invite; `OnMembersChanged` raised once per join (and once for the group left), leave (including the one that empties the group) and promotion; group requests: pop once, expiry on pop and through `PingGroupRequests` with each message; `GetGroupInfo` solo, as a member (ready and in-game flags) and without a group; broadcast fan-out | own `GroupManager` per test over `FakeSessionRegistry`, `RecordingClientNotifier` and a Moq `AccountDao`; no collection. Messages are checked by term, because `GroupMessages` looks handles up in the global DB. Expired requests use a negative expiration time |
 | `GroupManagerConnectionTest` | group changes with real connection callbacks: join, leave to a solo group, kick, a session starting while the previous connection is still registered, the last but one member leaving. After each: no exception, no error logged about the test's players, every online player in exactly one group (a kicked one in none, until plan 17), `GetGroupID` agreeing with the groups' members. The only test that runs `LobbyServerProtocol`'s group callbacks (its group refresh looks the group up again) | own `GroupManager` per test over `FakeSessionRegistry`, the real `SessionManagerClientNotifier`, and real `LobbyServerProtocol`s without a socket (Moq game registry, matchmaking manager and penalty manager). Accounts in the global DB with ids unique to the class, so the logged-error check sees only its own players. Setup groups are formed offline and the connections attached afterwards, so each test fails at its own action, not in setup |
+| `GroupManagerInvariantTest` | with a notifier that looks the player's group up from every method (the worst case for re-entry): join, leave to a solo group, a failed join (full group, disbanded group), a session starting in a group. Each throws nothing, the fallback in `GetPlayerGroup` never runs, every lookup finds a group the player is still in when the change is complete, and the groups are consistent. The fallback itself: an online player without a group gets a solo group with the default game type, once. Lookups from another thread during 2000 moves never need the fallback | own `GroupManager` per test over `FakeSessionRegistry` and a private lookup notifier (`IsOnline` reads the registry); the concurrency test uses its own manager with a `RecordingClientNotifier`. Accounts in the global DB with ids unique to the class; the log check looks only for the fallback's message, because a failed join logs an error about the player too. Run the concurrency test many times after changing the group manager's locking (it caught the old gap in `CreateGroup` between leaving and joining) |
 | `LobbyServicesTest` | the container builds `LobbyServerProtocol` (so everything a connection needs) and the queue priority manager, and a login through the container's session registry creates exactly one group, in the container's group registry | own `ServiceCollection().AddLobbyServices()`, static instances not bound. Its `MatchmakingManager` loads sub types while other test classes build the static one, which is how the `GameModeManager` race below was found |
 | `ClientNotifierTest` | `ClientNotifier.Ambient` reaches the notifier a `ClientNotifierScope` installed after it was captured, and the default one after the scope; the default notifier is a no-op for offline accounts | `ClientNotifierScope`; `SessionManagerClientNotifier` over `TestLobby.Sessions` |
 | `MatchmakingQueueTest` | `AddGroup` stamps the clock's time, or the credited one when every member holds a priority credit (consuming them; a partial set is left alone), asks the host to filter sub types, and keeps the time of a group already queued; `RemoveGroup`/`IsQueued`/player counts per sub type; `Update` starts one game for the group that queued first and dequeues only it, and starts nothing with no server or a disabled host; `FilterSubTypeMask` for groups (sub types not allowed for groups, the Coop fallback keeping the play-alone choice) and asymmetric sub types (VIP only, read through the injected `AccountDao`) | own queue per test with a private recording `IQueueHost`, a real `GroupManager` over `FakeSessionRegistry`, `FakeServerPool`, a real `QueuePriorityManager`, a Moq `AccountDao` and a `FakeTimeProvider`; the repository's sub type files (copied to the test output), looked up by name; no collection |
@@ -94,7 +101,8 @@
   the group up again), which is how the join/leave defect in doc 12, B9 passed the suite.
   Only group changes are covered with real connections; the matchmaking manager's
   refreshes are not.
-- Concurrency of the group manager, and what a kicked player's state is afterwards
+- Concurrency of the group manager beyond lookups during moves
+  (`GroupManagerInvariantTest`), and what a kicked player's state is afterwards
   (`QueueSelectionStateTest.MemberKicked_KeepsGroupsGameType` asserts the current,
   defective, "no group" state).
 

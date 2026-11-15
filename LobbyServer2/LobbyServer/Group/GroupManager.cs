@@ -209,23 +209,27 @@ namespace CentralServer.LobbyServer.Group
 
         private GroupInfo GetPlayerGroupCore(long accountId)
         {
+            GroupInfo group;
             lock (_lock)
             {
                 if (PlayerToGroup.TryGetValue(accountId, out long groupId))
                 {
                     return ActiveGroups[groupId];
                 }
-                else if (_notifier.IsOnline(accountId))
+                if (!_notifier.IsOnline(accountId))
                 {
-                    log.Error($"Player {LobbyServerUtils.GetHandle(accountId)} wasn't in any group");
-                    CreateGroupCore(accountId);
-                    return PlayerToGroup.TryGetValue(accountId, out groupId)
-                        ? ActiveGroups[groupId]
-                        : null;
+                    return null;
                 }
+
+                // A fallback for a state that should not happen: an online player is always in a group, and a move
+                // from one group to another is never seen half-done
+                group = NewGroup(LeftGroupGameTypes.GetValueOrDefault(accountId, GroupInfo.DefaultGameType));
+                AddToGroup(accountId, group);
             }
 
-            return null;
+            log.Error($"Player {LobbyServerUtils.GetHandle(accountId)} wasn't in any group");
+            NotifyJoined(group, accountId);
+            return group;
         }
 
         private long CreateGroupRequestCore(
@@ -278,172 +282,207 @@ namespace CentralServer.LobbyServer.Group
 
         private void PingGroupRequestsCore()
         {
+            List<GroupRequestInfo> expired;
             lock (_lock)
             {
-                List<long> requestsToRemove = new List<long>();
-                foreach (var (id, request) in GroupRequests)
+                expired = GroupRequests.Values.Where(request => request.HasExpiredPadded).ToList();
+                expired.ForEach(request => GroupRequests.Remove(request.RequestId));
+            }
+
+            foreach (GroupRequestInfo request in expired)
+            {
+                bool requesteeOnline = _notifier.IsOnline(request.RequesteeAccountId);
+                if (requesteeOnline)
                 {
-                    if (!request.HasExpiredPadded)
-                    {
-                        continue;
-                    }
-
-                    bool requesteeOnline = _notifier.IsOnline(request.RequesteeAccountId);
-                    if (requesteeOnline)
-                    {
-                        log.Warn($"Request {id} to {LobbyServerUtils.GetHandleForLog(
-                            request.RequesteeAccountId)} has expired while they were online");
-                    }
-
-                    if (!requesteeOnline && !request.IsInvitation)
-                    {
-                        _notifier.SendSystemMessage(request.RequesterAccountId, GroupMessages.LeaderLoggedOff);
-                    }
-                    else
-                    {
-                        _notifier.SendSystemMessage(
-                            request.RequesterAccountId,
-                            request.IsInvitation
-                                ? GroupMessages.JoinGroupOfferExpired(request.RequesteeAccountId)
-                                : GroupMessages.FailedToJoinGroupInviteExpired(request.RequesteeAccountId));
-                    }
-
-                    requestsToRemove.Add(id);
+                    log.Warn($"Request {request.RequestId} to {LobbyServerUtils.GetHandleForLog(
+                        request.RequesteeAccountId)} has expired while they were online");
                 }
 
-                requestsToRemove.ForEach(id => GroupRequests.Remove(id));
+                if (!requesteeOnline && !request.IsInvitation)
+                {
+                    _notifier.SendSystemMessage(request.RequesterAccountId, GroupMessages.LeaderLoggedOff);
+                }
+                else
+                {
+                    _notifier.SendSystemMessage(
+                        request.RequesterAccountId,
+                        request.IsInvitation
+                            ? GroupMessages.JoinGroupOfferExpired(request.RequesteeAccountId)
+                            : GroupMessages.FailedToJoinGroupInviteExpired(request.RequesteeAccountId));
+                }
             }
+        }
+
+        // ---- Moves ----
+        // A move changes the state under the lock in one go, so that nobody sees a player halfway between two groups
+        // (or in none, which makes GetPlayerGroup create a group for them). Its notifications are sent after the lock
+        // is released: first those for the group the player left, then those for the group they joined.
+
+        /// <summary>What a player's leaving a group changed, for <see cref="NotifyLeft"/></summary>
+        private sealed record Departure(long AccountId, GroupInfo Group, bool WasLeader);
+
+        // Under the lock. Null if the player was in no group.
+        private Departure RemoveFromGroup(long accountId)
+        {
+            if (!PlayerToGroup.Remove(accountId, out long groupId))
+            {
+                return null;
+            }
+
+            GroupInfo groupInfo = ActiveGroups[groupId];
+            bool wasLeader = groupInfo.IsLeader(accountId);
+            groupInfo.RemovePlayer(accountId);
+            LeftGroupGameTypes[accountId] = groupInfo.SelectedGameType;
+            log.Info($"Removed {accountId} from group {groupId}");
+            if (groupInfo.IsEmpty())
+            {
+                ActiveGroups.Remove(groupId);
+                log.Info($"Group {groupId} disbanded");
+            }
+            return new Departure(accountId, groupInfo, wasLeader);
+        }
+
+        // Under the lock
+        private GroupInfo NewGroup(GameType gameType)
+        {
+            long groupId = Interlocked.Increment(ref _lastGroupId);
+            GroupInfo group = new GroupInfo(groupId, gameType);
+            ActiveGroups.Add(groupId, group);
+            return group;
+        }
+
+        // Under the lock, for a player in no group
+        private void AddToGroup(long accountId, GroupInfo group)
+        {
+            group.AddPlayer(accountId);
+            PlayerToGroup.Add(accountId, group.GroupId);
+            LeftGroupGameTypes.Remove(accountId);
+            log.Info($"Added {accountId} to group {group.GroupId}");
+        }
+
+        // Not under the lock
+        private void NotifyLeft(Departure departure, bool wasKicked = false)
+        {
+            if (departure is null)
+            {
+                return;
+            }
+
+            GroupInfo leftGroup = departure.Group;
+            OnLeaveGroup(departure.AccountId);
+            OnGroupMembersUpdated(leftGroup);
+            BroadcastSystemMessageCore(
+                leftGroup,
+                wasKicked
+                    ? GroupMessages.MemberKickedFromGroup(departure.AccountId)
+                    : GroupMessages.MemberLeftGroup(departure.AccountId));
+            if (leftGroup.IsSolo())
+            {
+                BroadcastSystemMessageCore(leftGroup, GroupMessages.GroupDisbanded);
+                OnGroupDisbanded(leftGroup.Leader);
+            }
+            else if (departure.WasLeader)
+            {
+                BroadcastSystemMessageCore(leftGroup, GroupMessages.NewLeader(leftGroup.Leader));
+            }
+        }
+
+        // Not under the lock
+        private void NotifyJoined(GroupInfo group, long accountId)
+        {
+            OnJoinGroup(accountId);
+            OnGroupMembersUpdated(group);
+            BroadcastSystemMessageCore(group, GroupMessages.MemberJoinedGroup(accountId), accountId);
         }
 
         // A session always starts in a solo group. The player is not online yet: there is no queue to leave,
         // no selection to filter sub types by, and nobody to notify about the new group.
         private void CreateSessionGroup(long accountId)
         {
+            Departure departure;
             lock (_lock)
             {
-                // A reconnecting player leaves the group they had, which notifies its other members.
-                // Under the lock, as in JoinGroupCore, so that nothing can add the player to a group in between.
-                LeaveGroupCore(accountId, false);
+                // A reconnecting player leaves the group they had
+                departure = RemoveFromGroup(accountId);
                 // Each session starts with the default game type and sub types
                 RequestedSubTypeMasks.Remove(accountId);
-                LeftGroupGameTypes.Remove(accountId);
-                long groupId = Interlocked.Increment(ref _lastGroupId);
-                GroupInfo group = new GroupInfo(groupId);
-                group.AddPlayer(accountId);
-                ActiveGroups.Add(groupId, group);
-                PlayerToGroup.Add(accountId, groupId);
-                log.Info($"Added {accountId} to new group {groupId}");
+                AddToGroup(accountId, NewGroup(GroupInfo.DefaultGameType));
             }
+
+            // Tells the other members of the group the player had
+            NotifyLeft(departure);
         }
 
         private void CreateGroupCore(long leader)
         {
-            LeaveGroupCore(leader, false);
-            long groupId;
+            Departure departure;
+            GroupInfo group;
             lock (_lock)
             {
-                groupId = Interlocked.Increment(ref _lastGroupId);
+                departure = RemoveFromGroup(leader);
                 // A player who leaves a group continues with that group's game type
-                GameType gameType = LeftGroupGameTypes.GetValueOrDefault(leader, GroupInfo.DefaultGameType);
-                ActiveGroups.Add(groupId, new GroupInfo(groupId, gameType));
+                group = NewGroup(LeftGroupGameTypes.GetValueOrDefault(leader, GroupInfo.DefaultGameType));
+                AddToGroup(leader, group);
             }
-            JoinGroupCore(groupId, leader);
+
+            NotifyLeft(departure);
+            NotifyJoined(group, leader);
         }
 
         private bool LeaveGroupCore(long accountId, bool warnIfNotInAGroup = true, bool wasKicked = false)
         {
-            GroupInfo leftGroup = null;
-            bool wasLeader = false;
+            Departure departure;
             lock (_lock)
             {
-                if (PlayerToGroup.TryGetValue(accountId, out long groupId))
-                {
-                    GroupInfo groupInfo = ActiveGroups[groupId];
-                    wasLeader = groupInfo.IsLeader(accountId);
-                    groupInfo.RemovePlayer(accountId);
-                    PlayerToGroup.Remove(accountId);
-                    LeftGroupGameTypes[accountId] = groupInfo.SelectedGameType;
-                    log.Info($"Removed {accountId} from group {groupId}");
-                    if (groupInfo.IsEmpty())
-                    {
-                        ActiveGroups.Remove(groupId);
-                        log.Info($"Group {groupId} disbanded");
-                    }
-                    leftGroup = groupInfo;
-                }
-                else if (warnIfNotInAGroup)
+                departure = RemoveFromGroup(accountId);
+            }
+
+            if (departure is null)
+            {
+                if (warnIfNotInAGroup)
                 {
                     log.Warn($"Player {accountId} attempted to leave a group while not being in one");
                 }
+                return false;
             }
 
-            if (leftGroup != null)
-            {
-                OnLeaveGroup(accountId);
-                OnGroupMembersUpdated(leftGroup);
-                BroadcastSystemMessageCore(
-                    leftGroup,
-                    wasKicked
-                        ? GroupMessages.MemberKickedFromGroup(accountId)
-                        : GroupMessages.MemberLeftGroup(accountId));
-                if (leftGroup.IsSolo())
-                {
-                    BroadcastSystemMessageCore(leftGroup, GroupMessages.GroupDisbanded);
-                    OnGroupDisbanded(leftGroup.Leader);
-                }
-                else if (wasLeader)
-                {
-                    BroadcastSystemMessageCore(leftGroup, GroupMessages.NewLeader(leftGroup.Leader));
-                }
-            }
-
-            return leftGroup != null;
+            NotifyLeft(departure, wasKicked);
+            return true;
         }
 
+        // A player who cannot join the group (full, or disbanded since they were invited) ends up in a solo group
         private void JoinGroupCore(long groupId, long accountId)
         {
-            GroupInfo joinedGroup = null;
-            GroupInfo groupInfo = null;
+            Departure departure;
+            GroupInfo targetGroup;
+            GroupInfo joinedGroup;
             bool isGroupFull = false;
             lock (_lock)
             {
-                LeaveGroupCore(accountId, false);
-                if (ActiveGroups.TryGetValue(groupId, out groupInfo))
-                {
-                    if (groupInfo.Members.Count < LobbyConfiguration.GetMaxGroupSize())
-                    {
-                        groupInfo.AddPlayer(accountId);
-                        PlayerToGroup.Add(accountId, groupId);
-                        LeftGroupGameTypes.Remove(accountId);
-                        log.Info($"Added {accountId} to group {groupId}");
-                        joinedGroup = groupInfo;
-                    }
-                    else
-                    {
-                        log.Error($"Player {accountId} attempted to join a full group {groupId}");
-                        isGroupFull = true;
-                    }
-                }
-                else
+                departure = RemoveFromGroup(accountId);
+                if (!ActiveGroups.TryGetValue(groupId, out targetGroup))
                 {
                     log.Error($"Player {accountId} attempted to join a non-existing group {groupId}");
                 }
+                else if (targetGroup.Members.Count >= LobbyConfiguration.GetMaxGroupSize())
+                {
+                    log.Error($"Player {accountId} attempted to join a full group {groupId}");
+                    isGroupFull = true;
+                }
+
+                joinedGroup = targetGroup is not null && !isGroupFull
+                    ? targetGroup
+                    : NewGroup(LeftGroupGameTypes.GetValueOrDefault(accountId, GroupInfo.DefaultGameType));
+                AddToGroup(accountId, joinedGroup);
             }
 
-            if (joinedGroup != null)
+            NotifyLeft(departure);
+            if (joinedGroup != targetGroup)
             {
-                OnJoinGroup(accountId);
-                OnGroupMembersUpdated(joinedGroup);
-
-                BroadcastSystemMessageCore(joinedGroup, GroupMessages.MemberJoinedGroup(accountId), accountId);
-            }
-            else
-            {
-                // The group may have been disbanded since the player was invited
-                if (groupInfo != null)
+                if (targetGroup != null)
                 {
                     BroadcastSystemMessageCore(
-                        groupInfo,
+                        targetGroup,
                         isGroupFull
                             ? GroupMessages.MemberFailedToJoinGroupIsFull(accountId)
                             : GroupMessages.MemberFailedToJoinUnknownError(accountId));
@@ -453,10 +492,8 @@ namespace CentralServer.LobbyServer.Group
                     isGroupFull
                         ? GroupMessages.FailedToJoinGroupIsFull
                         : GroupMessages.FailedToJoinUnknownError);
-
-
-                CreateGroupCore(accountId);
             }
+            NotifyJoined(joinedGroup, accountId);
         }
 
         private bool PromoteMemberCore(GroupInfo groupInfo, long accountId)
@@ -573,9 +610,8 @@ namespace CentralServer.LobbyServer.Group
 
         private void OnLeaveGroup(long accountId)
         {
-            // The player has no group here. Nothing called from this method may look their group up through
-            // GetPlayerGroup: it would create a solo group for them while the operation in progress is about to
-            // add them to one.
+            // The move is complete: the player is in their new group, which gets its own refresh, or in none (kicked,
+            // or disconnected). Only them, without a lookup: GetPlayerGroup would create a group for a player in none.
             _notifier.RefreshGroup(accountId);
             _notifier.MarkFriendListForUpdate(accountId);
         }

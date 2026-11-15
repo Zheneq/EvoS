@@ -5,10 +5,6 @@ using CentralServer.LobbyServer.Matchmaking;
 using CentralServer.LobbyServer.Session;
 using EvoS.Framework.DataAccess;
 using EvoS.Framework.Network.Static;
-using log4net;
-using log4net.Appender;
-using log4net.Core;
-using log4net.Repository.Hierarchy;
 using Moq;
 using Tests.Lib;
 using Xunit.Abstractions;
@@ -98,46 +94,17 @@ public class GroupManagerConnectionTest : EvosTest
     // fallback in GetPlayerGroup finding one without a group), and left the groups consistent
     private void Change(Action action, params long[] withoutGroup)
     {
-        MemoryAppender appender = new();
-        Logger root = ((Hierarchy)LogManager.GetRepository()).Root;
-        root.AddAppender(appender);
-        try
+        using (LogCapture log = new())
         {
             action();
+            Assert.Empty(log.ErrorsAbout(Accounts));
         }
-        finally
-        {
-            root.RemoveAppender(appender);
-        }
-
-        Assert.DoesNotContain(
-            appender.GetEvents(),
-            e => e.Level >= Level.Error && Accounts.Any(id => e.RenderedMessage.Contains(id.ToString())));
         AssertConsistent(withoutGroup);
     }
 
-    // Every online player except withoutGroup is in exactly one group, those are in none, and GetGroupID agrees with
-    // the groups' members
     private void AssertConsistent(params long[] withoutGroup)
     {
-        List<GroupInfo> groups = _groups.GetGroups();
-        foreach (long accountId in _sessions.GetOnlinePlayers())
-        {
-            if (withoutGroup.Contains(accountId))
-            {
-                Assert.DoesNotContain(groups, g => g.Members.Contains(accountId));
-                Assert.Equal(-1, _groups.GetGroupID(accountId));
-            }
-            else
-            {
-                GroupInfo group = Assert.Single(groups, g => g.Members.Contains(accountId));
-                Assert.Equal(group.GroupId, _groups.GetGroupID(accountId));
-            }
-        }
-        foreach (GroupInfo group in groups)
-        {
-            Assert.All(group.Members, member => Assert.Equal(group.GroupId, _groups.GetGroupID(member)));
-        }
+        GroupInvariants.AssertConsistent(_groups, _sessions.GetOnlinePlayers(), withoutGroup);
     }
 
     [Fact]

@@ -159,9 +159,11 @@ Found when the work of plans 01–15 was reviewed. Plans for them are in
   `HandleClose` calls `LeaveGroup` even when the session belongs to a newer connection
   (from reading; not reproduced). It also notifies the current game and clears custom game
   invites for that account. Plan 17 covers the group part.
-- **Group changes notify in the middle of the change**, which is what makes the
-  create-on-read fallback dangerous. Plan 17 makes moves atomic and notifies afterwards;
-  the fallback stays.
+- **Group changes notified in the middle of the change** (fixed 2026-11-15, plan 17),
+  which is what made the create-on-read fallback dangerous. Moves are now atomic under the
+  group lock and notify afterwards; the fallback stays, and runs only on a state that is
+  really broken. `GroupManagerInvariantTest` checks this with a notifier that looks the
+  group up from every method.
 - **Leftovers in converted managers**: `MatchmakingManager.UpdateSelectedSubTypes`
   refreshes through the leader's connection instead of the notifier; `GroupManager` asks
   the notifier whether a player is online and reads `DateTime.UtcNow` for request expiry;
@@ -382,6 +384,9 @@ Scope notes:
   signatures that do; locals are on the reviewer.
 - New draft or character-selection rules are written as pure functions with their own
   tests (as `GetDraftPhases` and `PickCharacter` were), so they move cleanly in Stage 4.
+- A manager changes its state under its lock and notifies (events, `IClientNotifier`)
+  after releasing it, once the change is complete. A notification runs code that may call
+  back into the manager, and it must not find the state half-changed (plan 16's defect).
 
 ## G. Decisions from completed stages still worth knowing
 
