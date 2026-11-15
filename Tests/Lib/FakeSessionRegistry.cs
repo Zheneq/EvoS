@@ -9,13 +9,15 @@ namespace Tests.Lib;
 /// <summary>
 /// Session registry for tests that build a manager of their own: a player is online from
 /// <see cref="StartSession(long)"/> on, with a <see cref="RecordingClientConnection"/> or a connection the test
-/// passes in. Logging in, disconnecting, broadcasting and session info are not supported.
+/// passes in, until <see cref="EndSession"/> or a disconnect of that connection. Logging in, killing sessions,
+/// broadcasting and session info are not supported.
 /// </summary>
 public class FakeSessionRegistry : ISessionRegistry
 {
     private readonly Dictionary<long, IClientConnection> _connections = new();
 
     public event Action<long>? OnSessionStarting;
+    public event Action<long>? OnSessionEnded;
 
     /// <summary>
     /// Starts a session the way a login does: raises <see cref="OnSessionStarting"/>, then registers the
@@ -43,6 +45,16 @@ public class FakeSessionRegistry : ISessionRegistry
         return conn;
     }
 
+    /// <summary>
+    /// Ends the player's session the way a disconnect does: unregisters their connection, if any, then raises
+    /// <see cref="OnSessionEnded"/> (every time, so that a test can end a session twice).
+    /// </summary>
+    public void EndSession(long accountId)
+    {
+        _connections.Remove(accountId);
+        OnSessionEnded?.Invoke(accountId);
+    }
+
     public IClientConnection? GetClientConnection(long accountId) => _connections.GetValueOrDefault(accountId);
 
     public IEnumerable<long> GetOnlinePlayers() => _connections.Keys.ToList();
@@ -63,7 +75,14 @@ public class FakeSessionRegistry : ISessionRegistry
     public void OnPlayerConnect(IClientConnection client, RegisterGameClientRequest registerRequest) =>
         throw new NotSupportedException();
 
-    public void OnPlayerDisconnect(IClientConnection client) => throw new NotSupportedException();
+    // Ends the session only if the connection still holds it, where the session manager compares session tokens
+    public void OnPlayerDisconnect(IClientConnection client)
+    {
+        if (_connections.GetValueOrDefault(client.AccountId) == client)
+        {
+            EndSession(client.AccountId);
+        }
+    }
 
     public LobbySessionInfo? GetDisconnectedSessionInfo(long accountId) => throw new NotSupportedException();
 

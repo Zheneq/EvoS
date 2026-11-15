@@ -36,11 +36,19 @@ draft interactions, error/feedback reporting.
    the session is registered, so a registered session always has a group.
 3. **OnPlayerDisconnect** (from `LobbyServerProtocol.HandleClose`): token-guarded removal
    (reconnects can race the old close event), session parked in `DisconnectedSessionInfos`,
-   `LastLogout` persisted. May trigger pending shutdown completion.
-4. **Reconnection**: DirectoryServer validates both tokens against the parked session;
+   `OnSessionEnded` raised (the group manager takes the player out of their group),
+   `LastLogout` persisted. May trigger pending shutdown completion. A close whose token no
+   longer matches ends nothing.
+4. **KillSession** (a new login through `CreateSession`, and the user API): removes the
+   session under the session lock, raises `OnSessionEnded`, then closes the connection
+   (see doc 12, B9, for when that close can end the next session).
+5. **Reconnection**: DirectoryServer validates both tokens against the parked session;
    `Game.ReconnectPlayer` re-attaches the connection to a running game.
 
-`OnSessionStarting` is the only session event. `SessionManager` calls no other manager:
+The session events are `OnSessionStarting` (before the session is registered) and
+`OnSessionEnded` (once it is removed, so the player is already offline), both raised under
+the session lock; a listener that takes its own lock nests it inside the session lock. The
+group manager listens to both. `SessionManager` calls no other manager:
 `CentralServer` stops the games before `OnServerShutdown` notifies the sessions.
 
 Token generation is weak by design (`GenerateToken` = GUID string hashcode); tokens are
@@ -79,8 +87,9 @@ broadcast by iterating `SessionManager` connections.
   fan-out to other players. The domain logic is in the modules now; what the connection
   still carries beyond transport is the refresh and game callbacks other code calls on it
   through `IClientConnection` (31 members; doc 12, B4).
-- `HandleClose` cleans up for four subsystems inline, and does so even when the closing
-  socket is an old one whose session a newer connection has taken over (doc 12, B9).
+- `HandleClose` cleans up for three subsystems inline (game, custom game invites, session;
+  the group follows from the session's end). The game and invite cleanup runs even when the
+  closing socket is an old one whose session a newer connection has taken over (doc 12, B9).
 - Cross-links are pervasive: `LobbyServerProtocol` and the managers call each other in both
   directions. The connection and its modules reach the session, group, game and matchmaking
   managers through injected interfaces (`CustomGameManager` and the other managers that are

@@ -133,8 +133,9 @@ dictionary because the field is not serialized.
 
 - `LobbyServerProtocol.SendImpl` looks up the session in the registry on every outgoing
   message to get the protocol version for `ProtocolPatcher`; the connection should hold it.
-- `HandleClose` does cleanup for four subsystems inline (game, custom game invites,
-  session, group). `ILobbyModule` still has no `OnDisconnect` hook.
+- `HandleClose` does cleanup for three subsystems inline (game, custom game invites,
+  session; the group manager listens for the session's end). `ILobbyModule` still has no
+  `OnDisconnect` hook.
 - Dead code: `QuestManager` stub, disabled queue types (`Ranked`, `Custom` queues
   commented out).
 - `CustomGame` carries its own near-copies of `CheckIfAllSelected` (shadowed with `new`)
@@ -158,10 +159,18 @@ Found when the work of plans 01–15 was reviewed. Plans for them are in
   moves them into a solo group with the group's game type, and only if they are still in
   the group the leader kicked them from. The remaining members no longer get the "kicked"
   message twice (`GroupModule` sent it again since 2024).
-- **An old socket closing after a reconnect removes the player from their group**:
-  `HandleClose` calls `LeaveGroup` even when the session belongs to a newer connection
-  (from reading; not reproduced). It also notifies the current game and clears custom game
-  invites for that account. Plan 17 covers the group part.
+- **An old socket closing after a reconnect removed the player from their group** (fixed
+  2026-11-15, plan 17): `HandleClose` called `LeaveGroup` even when the session belonged
+  to a newer connection. A player now leaves their group only when their session ends
+  (`ISessionRegistry.OnSessionEnded`), and the public `LeaveGroup` is gone.
+  Still open, from reading, not reproduced:
+  - the old socket's `HandleClose` still notifies the current game
+    (`OnPlayerDisconnectedFromLobby`) and clears custom game invites for an account whose
+    new session is alive;
+  - `OnPlayerDisconnect` tells an old connection from the current one by session token,
+    and a login with `hasLiveGame` keeps the token. If the old socket's close arrives
+    after the new connection has registered, it ends the new session. Comparing the
+    connection itself would be exact.
 - **Group changes notified in the middle of the change** (fixed 2026-11-15, plan 17),
   which is what made the create-on-read fallback dangerous. Moves are now atomic under the
   group lock and notify afterwards; the fallback stays, and runs only on a state that is

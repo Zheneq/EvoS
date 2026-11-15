@@ -36,8 +36,12 @@ public interface IGroupRegistry
         GroupConfirmationRequest.JoinType joinType, TimeSpan expirationTime);
     GroupRequestInfo PopGroupRequest(long requestId);
     void PingGroupRequests();
+    /// <summary>
+    /// Moves the player from their group (if any) into a new group they lead, with the old group's game type: what
+    /// leaving a group is. A player leaves their group without joining another only when their session ends
+    /// (<see cref="Session.ISessionRegistry.OnSessionEnded"/>).
+    /// </summary>
     void CreateGroup(long leader);
-    bool LeaveGroup(long accountId, bool warnIfNotInAGroup = true);
 
     /// <summary>
     /// Moves the player from the group into a new solo group with the group's game type, and tells the group's

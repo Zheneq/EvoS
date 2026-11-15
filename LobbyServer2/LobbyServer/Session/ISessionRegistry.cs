@@ -15,6 +15,13 @@ public interface ISessionRegistry
     /// </summary>
     event Action<long> OnSessionStarting;
 
+    /// <summary>
+    /// A player's session has ended: their connection closed (<see cref="OnPlayerDisconnect"/>) or the session was
+    /// killed (<see cref="KillSession"/>, which a new login does as well). The player is already offline. Not raised
+    /// when a connection that no longer holds the session closes. Raised under the session lock.
+    /// </summary>
+    event Action<long> OnSessionEnded;
+
     IClientConnection? GetClientConnection(long accountId);
     LobbySessionInfo? GetSessionInfo(long accountId);
     IEnumerable<long> GetOnlinePlayers();

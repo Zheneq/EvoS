@@ -34,15 +34,25 @@ public class SessionManagerTest(ITestOutputHelper output) : EvosTest(output)
     }
 
     // Logs in the way the directory server (CreateSession) and LoginModule (OnPlayerConnect) do
-    private RecordingClientConnection Login(long accountId)
+    private RecordingClientConnection Login(long accountId) => Login(_lobby.Sessions, accountId);
+
+    private RecordingClientConnection Login(ISessionRegistry sessions, long accountId)
     {
-        LobbySessionInfo session = _lobby.Sessions.CreateSession(accountId, null, IPAddress.Loopback, hasLiveGame: false);
+        LobbySessionInfo session = sessions.CreateSession(accountId, null, IPAddress.Loopback, hasLiveGame: false);
         RecordingClientConnection conn = _lobby.Connect(accountId);
-        _lobby.Sessions.OnPlayerConnect(conn, new RegisterGameClientRequest
+        sessions.OnPlayerConnect(conn, new RegisterGameClientRequest
         {
             SessionInfo = new LobbySessionInfo { AccountId = accountId, SessionToken = session.SessionToken }
         });
         return conn;
+    }
+
+    // The accounts OnSessionEnded is raised for, on this class's own session manager (no group manager listens to it)
+    private List<long> RecordSessionsEnded()
+    {
+        List<long> ended = [];
+        ((ISessionRegistry)_sessions).OnSessionEnded += ended.Add;
+        return ended;
     }
 
     [Fact]
@@ -166,5 +176,50 @@ public class SessionManagerTest(ITestOutputHelper output) : EvosTest(output)
         LobbySessionInfo next = _lobby.Sessions.CreateSession(accountId, null, IPAddress.Loopback, hasLiveGame: false);
 
         Assert.NotEqual(sessionToken, next.SessionToken);
+    }
+
+    // ---- OnSessionEnded ----
+
+    [Fact]
+    public void Disconnect_EndsSession()
+    {
+        long accountId = MakeAccount(9_100_010);
+        RecordingClientConnection conn = Login(_sessions, accountId);
+        List<long> ended = RecordSessionsEnded();
+
+        ((ISessionRegistry)_sessions).OnPlayerDisconnect(conn);
+
+        Assert.Equal(new[] { accountId }, ended);
+        Assert.Null(((ISessionRegistry)_sessions).GetClientConnection(accountId));
+    }
+
+    // A new login kills the previous session, then its socket closes
+    [Fact]
+    public void Relogin_EndsPreviousSessionOnce()
+    {
+        long accountId = MakeAccount(9_100_011);
+        RecordingClientConnection oldConn = Login(_sessions, accountId);
+        List<long> ended = RecordSessionsEnded();
+
+        RecordingClientConnection newConn = Login(_sessions, accountId);
+        ((ISessionRegistry)_sessions).OnPlayerDisconnect(oldConn);
+
+        Assert.Equal(new[] { accountId }, ended);
+        Assert.Equal(1, oldConn.CloseConnectionCalls);
+        Assert.Same(newConn, ((ISessionRegistry)_sessions).GetClientConnection(accountId));
+    }
+
+    [Fact]
+    public void KillSession_EndsSessionOnce()
+    {
+        long accountId = MakeAccount(9_100_012);
+        RecordingClientConnection conn = Login(_sessions, accountId);
+        List<long> ended = RecordSessionsEnded();
+
+        Assert.NotNull(((ISessionRegistry)_sessions).KillSession(accountId));
+        Assert.Null(((ISessionRegistry)_sessions).KillSession(accountId));
+
+        Assert.Equal(new[] { accountId }, ended);
+        Assert.Equal(1, conn.CloseConnectionCalls);
     }
 }

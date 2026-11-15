@@ -206,8 +206,8 @@ namespace CentralServer.LobbyServer
             // A restarted client has no invite popups
             CustomGameManager.Invites.RemoveForInvitee(AccountId);
 
+            // Ends the session, which takes the player out of their group, unless a newer connection holds it
             _sessionRegistry.OnPlayerDisconnect(this);
-            _groupRegistry.LeaveGroup(AccountId, false);
 
             BroadcastRefreshFriendList();
         }

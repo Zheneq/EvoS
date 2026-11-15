@@ -186,7 +186,7 @@ public class GroupManagerTest : EvosTest
     {
         long soloGroupId = MakeGroup(A).GroupId;
         long disbandedGroupId = MakeGroup(B).GroupId;
-        _groups.LeaveGroup(B);
+        _groups.CreateGroup(B);
         _notifier.ClearRecorded();
 
         _groups.JoinGroup(disbandedGroupId, A);
@@ -201,29 +201,48 @@ public class GroupManagerTest : EvosTest
     }
 
     [Fact]
-    public void Leave_RemovesMember_NotifiesOthers()
+    public void SessionEnd_LeavesGroup_NotifiesOthers()
     {
         GroupInfo group = MakeGroup(A, B, C);
+        _groups.SetRequestedSubTypeMask(C, GameType.PvP, 6);
 
-        Assert.True(_groups.LeaveGroup(C));
+        _sessions.EndSession(C);
 
         Assert.Equal(new[] { A, B }, group.Members);
         Assert.Equal(-1, _groups.GetGroupID(C));
         Assert.Equal(new[] { "MemberLeftGroup" }, SystemMessages(A));
         Assert.Equal(new[] { "MemberLeftGroup" }, SystemMessages(B));
         Assert.Empty(SystemMessages(C));
-        // The leaver's client shows no group, the group's clients show it without them. The leaver's refresh must
-        // not look their group up: they have none at this point.
+        // The group's clients show it without them. The leaver's refresh (which reaches no one, they are offline)
+        // must not look their group up: they have none.
         Assert.Equal(new[] { C }, _notifier.GroupSends);
         Assert.Equal(new[] { (A, true) }, _notifier.GroupRefreshes);
+        // Nothing of the session is kept
+        Assert.Equal(1, _groups.GetRequestedSubTypeMask(C, GameType.PvP));
     }
 
+    [Fact]
+    public void SessionEnd_Twice_SecondDoesNothing()
+    {
+        GroupInfo group = MakeGroup(A, B);
+        _sessions.EndSession(B);
+        _notifier.ClearRecorded();
+
+        List<long> changed = RecordMembersChanged(() => _sessions.EndSession(B));
+
+        Assert.Empty(changed);
+        Assert.Equal(new[] { A }, group.Members);
+        Assert.Empty(_notifier.SystemMessages);
+        Assert.Empty(_notifier.GroupSends);
+    }
+
+    // What a leave request does
     [Fact]
     public void Leave_Leader_NextMemberLeads()
     {
         GroupInfo group = MakeGroup(A, B, C);
 
-        _groups.LeaveGroup(A);
+        _groups.CreateGroup(A);
 
         Assert.Equal(new[] { B, C }, group.Members);
         Assert.True(group.IsLeader(B));
@@ -236,17 +255,11 @@ public class GroupManagerTest : EvosTest
     {
         GroupInfo group = MakeGroup(A, B);
 
-        _groups.LeaveGroup(A);
+        _groups.CreateGroup(A);
 
         Assert.Equal(new[] { B }, group.Members);
         Assert.True(group.IsLeader(B));
         Assert.Equal(new[] { "MemberLeftGroup", "GroupDisbanded" }, SystemMessages(B));
-    }
-
-    [Fact]
-    public void Leave_NotInAGroup_False()
-    {
-        Assert.False(_groups.LeaveGroup(A));
     }
 
     [Fact]
@@ -331,21 +344,21 @@ public class GroupManagerTest : EvosTest
     }
 
     [Fact]
-    public void MembersChanged_Leave_RaisedOnce()
+    public void MembersChanged_SessionEnd_RaisedOnce()
     {
         GroupInfo group = MakeGroup(A, B);
 
-        List<long> changed = RecordMembersChanged(() => _groups.LeaveGroup(B));
+        List<long> changed = RecordMembersChanged(() => _sessions.EndSession(B));
 
         Assert.Equal(new[] { group.GroupId }, changed);
     }
 
     [Fact]
-    public void MembersChanged_LeaveThatEmptiesGroup_RaisedOnce()
+    public void MembersChanged_SessionEndThatEmptiesGroup_RaisedOnce()
     {
         GroupInfo group = MakeGroup(A);
 
-        List<long> changed = RecordMembersChanged(() => _groups.LeaveGroup(A));
+        List<long> changed = RecordMembersChanged(() => _sessions.EndSession(A));
 
         Assert.Equal(new[] { group.GroupId }, changed);
         Assert.Null(_groups.GetGroup(group.GroupId));

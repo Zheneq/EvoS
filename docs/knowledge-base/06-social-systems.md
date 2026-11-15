@@ -11,9 +11,13 @@
 | `GroupConfiguration` | Group size limits etc. (part of lobby config) |
 | `GroupMessages` | Localization payload factory for the many group-related system messages |
 
-Everyone is always in a group: the group manager creates a solo group when a session
-starts (`ISessionRegistry.OnSessionStarting`), quietly, since the player is not online yet;
-a player who reconnects leaves their previous group. A join, a leave or a promotion
+Every online player is in exactly one group: the group manager creates a solo group when a
+session starts (`ISessionRegistry.OnSessionStarting`), quietly, since the player is not
+online yet, and takes the player out of their group when the session ends
+(`ISessionRegistry.OnSessionEnded`: a disconnect, or a new login killing the old session),
+telling the other members and forgetting the player's requested sub types. That is the only
+way to leave a group without joining another: leaving is `CreateGroup`, a kick is
+`KickMember`. A join, a leave or a promotion
 raises `IGroupRegistry.OnMembersChanged`: matchmaking takes the group out of the queue
 and filters its sub types again for the new members or leader (doc 05), then the group
 manager refreshes the group with a ready-state reset. (Until 2026-11-14 a promotion only
@@ -46,7 +50,7 @@ each member's connection):
   leaves a group, or is kicked, continues with that group's game type in their new solo
   group. A player in no group (offline) has `GameType.None`.
 - **Ready flags** — per member on `GroupInfo`. Leaving the group clears the flag; a
-  disconnecting player leaves their group (`LobbyServerProtocol.HandleClose`), so
+  disconnecting player's session ends, which takes them out of their group, so
   disconnecting clears it too.
 - **Requested sub type mask** — per player and game type for the session
   (`GetRequestedSubTypeMask`), also while in someone else's group; 1 for a game type the
@@ -58,7 +62,7 @@ each member's connection):
   server kept a single mask and applied it to whatever the game type was then, so a
   selection made for one game type could be read as another game type's sub types.
 
-Known defects (doc 12, B9; plans 16–17 in `docs/plans/`):
+Defects fixed by plans 16–17 (doc 12, B9; `docs/plans/`):
 
 - Fixed 2026-11-15 (plan 16): joining or leaving a group threw. The refresh sent to the
   leaving player (`BroadcastRefreshGroup`) looked their group up while they had none, and
@@ -69,8 +73,9 @@ Known defects (doc 12, B9; plans 16–17 in `docs/plans/`):
   no group until the fallback created one, with an error in the log. The remaining members
   also got the "kicked" message twice, once from the group manager and once from
   `GroupModule`.
-- `HandleClose` makes the player leave their group even when the closing socket is an old
-  one and the account already has a new session (from reading; not reproduced).
+- Fixed 2026-11-15 (plan 17): `HandleClose` made the player leave their group even when
+  the closing socket was an old one and the account already had a new session. Only the
+  session's end takes a player out of their group now.
 
 Invite flow is split awkwardly: `GroupModule.HandleGroupInviteRequest` (validation,
 blocked users, pings) → `GroupManager.CreateGroupRequest` → recipient's

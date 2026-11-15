@@ -29,8 +29,7 @@ namespace CentralServer.LobbyServer.Group
         private readonly Dictionary<long, GroupInfo> ActiveGroups = new();
         private readonly Dictionary<long, long> PlayerToGroup = new();
         private readonly Dictionary<long, GroupRequestInfo> GroupRequests = new();
-        // Per player, per game type, see IGroupRegistry.GetRequestedSubTypeMask. Kept until the player's next
-        // session starts.
+        // Per player, per game type, see IGroupRegistry.GetRequestedSubTypeMask. Kept until the session ends.
         private readonly Dictionary<long, Dictionary<GameType, ushort>> RequestedSubTypeMasks = new();
 
         private long _lastGroupId = -1;
@@ -46,6 +45,7 @@ namespace CentralServer.LobbyServer.Group
             _notifier = notifier;
             _accounts = accounts;
             sessions.OnSessionStarting += CreateSessionGroup;
+            sessions.OnSessionEnded += EndSession;
         }
 
         // ---- Static forwarders (preserve all existing call sites unchanged) ----
@@ -71,9 +71,6 @@ namespace CentralServer.LobbyServer.Group
         public static void PingGroupRequests() => Instance.PingGroupRequestsCore();
 
         public static void CreateGroup(long leader) => Instance.CreateGroupCore(leader);
-
-        public static bool LeaveGroup(long accountId, bool warnIfNotInAGroup = true)
-            => Instance.LeaveGroupCore(accountId, warnIfNotInAGroup);
 
         public static void JoinGroup(long groupId, long accountId) => Instance.JoinGroupCore(groupId, accountId);
 
@@ -107,8 +104,6 @@ namespace CentralServer.LobbyServer.Group
         GroupRequestInfo IGroupRegistry.PopGroupRequest(long requestId) => PopGroupRequestCore(requestId);
         void IGroupRegistry.PingGroupRequests() => PingGroupRequestsCore();
         void IGroupRegistry.CreateGroup(long leader) => CreateGroupCore(leader);
-        bool IGroupRegistry.LeaveGroup(long accountId, bool warnIfNotInAGroup)
-            => LeaveGroupCore(accountId, warnIfNotInAGroup);
         bool IGroupRegistry.KickMember(long groupId, long accountId) => KickMemberCore(groupId, accountId);
         void IGroupRegistry.JoinGroup(long groupId, long accountId) => JoinGroupCore(groupId, accountId);
         bool IGroupRegistry.PromoteMember(GroupInfo groupInfo, long accountId) => PromoteMemberCore(groupInfo, accountId);
@@ -404,7 +399,8 @@ namespace CentralServer.LobbyServer.Group
             Departure departure;
             lock (_lock)
             {
-                // A reconnecting player leaves the group they had
+                // The end of the previous session has taken the player out of their group, unless a registry
+                // starts a session without ending the previous one
                 departure = RemoveFromGroup(accountId);
                 // Each session starts with the default game type and sub types
                 RequestedSubTypeMasks.Remove(accountId);
@@ -430,25 +426,18 @@ namespace CentralServer.LobbyServer.Group
             NotifyJoined(group, leader);
         }
 
-        private bool LeaveGroupCore(long accountId, bool warnIfNotInAGroup = true)
+        // The player is offline: they leave their group, whose other members are told, and nothing of the session is
+        // kept. Called under the session lock.
+        private void EndSession(long accountId)
         {
             Departure departure;
             lock (_lock)
             {
                 departure = RemoveFromGroup(accountId);
-            }
-
-            if (departure is null)
-            {
-                if (warnIfNotInAGroup)
-                {
-                    log.Warn($"Player {accountId} attempted to leave a group while not being in one");
-                }
-                return false;
+                RequestedSubTypeMasks.Remove(accountId);
             }
 
             NotifyLeft(departure);
-            return true;
         }
 
         // Only if the player is still in that group: they may have left it since the leader asked
@@ -630,8 +619,9 @@ namespace CentralServer.LobbyServer.Group
 
         private void OnLeaveGroup(long accountId)
         {
-            // The move is complete: the player is in their new group, which gets its own refresh, or in none
-            // (disconnected). Only them, without a lookup: GetPlayerGroup would create a group for a player in none.
+            // The move is complete: the player is in their new group, which gets its own refresh, or in none (their
+            // session ended, so this finds no connection). Only them, without a lookup: GetPlayerGroup would create a
+            // group for an online player in none.
             _notifier.RefreshGroup(accountId);
             _notifier.MarkFriendListForUpdate(accountId);
         }

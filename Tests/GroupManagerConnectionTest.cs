@@ -5,6 +5,7 @@ using CentralServer.LobbyServer.Matchmaking;
 using CentralServer.LobbyServer.Session;
 using EvoS.Framework.DataAccess;
 using EvoS.Framework.Network.Static;
+using Microsoft.AspNetCore.Http;
 using Moq;
 using Tests.Lib;
 using Xunit.Abstractions;
@@ -178,5 +179,39 @@ public class GroupManagerConnectionTest : EvosTest
         GroupInfo soloGroup = _groups.GetPlayerGroup(A);
         Assert.NotEqual(group.GroupId, soloGroup.GroupId);
         Assert.Equal(new[] { A }, soloGroup.Members);
+    }
+
+    // The client closes the connection's socket: RunConnection runs the connection's open and close handlers
+    private static void Close(LobbyServerProtocol conn)
+    {
+        conn.RunConnection(new ClosingWebSocket(), new DefaultHttpContext()).GetAwaiter().GetResult();
+    }
+
+    [Fact]
+    public void Disconnect_LeavesGroup()
+    {
+        GroupInfo group = MakeOnlineGroup(A, B, C);
+        LobbyServerProtocol conn = (LobbyServerProtocol)_sessions.GetClientConnection(C)!;
+
+        Change(() => Close(conn));
+
+        Assert.Null(_sessions.GetClientConnection(C));
+        Assert.Equal(new[] { A, B }, group.Members);
+        Assert.Equal(-1, _groups.GetGroupID(C));
+    }
+
+    // The socket of the player's previous connection closes after they have logged in again and rejoined the group
+    [Fact]
+    public void Disconnect_ReplacedConnection_PlayerStaysInGroup()
+    {
+        GroupInfo group = MakeOnlineGroup(A, B);
+        LobbyServerProtocol oldConn = (LobbyServerProtocol)_sessions.GetClientConnection(B)!;
+        LobbyServerProtocol newConn = Connect(B);
+        _groups.JoinGroup(group.GroupId, B);
+
+        Change(() => Close(oldConn));
+
+        Assert.Same(newConn, _sessions.GetClientConnection(B));
+        Assert.Equal(new[] { A, B }, group.Members);
     }
 }

@@ -178,7 +178,7 @@ public class MatchmakingManagerTest : EvosTest
         GroupInfo group = MakeGroup(A, B);
         Assert.True(_matchmaking.AddGroupToQueue(GameType.PvP, group));
 
-        _groups.LeaveGroup(B);
+        _groups.CreateGroup(B);
 
         Assert.False(_matchmaking.IsQueued(group));
     }

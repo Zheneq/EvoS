@@ -58,6 +58,7 @@ namespace CentralServer.LobbyServer.Session
             new ConcurrentDictionary<long, DisconnectedSessionInfo>();
 
         public event Action<long> OnSessionStarting;
+        public event Action<long> OnSessionEnded;
 
         private static readonly Gauge LobbySize = Metrics
             .CreateGauge(
@@ -253,6 +254,7 @@ namespace CentralServer.LobbyServer.Session
                     if (SessionInfos.TryRemove(client.AccountId, out SessionInfo disconnectedSession))
                     {
                         DisconnectedSessionInfos.TryAdd(client.AccountId, new DisconnectedSessionInfo(disconnectedSession.session, DateTime.Now));
+                        OnSessionEnded?.Invoke(client.AccountId);
                         // TODO: this sends to every player even if its in game and the disconnected player is not
                         //client.Broadcast(new ChatNotification() { Text = $"{client.UserName} disconnected", ConsoleMessageType = ConsoleMessageType.SystemMessage });
                     }
@@ -388,13 +390,19 @@ namespace CentralServer.LobbyServer.Session
 
         private LobbySessionInfo KillSessionCore(long accountId)
         {
-            if (SessionInfos.TryRemove(accountId, out SessionInfo sessionInfo))
+            SessionInfo sessionInfo;
+            // As in OnPlayerDisconnectCore, so that the session ends once
+            lock (SessionInfos)
             {
-                sessionInfo.conn?.CloseConnection();
-                return sessionInfo.session;
+                if (!SessionInfos.TryRemove(accountId, out sessionInfo))
+                {
+                    return null;
+                }
+                OnSessionEnded?.Invoke(accountId);
             }
 
-            return null;
+            sessionInfo.conn?.CloseConnection();
+            return sessionInfo.session;
         }
 
         private static long GenerateToken(string a)

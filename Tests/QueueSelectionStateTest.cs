@@ -359,8 +359,8 @@ public class QueueSelectionStateTest(ITestOutputHelper output) : EvosTest(output
         }
     }
 
-    // What LobbyServerProtocol.HandleClose does: the session is kept as disconnected and the player leaves
-    // their group
+    // What LobbyServerProtocol.HandleClose does: the session is kept as disconnected, and its end takes the player
+    // out of their group
     [Fact]
     public void MemberDisconnects_ReadyFlagCleared()
     {
@@ -373,8 +373,8 @@ public class QueueSelectionStateTest(ITestOutputHelper output) : EvosTest(output
         Assert.True(group.IsReady(member));
 
         _lobby.Sessions.OnPlayerDisconnect(memberConn);
-        _lobby.Groups.LeaveGroup(member, false);
 
+        Assert.Equal(new[] { leader }, group.Members);
         Assert.False(group.IsReady(member));
         Assert.False(_lobby.Groups.IsReady(member));
         Login(member);
