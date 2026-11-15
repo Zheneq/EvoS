@@ -53,6 +53,23 @@
   returns at once, and what the connection sends can be read back.
 - `Tests/DataAccess/DbTestFramework.cs` — harness for DAO tests (Mongo-backed DAOs and
   cached decorators).
+- `Tests/Architecture/` — the ratchet tests for the rules of doc 12, section F, and two
+  helpers. `IlCalls` reads method bodies without a package (over
+  `MethodBody.GetILAsByteArray()` and `OpCodes`): `Of(method)` gives the methods a body
+  calls, creates objects with or makes delegates of, and the static fields it reads or
+  writes; `WithOpCodes` adds the instruction (to tell a call from a delegate);
+  `MethodsOf(type)` includes static constructors and nested types, where lambdas, async
+  methods and iterators live. `Ratchet.Check(found, allowed)` compares what a test found
+  with its allowlist.
+
+  The convention: each test keeps today's violations as an allowlist in its own file,
+  one line per member (or class and member called), in the form its failure message
+  prints, so the lines can be pasted. It fails on a violation not on the list (new debt)
+  and on a listed one the code no longer has, so the list shrinks with the code and a
+  refactoring step shows up as deleted lines. Adding a line needs a reason in the review.
+  Each test proves on a fixture type that it detects every kind of violation and skips
+  the exempt ones; the tests whose subjects come from the container also check that the
+  subject list holds a known class, so a scan that finds nothing cannot pass by accident.
 
 ## What is covered
 
@@ -62,6 +79,13 @@
 | `LobbyHandlerRegistrationTest` | the set of message types the lobby handles (wire contract snapshot) | `TestLobby.Protocol()`: `LobbyServerProtocol` constructed without a socket |
 | `LobbyServerProtocolSessionGuardTest` | a connection's messages are handled while it holds its account's session, dropped once a newer connection holds it and before it registers, except the registration itself | own `LobbyServerProtocol` per test over a `ScriptedWebSocket`, Moq session registry and matchmaking manager, a `GroupManager` of its own |
 | `ConcreteConnectionUsageTest` | no field, property, parameter or return type outside `LobbyServer/Session` mentions `LobbyServerProtocol` (doc 12, B4); locals are not visible to it | reflection over the `CentralServer` assembly, with a fixture type that proves each kind of mention is found |
+| `StaticStateRatchetTest` | no new static state in `CentralServer`: every static field (constants, loggers, Prometheus metrics and readonly fields of primitive, enum, `string`, `decimal`, `DateTime`, `TimeSpan`, `Guid`, `Regex` and delegate types aside; auto-properties and field-like events under their own names) and every static `Instance`, `Get()` or `GetInstance()`; 90 listed on 2026-11-16 | reflection; compiler-generated and source-generated types skipped |
+| `AsyncVoidRatchetTest` | no new `async void` method, lambda or local function in `CentralServer` (the last two listed under the method they are written in); 17 listed | reflection (`AsyncStateMachineAttribute`) over `IlCalls.MethodsOf` |
+| `InjectedClassPurityTest` | the implementation types `AddLobbyServices` registers and every `ILobbyModule` call no `DB.Get()`, `DateTime`/`DateTimeOffset` `Now`/`UtcNow` or `Task.Delay`, in their own code, lambdas and nested types; static constructors (the pre-initialized `Instance`s) exempt; 14 listed | IL scan over the descriptors of a fresh `ServiceCollection().AddLobbyServices()` that have an implementation type |
+| `ConstructorSubscriberTest` | a `CentralServer` class whose constructor subscribes to an event declared in `CentralServer` or `EvoS.Framework` (directly or through its own methods the constructor calls; not in the handlers it passes) is a singleton in `AddLobbyServices`; none listed | IL scan following `call`/`callvirt`, not `ldftn`; checks that `GroupManager`'s two subscriptions are seen |
+| `MetricsCallbackTest` | only `LobbyMetrics` calls `AddBeforeCollectCallback`, in `CentralServer`, `EvoS.Framework` and `EvoS.DirectoryServer` | IL scan, lambdas included |
+| `NamespaceRatchetTest` | `EvoS.Framework` declares no type under `CentralServer` or `EvoS.DirectoryServer` (10 listed, doc 12, B3), `CentralServer` none under `EvoS` (`LobbyConfiguration`); the global namespace and the game's own namespaces are left alone | reflection, one line per type |
+| `IlCallsTest`, `RatchetTest` | the IL reader: each kind of use, lambda and async bodies in nested types, static initializers, a call told from a delegate creation, operands of every size (constants made of bytes that are no opcode, so a wrong size fails instead of drifting back into step), every method of `CentralServer` and `EvoS.Framework` read without error; the allowlist comparison and its message | fixture types |
 | `InviteRulesTest` | checks shared by group and custom game invites | static rules, `RecordingClientConnection` |
 | `CustomGameInvitesTest` | pending invite bookkeeping | plain instance class |
 | `CustomGameManagerTest` | joining as invitee / spectator fallback, invite cleanup | static manager, `ClientNotifierScope` |

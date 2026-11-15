@@ -19,18 +19,18 @@ design is described in docs 03–06.
 |-------|-------|--------------|
 | 1 – Handler modules | Done | `LobbyServerProtocol` registers no handlers; the draft ones moved to `DraftModule` |
 | 2 – `IClientNotifier` | Done | Nothing; the notifier no longer needs the concrete connection type |
-| 0 – Cheap wins and test foundation | Started: the forwarders nothing called are deleted (plan 20) | Everything else (section E) |
+| 0 – Cheap wins and test foundation | Started: the forwarders nothing called are deleted (plan 20); ratchet tests enforce the rules of section F (plan 21) | Everything else (section E) |
 | 3 – De-static the managers | 3a and 3b done; 3c done through the matchmaking manager (items 1–4): one composition root (`LobbyServices`), no cycles between the converted managers, modules and `LobbyServerProtocol` use injected interfaces only for them, nothing outside `LobbyServer/Session` has `LobbyServerProtocol` in a signature | 115 call sites of the converted managers' static forwarders and `ClientNotifier.Get()` (36 of them in the `Game` family); the leftovers inside converted classes (B1); 3c items 5–8; 3d–3f |
 | 4 – Split `Game` | 4a done: the draft is a `DraftController` (state, phase loop, requests, one lock) that reaches the game through `IDraftHost` and waits on an injected `TimeProvider` | 4b–4d, with a changed component list; `Game.cs` is 1,419 lines (was 1,997) |
 | 5 – Hygiene | `PatchAccountData` and the temp-account fallback done | Everything else |
 | 6 – Scenario tests | Not started | Everything; after 3f |
 
-Tests: about 630 cases (counted from the attributes on 2026-11-16, not from a run; 597
-passed at the last recorded run). New features mostly came with tests, and the tests show
-where the seams are still missing: character selection and penalty tests subclass
-`PvpGame(null)` to reach protected members (`CharacterSelectionTest`,
-`QueuePenaltyIssueTest`), and only group changes are run against a real connection's
-callbacks (doc 11); the lack of such a test is how the first defect in B9 got through.
+Tests: 655 cases, all passing (run of 2026-11-16, after plan 21). New features mostly
+came with tests, and the tests show where the seams are still missing: character
+selection and penalty tests subclass `PvpGame(null)` to reach protected members
+(`CharacterSelectionTest`, `QueuePenaltyIssueTest`), and only group changes are run
+against a real connection's callbacks (doc 11); the lack of such a test is how the first
+defect in B9 got through.
 
 ## B. Shortcomings
 
@@ -88,6 +88,11 @@ one per API server (`AdminApiServer`, `UserApiServer`) and the directory server'
 not the controllers being static, is why the API handlers and the directory server cannot
 take the lobby services as parameters: minimal API handlers accept injected parameters
 when the service is registered in their own container.
+
+Two ratchet tests keep the inventory (doc 11): `StaticStateRatchetTest` lists every static
+field and singleton accessor of the `CentralServer` assembly (90 entries on 2026-11-16),
+`InjectedClassPurityTest` every class the container builds that calls `DB.Get()`, the
+system clock or `Task.Delay` (14 entries). A step that removes statics deletes lines there.
 
 Consequences for the unconverted part: state leaks between tests that share `X.Instance`,
 hidden dependencies, initialization-order fragility.
@@ -181,8 +186,9 @@ still pulls the concrete classes in; narrow these as their consumers are convert
   the lock too. Only the ready set is safe on its own (an immutable set swapped
   atomically).
 - Sync-over-async (`Send` → `.GetAwaiter().GetResult()`), `async void`
-  (`Game.OnServerDisconnect`, 15 in `DiscordManager`), periodic tasks started with
-  `Task.Run` and `CancellationToken.None`.
+  (`Game.OnServerDisconnect`, 15 in `DiscordManager`, and the `OnGameEnded` handler
+  `ServerManager.AddServerCore` subscribes, which awaits `DisconnectServer`), periodic
+  tasks started with `Task.Run` and `CancellationToken.None`.
 - Group notifications are sent after the group lock is released (plan 17), but still
   under the session lock when a session ends, and under both locks when a session starts
   for a player still in an old group (B9); they block on socket writes. Draft snapshots
@@ -225,7 +231,8 @@ dictionary because the field is not serialized.
 ### B9. Known defects (reviews of 2026-11-15 and 2026-11-16)
 
 Two sources: the review of the work of plans 01–15 (2026-11-15), and the review of the
-refactoring branches against master before a public beta (2026-11-16). Open defects
+refactoring branches against master before a public beta (2026-11-16); one more was found
+while writing the ratchet tests (plan 21). Open defects
 first, then the fixed ones. Everything open comes from reading the code and was not
 reproduced; nothing was run with a live client or game server.
 
@@ -331,6 +338,17 @@ reproduced; nothing was run with a live client or game server.
   the other players' draft requests and the phase loop. Master stalled on that client's
   send lock in much the same way. Fix: build the snapshots under the lock, send after it.
 - `CustomGame.CheckIfAllSelected` calls `CreateTeamInfo(...)` and discards the result.
+- **Bridge messages share static string buffers across threads** (minor; rare; on master
+  too; found on 2026-11-16 by a trial run of `StaticStateRatchetTest`'s rule over
+  `EvoS.Framework`, which the test itself does not scan).
+  `NetworkReader.ReadString` copies the bytes into the static `s_StringReaderBuffer` and
+  decodes them from there; `NetworkWriter.Write(string)` encodes into the static
+  `s_StringWriteBuffer`, and `Write(float)`/`Write(double)` go through the static
+  `s_FloatConverter`. Unity's code assumed one thread; here `BridgeMessageSerializer` uses
+  them for every game server, each on its own socket thread, so two messages handled at
+  once can swap or garble a string or a float. The first use can also see `s_Encoding`
+  set before `s_StringWriteBuffer` and throw. Fix: a buffer per call (or per thread) and
+  `BitConverter.SingleToInt32Bits`.
 
 #### Changed on purpose, visible to players
 
@@ -533,14 +551,26 @@ Test foundation (details in doc 11):
 - Shared fakes instead of copies: `CapturingRegistry` (10 copies), the dictionary-backed
   `AccountDao` mock (4), the login helper (3), the `GameInfo`/proxy setup of the `Game`
   test subclasses (4).
-- Ratchet tests for the rules in F, in the manner of `ConcreteConnectionUsageTest`:
-  reflection or an IL scan, with today's violations as a list that may only shrink. No
-  static `Instance`/`Get()` or static mutable collection outside the list; no `DB.Get()`,
-  `DateTime.Now`/`UtcNow` or `Task.Delay` in the implementation types `AddLobbyServices`
-  registers (static constructors exempt until 3f); no `async void` outside the list;
-  nothing but `LobbyMetrics` calls `AddBeforeCollectCallback`; a class that subscribes to
-  events in its constructor is registered as a singleton; no `CentralServer.*` or
-  `EvoS.DirectoryServer.*` namespace in the Framework assembly outside the list.
+- Done (plan 21, 2026-11-16): ratchet tests for the rules in F, in `Tests/Architecture/`
+  (doc 11), each with today's violations as a list that may only shrink. Where they
+  differ from the plan:
+  - The static-state rule counts every static field, not only collections (constants,
+    loggers, Prometheus metrics and readonly fields of immutable types aside), so static
+    events, flags such as `CustomGameManager.Enabled` and `CentralServer._pendingShutdown`,
+    and static locks are on its list too. `CentralServer` only: in `EvoS.Framework` the
+    same rule finds about 100 fields, mostly protocol leftovers (`Maps.*` strings that
+    are not `const`, `LogData` flags).
+  - `DateTimeOffset.Now`/`UtcNow` are checked with `DateTime`'s. `LoginModule` reads
+    `DateTime.UtcNow` for the server time it sends the client.
+  - The constructor-subscriber rule counts events declared in `CentralServer` and
+    `EvoS.Framework`. The Discord wrappers subscribe in their constructors to the
+    Discord client objects they create, which is not what the rule is about; with that
+    left out nothing violates it. `DiscordManager` and `Game` subscribe outside their
+    constructors (`Start`, `AssignServer`).
+  - The namespace rule lists types, not namespaces, and looks only for the other
+    assembly's names. Types in the global namespace or in the game's own namespaces
+    (`LobbyGameClientMessages`, `I2.Loc`) are left alone: most are protocol classes named
+    as in the game (the bridge messages, `GameType`, `LocalizationPayload`).
 
 ### Stage 4a — `DraftController` (also finishes Stage 1)
 
@@ -773,10 +803,17 @@ a per-test graph:
 
 ## F. Rules for new code until the roadmap is done
 
-- The ratchet tests of Stage 0, once they exist, enforce the rules below that a test can
-  check; adding to one of their lists needs a reason in the review.
+- The ratchet tests in `Tests/Architecture/` (doc 11) enforce the rules below that a test
+  can check; each rule names its test. Adding to one of their lists needs a reason in the
+  review. A change that removes a violation also removes its line: the test fails until
+  it does.
 - New stateful logic is an instance class with constructor parameters, registered in
-  `LobbyServices.AddLobbyServices`; no new static managers and no new `Get()` singletons.
+  `LobbyServices.AddLobbyServices`; no new static managers, `Get()` singletons or other
+  static state (`StaticStateRatchetTest`). It takes its DAOs and a `TimeProvider` as
+  parameters rather than calling `DB.Get()`, the system clock or `Task.Delay`
+  (`InjectedClassPurityTest`, for the classes the container builds and the modules).
+- No new `async void`: an exception in one ends the process, and nothing can wait for it
+  (`AsyncVoidRatchetTest`).
 - New handlers go into a module; modules take interfaces, not `X.Instance`.
 - Do not hand out or accept `LobbyServerProtocol` outside `LobbyServer/Session`; grow
   `IClientConnection` or use `IClientNotifier`. `ConcreteConnectionUsageTest` fails on
@@ -788,11 +825,16 @@ a per-test graph:
   back into the manager, and it must not find the state half-changed (plan 16's defect).
 - A service that subscribes to another service's events in its constructor is registered
   as a singleton in `LobbyServices.AddLobbyServices`, so that `LobbyServices.Activate`
-  creates it; otherwise it misses every event raised before something first resolves it.
+  creates it; otherwise it misses every event raised before something first resolves it
+  (`ConstructorSubscriberTest`, for events declared in `CentralServer` and
+  `EvoS.Framework`).
 - Nothing but `LobbyMetrics.Register` calls `AddBeforeCollectCallback` (a callback cannot
   be removed). A class with metrics to refresh before a scrape gets an `internal
   CollectMetrics()`, which `LobbyMetrics` calls on the container's instance and tests call
-  directly.
+  directly (`MetricsCallbackTest`).
+- A type goes under its own assembly's namespace: nothing new under `CentralServer` or
+  `EvoS.DirectoryServer` in `EvoS.Framework`, nor under `EvoS` in `CentralServer`
+  (`NamespaceRatchetTest`).
 
 ## G. Decisions from completed stages still worth knowing
 
