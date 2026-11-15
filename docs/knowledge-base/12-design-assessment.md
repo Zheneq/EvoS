@@ -19,8 +19,8 @@ design is described in docs 03–06.
 |-------|-------|--------------|
 | 1 – Handler modules | Done | `LobbyServerProtocol` registers no handlers; the draft ones moved to `DraftModule` |
 | 2 – `IClientNotifier` | Done | Nothing; the notifier no longer needs the concrete connection type |
-| 0 – Cheap wins and test foundation | Not started | Everything (section E) |
-| 3 – De-static the managers | 3a and 3b done; 3c done through the matchmaking manager (items 1–4): one composition root (`LobbyServices`), no cycles between the converted managers, modules and `LobbyServerProtocol` use injected interfaces only for them, nothing outside `LobbyServer/Session` has `LobbyServerProtocol` in a signature | 114 call sites of the converted managers' static forwarders and `ClientNotifier.Get()` (36 of them in the `Game` family); the leftovers inside converted classes (B1); 3c items 5–8; 3d–3f |
+| 0 – Cheap wins and test foundation | Started: the forwarders nothing called are deleted (plan 20) | Everything else (section E) |
+| 3 – De-static the managers | 3a and 3b done; 3c done through the matchmaking manager (items 1–4): one composition root (`LobbyServices`), no cycles between the converted managers, modules and `LobbyServerProtocol` use injected interfaces only for them, nothing outside `LobbyServer/Session` has `LobbyServerProtocol` in a signature | 115 call sites of the converted managers' static forwarders and `ClientNotifier.Get()` (36 of them in the `Game` family); the leftovers inside converted classes (B1); 3c items 5–8; 3d–3f |
 | 4 – Split `Game` | 4a done: the draft is a `DraftController` (state, phase loop, requests, one lock) that reaches the game through `IDraftHost` and waits on an injected `TimeProvider` | 4b–4d, with a changed component list; `Game.cs` is 1,419 lines (was 1,997) |
 | 5 – Hygiene | `PatchAccountData` and the temp-account fallback done | Everything else |
 | 6 – Scenario tests | Not started | Everything; after 3f |
@@ -42,9 +42,10 @@ constructor parameters: `SessionManager`, `GroupManager`, `ServerManager`, `Game
 notifier. Modules and `LobbyServerProtocol` reach them through injected interfaces. Each
 still keeps a static `Instance` and static forwarders for the callers that are not
 converted. Call sites outside the tests, counted on 2026-11-16: 54 `SessionManager.X`,
-8 `GroupManager`, 10 `GameManager`, 9 `ServerManager`, 11 `MatchmakingManager`,
-4 `QueuePenaltyManager`, 1 `QueuePriorityManager` and 17 `ClientNotifier.Get()` — 114 in
-all. Who makes them:
+9 `GroupManager`, 10 `GameManager`, 9 `ServerManager`, 11 `MatchmakingManager`,
+4 `QueuePenaltyManager`, 1 `QueuePriorityManager` and 17 `ClientNotifier.Get()` — 115 in
+all (count across line breaks: `LobbyServerUtils` splits one call before the dot). Who
+makes them:
 
 - the `Game` family (`Game` 19, `CustomGame` 11, `SoloGame` 5, `CustomGameManager` 1);
 - hosts: `StatusController` 12, `DirectoryServer` 8, `CentralServer` 4, `AdminController`
@@ -52,8 +53,9 @@ all. Who makes them:
 - unconverted managers: `ChatManager` 10, the Discord classes 12, `FriendManager` 4,
   `BridgeServerProtocol` 4, `TrustWarManager` 3, `AdminManager` 2, `GameServerKeyManager`
   2, `MapPickBanSession` 2, `CrashReportManager` 2, `GameModeManager` 2;
-- static helpers, which converted modules call: `InviteRules` (session lookup),
-  `LobbyServerUtils.IsVanilla`, `ProxyPatcher`.
+- static helpers, which converted classes call: `InviteRules` (session lookup),
+  `LobbyServerUtils.IsVanilla`, `LobbyServerUtils.FormatMatchmakingGroups` (member
+  handles for a `Matchmaker` log line), `ProxyPatcher`.
 
 Not converted at all: `CustomGameManager`, `FriendManager` (23 and 24 call sites),
 `GameServerKeyManager`, `PracticeManager`, `TutorialManager`, `CrashReportManager`,
@@ -75,9 +77,11 @@ Converted classes are not free of statics either:
 
 The half-converted state costs more than either end state: a forwarded manager method is
 declared four times (interface, static forwarder, explicit implementation, `*Core`; about
-360 lines of pure shim in all), and production runs two generations of each manager for a
-moment at startup (the pre-initialized `Instance` and the container's). Of the 51 static
-forwarders, 14 have no caller and 3 are called only by tests (Stage 0).
+315 lines of pure shim in all), and production runs two generations of each manager for a
+moment at startup (the pre-initialized `Instance` and the container's). Of the 40 static
+forwarders left (51 before plan 20), 5 have no caller on this branch:
+`GroupManager.GetGroup`, `PromoteMember`, `CreateGroup`, `JoinGroup` and `GetGroupID`
+stay for `tournaments`, which calls them, until its managers are converted (plan 29).
 
 Four containers run in the process: the lobby's (the only one with `AddLobbyServices`),
 one per API server (`AdminApiServer`, `UserApiServer`) and the directory server's. That,
@@ -440,8 +444,9 @@ unless stated.
 
 Plans 01–19 (Stage 4a, Stage 3a, 3b and 3c through the matchmaking manager, and the fixes
 for B9) have been carried out and removed; they are in the git history of `docs/plans/`.
-Open plans: 20–29 in [`docs/plans/`](../plans/README.md), the next ten steps: Stage 0
-(20–27), 3c item 5 (28) and the rebase of `tournaments` (29). They propose doing the
+Plan 20 (Stage 0, the forwarders nothing called) has been carried out too. Open plans:
+21–29 in [`docs/plans/`](../plans/README.md), the next nine steps: Stage 0 (21–27),
+3c item 5 (28) and the rebase of `tournaments` (29). They propose doing the
 rebase earlier than the order above and decision 8 say — after plan 28, before 3d, Stage 4
 and 3e, because those move the code in the files `tournaments` changes most
 (`AdminController`, `Game`, `GroupModule`), and because `tournaments` brings the game-end
@@ -490,14 +495,15 @@ Small steps that need nothing else and make the rest cheaper. In any order.
 
 Shims and hosts:
 
-- Delete the 14 forwarders nothing calls (`SessionManager.GetOnlinePlayerByHandle`;
-  `GroupManager.GetGroup`, `GetGroupMembers`, `CreateGroupRequest`, `PopGroupRequest`,
-  `PromoteMember`, `Broadcast`, `BroadcastSystemMessage`, both `GetGroupSubTypeMask`;
+- Done (plan 20, 2026-11-16): the 11 forwarders nothing called are deleted
+  (`SessionManager.GetOnlinePlayerByHandle`; `GroupManager.CreateGroupRequest`,
+  `PopGroupRequest`, `Broadcast`, `BroadcastSystemMessage`, both `GetGroupSubTypeMask`;
   `GameManager.CreatePvpGame`, both `GetRunningGamesNum`;
-  `ServerManager.IsAnyServerAvailable`) and move the tests off the 3 only they call
-  (`GroupManager.CreateGroup`, `JoinGroup`, `GetGroupID` → `TestLobby.Groups`). When a
-  forwarder goes, its explicit implementation and `*Core` merge into one public method.
-  Check the list again before deleting; it was counted on 2026-11-16.
+  `ServerManager.IsAnyServerAvailable`), each one's explicit implementation and `*Core`
+  merged into one public method, and the tests call `TestLobby.Groups` instead of the
+  `GroupManager` statics. Kept: the five that `tournaments` calls (B1), and
+  `GroupManager.GetGroupMembers`, first counted as dead, which
+  `LobbyServerUtils.FormatMatchmakingGroups` calls (3c item 8).
 - Register all 12 DAOs in `AddLobbyServices` (the same instances `DB.Get()` hands out).
 - Give `SessionManager` a constructor: `AccountDao`, `TimeProvider`, and the Session ↔
   Admin cycle cut (`OnPlayerConnect` calls `AdminManager.UpdatePenalties`, and
@@ -630,6 +636,8 @@ what it uses, replace static calls, give it tests that build it directly. Order:
 8. Static helpers that converted classes call, which would otherwise keep forwarders
    alive past 3f: the session lookup in `InviteRules` (the caller passes the registry or
    the connection), `LobbyServerUtils.IsVanilla` (onto the session registry),
+   `LobbyServerUtils.FormatMatchmakingGroups` (`GroupManager.GetGroupMembers`, for member
+   handles in a `Matchmaker` log line; `Matchmaker` has no group registry),
    `ProxyPatcher` (`FindServerByAddress`), `GameModeManager`'s use of
    `MatchmakingManager.GetQueue` (also reached from `LoginModule` and `CharacterRules`).
 
