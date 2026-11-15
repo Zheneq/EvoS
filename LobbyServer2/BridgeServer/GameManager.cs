@@ -44,39 +44,33 @@ public class GameManager : IGameRegistry
         GameNum.Zero();
         foreach (GameType gameType in GameTypesForStats)
         {
-            foreach (var (subType, runningGamesNum) in GetRunningGamesNumCore(gameType))
+            foreach (var (subType, runningGamesNum) in GetRunningGamesNum(gameType))
             {
                 GameNum.WithLabels(gameType.ToString(), subType).Set(runningGamesNum);
             }
         }
-        GameNum.WithLabels("Total").Set(GetRunningGamesNumCore());
+        GameNum.WithLabels("Total").Set(GetRunningGamesNum());
     }
 
     // --- Static forwarders (keep existing call sites compiling) ---
 
-    public static PvpGame CreatePvpGame() => Instance.CreatePvpGameCore();
     public static bool RegisterGame(string processCode, Game game) => Instance.RegisterGameCore(processCode, game);
     public static bool UnregisterGame(string processCode) => Instance.UnregisterGameCore(processCode);
     public static Game GetGameWithPlayer(long accountId) => Instance.GetGameWithPlayerCore(accountId);
     public static List<Game> GetGames() => Instance.GetGamesCore();
-    public static Dictionary<string, int> GetRunningGamesNum(GameType gameType) => Instance.GetRunningGamesNumCore(gameType);
-    public static int GetRunningGamesNum() => Instance.GetRunningGamesNumCore();
     public static void StopAllGames() => Instance.StopAllGamesCore();
 
     // --- IGameRegistry explicit implementation ---
 
-    PvpGame IGameRegistry.CreatePvpGame() => CreatePvpGameCore();
     bool IGameRegistry.RegisterGame(string processCode, Game game) => RegisterGameCore(processCode, game);
     bool IGameRegistry.UnregisterGame(string processCode) => UnregisterGameCore(processCode);
     Game IGameRegistry.GetGameWithPlayer(long accountId) => GetGameWithPlayerCore(accountId);
     List<Game> IGameRegistry.GetGames() => GetGamesCore();
-    Dictionary<string, int> IGameRegistry.GetRunningGamesNum(GameType gameType) => GetRunningGamesNumCore(gameType);
-    int IGameRegistry.GetRunningGamesNum() => GetRunningGamesNumCore();
     void IGameRegistry.StopAllGames() => StopAllGamesCore();
 
     // --- Core instance methods ---
 
-    private PvpGame CreatePvpGameCore()
+    public PvpGame CreatePvpGame()
     {
         // Get a server
         BridgeServerProtocol server = _serverPool.GetServer();
@@ -164,7 +158,7 @@ public class GameManager : IGameRegistry
         return _games.Values.ToList();
     }
 
-    private Dictionary<string, int> GetRunningGamesNumCore(GameType gameType)
+    public Dictionary<string, int> GetRunningGamesNum(GameType gameType)
     {
         return _games.Values
             .Where(g => g.GameInfo?.GameConfig?.GameType == gameType && g.GameStatus == GameStatus.Started)
@@ -172,7 +166,7 @@ public class GameManager : IGameRegistry
             .ToDictionary(g => g.Key, g => g.Count());
     }
 
-    private int GetRunningGamesNumCore()
+    public int GetRunningGamesNum()
     {
         return _games.Values.Count(g => g.GameStatus == GameStatus.Started);
     }
