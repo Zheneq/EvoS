@@ -12,7 +12,7 @@ Elo, and apply queue penalties (dodging, leaving) and priorities.
 | `MatchmakingManager` | `Matchmaking/MatchmakingManager.cs` | Instance behind `IMatchmakingManager`: queue map (`Coop`, `PvP` active; Ranked/Custom commented out; Practice is a solo game, see doc 04), add/remove group, `StartGameAsync` (through `IGameRegistry.CreatePvpGame`), global `Enabled` flag. Owns sub-type mask reconciliation (`UpdateSelectedSubTypes`: the leader's requested mask for the group's game type, kept by the group manager, filtered by what the group can queue for in that game type, into `GroupInfo.SubTypeMask`; skipped while the leader has no connection in `ISessionRegistry`; the refresh after a change goes through that connection, not the notifier — doc 12, B9). Takes the session and group registries, the penalty and priority managers, the game registry, the server pool, the notifier, the account and match history DAOs and a `TimeProvider`; the priority manager, the server pool, the DAOs and the clock only to pass on to the queues it creates, for which it is the `IQueueHost`. Subscribes to `OnMembersChanged` (a group whose members or leader changed leaves the queue), `OnGameTypeChanged` (the group's sub types are filtered again) and `QueueBlockApplied` (the blocked player's group leaves the queue). Static forwarders remain for `Game`, `GameModeManager`, `DiscordBotWrapper`, `StatusController`, `AdminController`, `CentralServer` and `MatchmakingTask` |
 | `MatchmakingTask` | `Matchmaking/MatchmakingTask.cs` | `PeriodicRunner` calling `MatchmakingManager.Update()`                                                                                                                                                                                                                       |
 | `MatchmakingQueue` | `Matchmaking/MatchmakingQueue.cs` | 819 lines. Per-game-type queue: queued groups w/ timestamps, sub-type mask handling, asymmetric sub-types (e.g. one player controlling 3 characters while others control one each), config hot-reload, match scoring across sub-types, queue-status notifications to clients. Built only by `MatchmakingManager` (internal constructor: game type, ranked flag, `IQueueHost`, group registry, server pool, priority manager, notifier, DAOs, `TimeProvider`). Static on purpose: `SelectMap` (also used by `PvpGame`), the Prometheus metrics, sub type loading through `GameModeManager`, configuration getters |
-| `IQueueHost` | `Matchmaking/IQueueHost.cs` | Internal. What a queue needs from the manager that owns it: `Enabled`, `StartGameAsync`, `UpdateSelectedSubTypes`. Replaces the queue's calls to its parent's statics |
+| `IQueueHost` | `Matchmaking/IQueueHost.cs` | Internal. What a queue needs from the manager that owns it: `Enabled`, `StartGameAsync`, `UpdateSelectedSubTypes`, `OnGroupLeftQueue`. Replaces the queue's calls to its parent's statics |
 | `Matchmaker` (abstract) | `Matchmaking/Matchmaker.cs` | Contract: `GetMatchesRanked(queuedGroups)` → scored matches; defines `MatchmakingGroup`, `Match`, `ScoredMatch`                                                                                                                                                              |
 | `MatchmakerBase` / `MatchmakerRanked` / `MatchmakerFifo` / `MatchmakerSingleGroup` | `Matchmaking/` | Strategies. `MatchmakerRanked` is Elo-balance-scored with many weighted criteria from `MatchmakingConfiguration`. **Each takes `AccountDao` via constructor** (the testable pattern; the queue passes its own), `MatchmakerRanked` also a config `Func` |
 | `Elo` | `Matchmaking/Elo.cs` | Static, but parameterized with `IAccountProvider`/`IMatchHistoryProvider`/`IAccountUpdater` delegates (`EvoS.Framework/DataAccess/EvosDelegates.cs`) — testable                                                                                                              |
@@ -36,13 +36,13 @@ Elo, and apply queue penalties (dodging, leaving) and priorities.
    - `StartBestMatch` picks the globally best `ScoredMatchWithSubType`, removes the groups,
      and asks its host, the manager, to start the game (`IQueueHost.StartGameAsync`; checks
      `IServerPool` availability first).
-3. Leaving the queue: every removal goes through `MatchmakingQueue.RemoveGroup`, which raises
-   `GroupRemoved` when the group was queued. `MatchmakingManager` subscribes to the queues it
-   creates and handles it in `NotifyGroupLeftQueue`: it re-filters the group's sub types, sends
-   every member `MatchmakingQueueAssignmentNotification { MatchmakingQueueInfo = null }`, and
-   broadcasts a group refresh. This covers every path: a leave request, unready, a penalty or a
-   group change (`RemoveGroupFromQueue`), and a match start (`StartMatch`, before the game is
-   created). The client clears its queue state only on this notification or a lobby disconnect.
+3. Leaving the queue: every removal goes through `MatchmakingQueue.RemoveGroup`, which tells
+   its host when the group was queued (`IQueueHost.OnGroupLeftQueue`). The manager handles it
+   in `NotifyGroupLeftQueue`: it re-filters the group's sub types, sends every member
+   `MatchmakingQueueAssignmentNotification { MatchmakingQueueInfo = null }`, and broadcasts a
+   group refresh. This covers every path: a leave request, unready, a penalty or a group change
+   (`RemoveGroupFromQueue`), and a match start (`StartMatch`, before the game is created). The
+   client clears its queue state only on this notification or a lobby disconnect.
 4. Post-game: `MatchmakingQueue.OnGameEnded` → `Elo.OnGameEnded` updates per-character and
    composite Elo values (`ELOKeyComponent` / `EloValues` in Framework).
 

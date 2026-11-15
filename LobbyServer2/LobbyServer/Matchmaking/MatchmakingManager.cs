@@ -54,10 +54,6 @@ namespace CentralServer.LobbyServer.Matchmaking
                 // { GameType.Ranked, CreateQueue(GameType.Ranked) },
                 // { GameType.Custom, CreateQueue(GameType.Custom) }
             };
-            foreach (MatchmakingQueue queue in _queues.Values)
-            {
-                queue.GroupRemoved += NotifyGroupLeftQueue;
-            }
             groups.OnMembersChanged += UnqueueChangedGroup;
             groups.OnGameTypeChanged += group => UpdateSelectedSubTypes(group);
             penalties.QueueBlockApplied += UnqueueBlockedPlayer;
@@ -285,6 +281,8 @@ namespace CentralServer.LobbyServer.Matchmaking
                 RemoveGroupFromQueue(groupInfo, true);
             }
         }
+
+        void IQueueHost.OnGroupLeftQueue(long groupId) => NotifyGroupLeftQueue(groupId);
 
         // Looks the group up again: it is gone if it left the queue because its last member left it
         private void NotifyGroupLeftQueue(long groupId)

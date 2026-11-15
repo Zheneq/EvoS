@@ -21,4 +21,10 @@ internal interface IQueueHost
 
     /// <inheritdoc cref="IMatchmakingManager.UpdateSelectedSubTypes"/>
     void UpdateSelectedSubTypes(GroupInfo groupInfo, bool resetReadyStateIfUpdated = true);
+
+    /// <summary>
+    /// Called after a group is removed from the queue, whatever the reason:
+    /// it left, its members changed, or it was matched.
+    /// </summary>
+    void OnGroupLeftQueue(long groupId);
 }

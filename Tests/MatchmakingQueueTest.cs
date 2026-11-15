@@ -53,28 +53,36 @@ public class MatchmakingQueueTest : EvosTest
 
     private sealed class RecordingQueueHost : IQueueHost
     {
+        // GroupsLeftQueueBefore: the groups the host had been told left the queue when the game was started
         public record StartedGame(
             List<MatchPlayerData> TeamA,
             List<MatchPlayerData> TeamB,
             GameType GameType,
             int SubTypeIndex,
-            Dictionary<long, DateTime> QueueEntryTimes);
+            Dictionary<long, DateTime> QueueEntryTimes,
+            List<long> GroupsLeftQueueBefore);
 
         public readonly List<StartedGame> StartedGames = [];
         public readonly List<(long GroupId, bool ResetReadyState)> SubTypeUpdates = [];
+        public readonly List<long> GroupsLeftQueue = [];
 
         public bool Enabled { get; set; } = true;
 
         public Task StartGameAsync(List<MatchPlayerData> teamA, List<MatchPlayerData> teamB, GameType gameType,
             List<GameSubType> gameSubTypes, int subTypeIndex, Dictionary<long, DateTime> queueEntryTimes)
         {
-            StartedGames.Add(new StartedGame(teamA, teamB, gameType, subTypeIndex, queueEntryTimes));
+            StartedGames.Add(new StartedGame(teamA, teamB, gameType, subTypeIndex, queueEntryTimes, [..GroupsLeftQueue]));
             return Task.CompletedTask;
         }
 
         public void UpdateSelectedSubTypes(GroupInfo groupInfo, bool resetReadyStateIfUpdated = true)
         {
             SubTypeUpdates.Add((groupInfo.GroupId, resetReadyStateIfUpdated));
+        }
+
+        public void OnGroupLeftQueue(long groupId)
+        {
+            GroupsLeftQueue.Add(groupId);
         }
     }
 
@@ -207,8 +215,9 @@ public class MatchmakingQueueTest : EvosTest
 
     // ---- RemoveGroup, IsQueued, counts ----
 
+    // The host is told only when the group was queued
     [Fact]
-    public void RemoveGroup_LeavesQueue()
+    public void RemoveGroup_LeavesQueueAndTellsHost()
     {
         MatchmakingQueue queue = CoopQueue();
         GroupInfo group = MakeGroup(Mask(queue, CoopWithHumans), A);
@@ -220,6 +229,7 @@ public class MatchmakingQueueTest : EvosTest
         Assert.False(queue.IsQueued(group.GroupId));
         Assert.False(queue.RemoveGroup(group.GroupId));
         Assert.Equal(0, queue.GetPlayerCount());
+        Assert.Equal(new[] { group.GroupId }, _host.GroupsLeftQueue);
     }
 
     [Fact]
@@ -238,7 +248,8 @@ public class MatchmakingQueueTest : EvosTest
 
     // ---- Update ----
 
-    // Against bots, the group that queued first plays; the one that queued after it waits
+    // Against bots, the group that queued first plays; the one that queued after it waits.
+    // The host is told the matched group left the queue before it is asked to start the game.
     [Fact]
     public void Update_StartsOneGameWithMatchedPlayersAndRemovesThem()
     {
@@ -261,6 +272,8 @@ public class MatchmakingQueueTest : EvosTest
         Assert.All(game.QueueEntryTimes.Values, queueTime => Assert.Equal(firstQueued, queueTime));
         Assert.False(queue.IsQueued(first.GroupId));
         Assert.True(queue.IsQueued(second.GroupId));
+        Assert.Equal(new[] { first.GroupId }, game.GroupsLeftQueueBefore);
+        Assert.Equal(new[] { first.GroupId }, _host.GroupsLeftQueue);
     }
 
     // No game server executable is configured for tests, so the queue does not try to launch one either
@@ -276,6 +289,7 @@ public class MatchmakingQueueTest : EvosTest
 
         Assert.Empty(_host.StartedGames);
         Assert.True(queue.IsQueued(group.GroupId));
+        Assert.Empty(_host.GroupsLeftQueue);
         Assert.Equal(QueueStatus.AllServersBusy, queue.MatchmakingQueueInfo.QueueStatus);
     }
 
@@ -291,6 +305,7 @@ public class MatchmakingQueueTest : EvosTest
 
         Assert.Empty(_host.StartedGames);
         Assert.True(queue.IsQueued(group.GroupId));
+        Assert.Empty(_host.GroupsLeftQueue);
     }
 
     // ---- FilterSubTypeMask ----
