@@ -37,19 +37,54 @@ public class LobbyServicesTest(ITestOutputHelper output) : EvosTest(output)
     public void Login_CreatesOneGroup()
     {
         using ServiceProvider services = new ServiceCollection().AddLobbyServices().BuildServiceProvider();
-        var sessions = services.GetRequiredService<ISessionRegistry>();
         var groups = services.GetRequiredService<IGroupRegistry>();
         const long accountId = 9_400_001;
-        DB.Get().AccountDao.CreateAccount(TestAccountHelper.MakeAccount(accountId, $"services{accountId}", 1500, 0, "elo"));
 
+        LogIn(services, accountId);
+
+        GroupInfo group = Assert.Single(groups.GetGroups());
+        Assert.Equal(new[] { accountId }, group.Members);
+        Assert.Equal(-1, new TestLobby().Groups.GetGroupID(accountId));
+    }
+
+    // A login before anything has asked for the group registry
+    [Fact]
+    public void Activate_LoginBeforeGroupRegistryResolved_CreatesGroup()
+    {
+        using ServiceProvider services = new ServiceCollection().AddLobbyServices().BuildServiceProvider();
+        LobbyServices.Activate(services);
+        const long accountId = 9_400_002;
+
+        LogIn(services, accountId);
+
+        GroupInfo group = Assert.Single(services.GetRequiredService<IGroupRegistry>().GetGroups());
+        Assert.Equal(new[] { accountId }, group.Members);
+    }
+
+    // Why Activate exists: the container creates the group registry when it is first asked for, and one created after
+    // the login has missed it
+    [Fact]
+    public void WithoutActivate_LoginBeforeGroupRegistryResolved_NoGroup()
+    {
+        using ServiceProvider services = new ServiceCollection().AddLobbyServices().BuildServiceProvider();
+        const long accountId = 9_400_003;
+
+        LogIn(services, accountId);
+
+        var groups = services.GetRequiredService<IGroupRegistry>();
+        Assert.Empty(groups.GetGroups());
+        Assert.Equal(-1, groups.GetGroupID(accountId));
+    }
+
+    // A login through the container's session registry, the way a client logs in, for a new account in the global DB
+    private static void LogIn(IServiceProvider services, long accountId)
+    {
+        DB.Get().AccountDao.CreateAccount(TestAccountHelper.MakeAccount(accountId, $"services{accountId}", 1500, 0, "elo"));
+        var sessions = services.GetRequiredService<ISessionRegistry>();
         LobbySessionInfo session = sessions.CreateSession(accountId, null, IPAddress.Loopback, hasLiveGame: false);
         sessions.OnPlayerConnect(new RecordingClientConnection { AccountId = accountId }, new RegisterGameClientRequest
         {
             SessionInfo = new LobbySessionInfo { AccountId = accountId, SessionToken = session.SessionToken }
         });
-
-        GroupInfo group = Assert.Single(groups.GetGroups());
-        Assert.Equal(new[] { accountId }, group.Members);
-        Assert.Equal(-1, new TestLobby().Groups.GetGroupID(accountId));
     }
 }

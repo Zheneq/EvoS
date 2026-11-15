@@ -79,6 +79,8 @@ namespace CentralServer
             });
             builder.Services.AddLobbyServices();
             _app = builder.Build();
+            LobbyServices.Activate(_app.Services);
+            LobbyMetrics.Register(_app.Services);
             LobbyServices.BindStaticInstances(_app.Services);
 
             _app.UseWebSockets(new WebSocketOptions

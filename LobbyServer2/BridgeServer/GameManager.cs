@@ -30,28 +30,26 @@ public class GameManager : IGameRegistry
             "subType");
 
     private static readonly GameType[] GameTypesForStats = { GameType.PvP, GameType.Custom, GameType.Coop };
-    static GameManager()
-    {
-        Metrics.DefaultRegistry.AddBeforeCollectCallback(() =>
-        {
-            GameManager inst = Instance;
-            GameNum.Zero();
-            foreach (GameType gameType in GameTypesForStats)
-            {
-                foreach (var (subType, runningGamesNum) in inst.GetRunningGamesNumCore(gameType))
-                {
-                    GameNum.WithLabels(gameType.ToString(), subType).Set(runningGamesNum);
-                }
-            }
-            GameNum.WithLabels("Total").Set(inst.GetRunningGamesNumCore());
-        });
-    }
 
     public GameManager(IServerPool serverPool, IQueuePenaltyManager queuePenalties)
     {
         _serverPool = serverPool;
         _queuePenalties = queuePenalties;
         _serverPool.OnServerReconnected += ReconnectServerCore;
+    }
+
+    // Called before each scrape, see LobbyMetrics
+    internal void CollectMetrics()
+    {
+        GameNum.Zero();
+        foreach (GameType gameType in GameTypesForStats)
+        {
+            foreach (var (subType, runningGamesNum) in GetRunningGamesNumCore(gameType))
+            {
+                GameNum.WithLabels(gameType.ToString(), subType).Set(runningGamesNum);
+            }
+        }
+        GameNum.WithLabels("Total").Set(GetRunningGamesNumCore());
     }
 
     // --- Static forwarders (keep existing call sites compiling) ---

@@ -45,8 +45,12 @@ The source code for both client and server is available in a sibling repo `hc`.
 2. `DB.Get()` — force DB/DAO initialization.
 3. `CentralServer.Init()` (`LobbyServer2/CentralServer.cs`):
    - ASP.NET Core `WebApplication` with two websocket-accepting routes. Lobby services
-     are registered by `LobbyServices.AddLobbyServices`; `BindStaticInstances` then points
-     the managers' transitional static `Instance`s at the container's singletons.
+     are registered by `LobbyServices.AddLobbyServices`. Right after the container is
+     built, `LobbyServices.Activate` creates every lobby singleton (the group registry, game
+     registry and matchmaking manager subscribe to events in their constructors),
+     `LobbyMetrics.Register` registers the Prometheus callbacks that read their state, and
+     `BindStaticInstances` then points the managers' transitional static `Instance`s at the
+     container's singletons.
    - Eagerly instantiates singletons: `ChatManager`, `DiscordManager`, `StatsApi`, `AdminManager`.
    - Spawns background `PeriodicRunner` tasks: `FriendsTask`, `GroupsTask`, `MatchmakingTask`,
      `ServerStatisticsTask`.

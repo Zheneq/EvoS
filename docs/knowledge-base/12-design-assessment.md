@@ -182,11 +182,15 @@ Found when the work of plans 01–15 was reviewed. Plans for them are in
   read `DateTime.UtcNow` for request expiry, and `Elo.UpdateConfidence` wrote through
   `DB.Get()`. They now use the notifier, the session registry, the injected clock and the
   account updater `Elo` is given.
-- **Startup depends on resolution order, and metric callbacks are registered per
-  instance**: managers subscribe to each other's events in their constructors, which works
-  only because `BindStaticInstances` resolves them all; `SessionManager` and
-  `MatchmakingQueue` each add a Prometheus callback per instance, so the discarded
-  pre-initialized instances also set the lobby size and queue size gauges. Plan 19.
+- **Startup depended on resolution order** (fixed 2026-11-15, plan 19): managers
+  subscribe to each other's events in their constructors, which worked only because
+  `BindStaticInstances` resolves them all. `LobbyServices.Activate` now creates them right
+  after the container is built.
+- **Metric callbacks were registered per instance** (fixed 2026-11-15, plan 19):
+  `SessionManager` and `MatchmakingQueue` each added a Prometheus callback per instance,
+  so the discarded pre-initialized instances also set the lobby size and queue size gauges,
+  and every test that built a queue added one for the rest of the run. `LobbyMetrics`
+  now registers one callback per service, once, for the container's instances.
 - **A player may be able to ban twice in one ban sub-phase** (from reading; not
   reproduced; see the TODO in `DraftController.Ban`). No plan yet.
 
@@ -288,9 +292,10 @@ Signals in the other direction are events, not references.
 
 **3a. Composition root.** Done, except for the API servers, which move to 3e (their
 controllers are static classes that cannot consume registrations yet).
-`LobbyServices.AddLobbyServices` holds the registrations, and
-`LobbyServices.BindStaticInstances` the transitional `X.Instance` assignments, which 3f
-deletes. Tests build modules, connections and the protocol through `TestLobby`; it still
+`LobbyServices.AddLobbyServices` holds the registrations, `LobbyServices.Activate`
+creates every singleton it registers (some subscribe to events in their constructors), and
+`LobbyServices.BindStaticInstances` holds the transitional `X.Instance` assignments, which
+3f deletes. Tests build modules, connections and the protocol through `TestLobby`; it still
 hands out the shared `X.Instance`s and becomes a per-test graph when the remaining
 managers are converted. Tests of a converted manager already build their own.
 
@@ -344,7 +349,11 @@ tasks become hosted services with a cancellation token tied to shutdown.
 **3f. Delete the shims.** Remove static forwarders, `Instance` and
 `BindStaticInstances`, rename `*Core` back, drop the explicit interface implementations;
 `ClientNotifier.Ambient`, `Get`/`Set`/`Reset` and `ClientNotifierScope` go with them.
-Prometheus metric objects stay static (they cannot be registered twice).
+`LobbyServices.Activate` stays: it, not `BindStaticInstances`, is what creates the services
+that subscribe in their constructors before any event is raised (with 3e it becomes a
+hosted service's `StartAsync`). Prometheus metric objects stay static (they cannot be
+registered twice); their before-collect callbacks are registered in `LobbyMetrics`, for
+the container's instances, so they do not depend on `Instance`.
 
 Scope notes:
 - `DB.Get()`: a class converted in 3c/3d takes the DAOs it uses through its constructor.
@@ -401,6 +410,13 @@ Scope notes:
 - A manager changes its state under its lock and notifies (events, `IClientNotifier`)
   after releasing it, once the change is complete. A notification runs code that may call
   back into the manager, and it must not find the state half-changed (plan 16's defect).
+- A service that subscribes to another service's events in its constructor is registered
+  as a singleton in `LobbyServices.AddLobbyServices`, so that `LobbyServices.Activate`
+  creates it; otherwise it misses every event raised before something first resolves it.
+- Nothing but `LobbyMetrics.Register` calls `AddBeforeCollectCallback` (a callback cannot
+  be removed). A class with metrics to refresh before a scrape gets an `internal
+  CollectMetrics()`, which `LobbyMetrics` calls on the container's instance and tests call
+  directly.
 
 ## G. Decisions from completed stages still worth knowing
 

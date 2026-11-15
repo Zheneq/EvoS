@@ -60,41 +60,39 @@ namespace CentralServer.LobbyServer.Session
         public event Action<long> OnSessionStarting;
         public event Action<long> OnSessionEnded;
 
-        private static readonly Gauge LobbySize = Metrics
+        internal static readonly Gauge LobbySize = Metrics
             .CreateGauge(
                 "evos_lobby_size",
                 "Number of people in the lobby.");
 
-        private static readonly Gauge ClientVersions = Metrics
+        internal static readonly Gauge ClientVersions = Metrics
             .CreateGauge(
                 "evos_lobby_client_branch",
                 "How many players currently online use which branch of the client.",
                 "branch");
 
-        public SessionManager()
+        // Called before each scrape, see LobbyMetrics
+        internal void CollectMetrics()
         {
-            Metrics.DefaultRegistry.AddBeforeCollectCallback(() =>
+            LobbySize.Set(GetOnlinePlayersCore().Count());
+
+            Dictionary<string, int> branches = SessionInfos
+                .Values
+                .GroupBy(s => s.session.BuildVersionInfo.Branch)
+                .ToDictionary(g => g.Key, g => g.Count());
+
+            var branchesToClear = ClientVersions
+                .GetAllLabelValues()
+                .Where(label => !branches.ContainsKey(label[0]));
+            foreach (var branch in branchesToClear)
             {
-                LobbySize.Set(GetOnlinePlayersCore().Count());
+                ClientVersions.WithLabels(branch).Set(0);
+            }
 
-                Dictionary<string, int> branches = SessionInfos
-                    .Values
-                    .GroupBy(s => s.session.BuildVersionInfo.Branch)
-                    .ToDictionary(g => g.Key, g => g.Count());
-
-                var branchesToClear = ClientVersions
-                    .GetAllLabelValues()
-                    .Where(label => !branches.ContainsKey(label[0]));
-                foreach (var branch in branchesToClear)
-                {
-                    ClientVersions.WithLabels(branch).Set(0);
-                }
-
-                foreach (var (branch, count) in branches)
-                {
-                    ClientVersions.WithLabels(branch).Set(count);
-                }
-            });
+            foreach (var (branch, count) in branches)
+            {
+                ClientVersions.WithLabels(branch).Set(count);
+            }
         }
 
         // -----------------------------------------------------------------------

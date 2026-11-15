@@ -39,4 +39,7 @@ Deployed separately; talks to the Admin API.
 
 Prometheus metrics are embedded throughout via static `Metrics.CreateGauge/Summary`
 (`SessionManager`, `GameManager`, `LobbyServerProtocol`, `MetricsUtils`), plus a
-`KestrelMetricServer` on `MetricsPort` (1234).
+`KestrelMetricServer` on `MetricsPort` (1234). The gauges that are refreshed before each
+scrape (lobby size and client branches, running games, queue sizes) are set by the
+services' `CollectMetrics()`, which `LobbyMetrics.Register` hooks up once at startup for
+the container's instances.

@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Runtime.CompilerServices;
 using CentralServer.BridgeServer;
 using CentralServer.LobbyServer;
@@ -14,6 +15,7 @@ public static class LobbyServices
 {
     public static IServiceCollection AddLobbyServices(this IServiceCollection services)
     {
+        int first = services.Count;
         // DB still creates the DAOs; the container hands out the same instances
         services.AddSingleton(_ => DB.Get().AccountDao);
         services.AddSingleton(_ => DB.Get().MatchHistoryDao);
@@ -27,8 +29,30 @@ public static class LobbyServices
         services.AddSingleton<IMatchmakingManager, MatchmakingManager>();
         services.AddSingleton<IClientNotifier, SessionManagerClientNotifier>();
         services.AddTransient<LobbyServerProtocol>();
+
+        // For Activate: the provider cannot list its registrations, and the collection may hold other services too
+        Type[] singletons = services
+            .Skip(first)
+            .Where(descriptor => descriptor.Lifetime == ServiceLifetime.Singleton)
+            .Select(descriptor => descriptor.ServiceType)
+            .ToArray();
+        services.AddSingleton(new LobbySingletons(singletons));
         return services;
     }
+
+    // Creates every singleton AddLobbyServices registers. Some of them subscribe to other services' events in their
+    // constructors, and the container creates a singleton on its first resolve, so one that nothing has resolved yet
+    // misses every event raised until then: a session started before the group registry exists gets no solo group.
+    // Call right after building the container.
+    public static void Activate(IServiceProvider services)
+    {
+        foreach (Type singleton in services.GetRequiredService<LobbySingletons>().ServiceTypes)
+        {
+            services.GetRequiredService(singleton);
+        }
+    }
+
+    private sealed record LobbySingletons(Type[] ServiceTypes);
 
     // Points the transitional static Instances at the container's singletons.
     // TODO remove these statics, rely on DI

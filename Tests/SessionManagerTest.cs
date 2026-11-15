@@ -36,9 +36,13 @@ public class SessionManagerTest(ITestOutputHelper output) : EvosTest(output)
     // Logs in the way the directory server (CreateSession) and LoginModule (OnPlayerConnect) do
     private RecordingClientConnection Login(long accountId) => Login(_lobby.Sessions, accountId);
 
-    private RecordingClientConnection Login(ISessionRegistry sessions, long accountId)
+    private RecordingClientConnection Login(ISessionRegistry sessions, long accountId, string? buildVersion = null)
     {
-        LobbySessionInfo session = sessions.CreateSession(accountId, null, IPAddress.Loopback, hasLiveGame: false);
+        LobbySessionInfo session = sessions.CreateSession(
+            accountId,
+            buildVersion is null ? null : new LobbySessionInfo { BuildVersion = buildVersion },
+            IPAddress.Loopback,
+            hasLiveGame: false);
         RecordingClientConnection conn = _lobby.Connect(accountId);
         sessions.OnPlayerConnect(conn, new RegisterGameClientRequest
         {
@@ -221,5 +225,25 @@ public class SessionManagerTest(ITestOutputHelper output) : EvosTest(output)
 
         Assert.Equal(new[] { accountId }, ended);
         Assert.Equal(1, conn.CloseConnectionCalls);
+    }
+
+    // ---- Metrics ----
+
+    [Fact]
+    public void CollectMetrics_CountsConnectedPlayersPerClientBranch()
+    {
+        SessionManager.ClientVersions.WithLabels("gone").Set(1); // nobody online uses it any more
+        Login(_sessions, MakeAccount(9_100_020), "AtlasReactor-1-2_1.2.3-beta");
+        Login(_sessions, MakeAccount(9_100_021), "AtlasReactor-1-2_1.2.3-beta");
+        Login(_sessions, MakeAccount(9_100_022), "AtlasReactor-1-2");
+        // Still logging in: not online yet
+        ((ISessionRegistry)_sessions).CreateSession(MakeAccount(9_100_023), null, IPAddress.Loopback, hasLiveGame: false);
+
+        _sessions.CollectMetrics();
+
+        Assert.Equal(3, SessionManager.LobbySize.Value);
+        Assert.Equal(2, SessionManager.ClientVersions.WithLabels("beta").Value);
+        Assert.Equal(1, SessionManager.ClientVersions.WithLabels("vanilla").Value);
+        Assert.Equal(0, SessionManager.ClientVersions.WithLabels("gone").Value);
     }
 }

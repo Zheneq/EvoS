@@ -350,4 +350,27 @@ public class MatchmakingQueueTest : EvosTest
 
         Assert.Equal(selected, queue.FilterSubTypeMask(group, selected));
     }
+
+    // ---- Metrics ----
+
+    [Fact]
+    public void CollectMetrics_SetsQueueSizePerSubTypeAndTotal()
+    {
+        MatchmakingQueue queue = CoopQueue();
+        Enqueue(queue, MakeGroup(Mask(queue, CoopWithHumans), A, B));
+        Enqueue(queue, MakeGroup(Mask(queue, CoopWithHumans, SingleGroupVsBots), C));
+
+        queue.CollectMetrics();
+
+        Assert.Equal(3, CoopQueueSize(CoopWithHumans));
+        Assert.Equal(1, CoopQueueSize(SingleGroupVsBots));
+        Assert.Equal(0, CoopQueueSize(AllFourCharacters));
+        Assert.Equal(3, CoopQueueSize("Total"));
+    }
+
+    // The gauge is process-wide; only this class collects the queue metrics in tests
+    private static double CoopQueueSize(string subType)
+    {
+        return MatchmakingQueue.QueueSize.WithLabels(nameof(GameType.Coop), subType).Value;
+    }
 }

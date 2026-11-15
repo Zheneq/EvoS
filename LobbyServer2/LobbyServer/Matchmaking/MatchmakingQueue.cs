@@ -53,7 +53,7 @@ namespace CentralServer.LobbyServer.Matchmaking
                 "evos_matchmaking_time_seconds",
                 "Time spent in matchmaking routine last time.",
                 LabelNames);
-        private static readonly Gauge QueueSize = Metrics
+        internal static readonly Gauge QueueSize = Metrics
             .CreateGauge(
                 "evos_matchmaking_queue_size",
                 "Number of people in the queue.",
@@ -180,22 +180,23 @@ namespace CentralServer.LobbyServer.Matchmaking
             Matchmakers = MatchmakingQueueInfo.GameConfig.SubTypes
                 .ToDictionary(st => st.LocalizedName, MatchmakerFactory);
 
-            Metrics.DefaultRegistry.AddBeforeCollectCallback(() =>
-            {
-                for (int i = 0; i < SubTypeCount; i++)
-                {
-                    GameSubType subType = GetSubType(i);
-                    M(QueueSize, subType).Set(GetRawPlayerCount(i));
-                }
-
-                M(QueueSize).Set(GetPlayerCount());
-            });
-            
             foreach (GameSubType subType in MatchmakingQueueInfo.GameConfig.SubTypes)
             {
                 M(PredictedChances, subType).Publish();
             }
             M(PredictedChances).Publish();
+        }
+
+        // Called before each scrape, through MatchmakingManager.CollectMetrics
+        internal void CollectMetrics()
+        {
+            for (int i = 0; i < SubTypeCount; i++)
+            {
+                GameSubType subType = GetSubType(i);
+                M(QueueSize, subType).Set(GetRawPlayerCount(i));
+            }
+
+            M(QueueSize).Set(GetPlayerCount());
         }
 
         private Matchmaker MatchmakerFactory(GameSubType st)

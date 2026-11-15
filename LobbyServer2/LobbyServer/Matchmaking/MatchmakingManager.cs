@@ -336,5 +336,14 @@ namespace CentralServer.LobbyServer.Matchmaking
                 UpdateSelectedSubTypes(groupInfo);
             }
         }
+
+        // Called before each scrape, see LobbyMetrics
+        internal void CollectMetrics()
+        {
+            foreach (MatchmakingQueue queue in _queues.Values)
+            {
+                queue.CollectMetrics();
+            }
+        }
     }
 }
