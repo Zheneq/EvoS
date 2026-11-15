@@ -122,9 +122,6 @@ namespace CentralServer.LobbyServer.Session
         public static LobbySessionInfo GetSessionInfo(long accountId)
             => Instance.GetSessionInfoCore(accountId);
 
-        public static long? GetOnlinePlayerByHandle(string handle)
-            => Instance.GetOnlinePlayerByHandleCore(handle);
-
         public static long? GetOnlinePlayerByHandleOrUsername(string handleOrUsername)
             => Instance.GetOnlinePlayerByHandleOrUsernameCore(handleOrUsername);
 
@@ -171,9 +168,6 @@ namespace CentralServer.LobbyServer.Session
 
         IEnumerable<long> ISessionRegistry.GetOnlinePlayers()
             => GetOnlinePlayersCore();
-
-        long? ISessionRegistry.GetOnlinePlayerByHandle(string handle)
-            => GetOnlinePlayerByHandleCore(handle);
 
         long? ISessionRegistry.GetOnlinePlayerByHandleOrUsername(string handleOrUsername)
             => GetOnlinePlayerByHandleOrUsernameCore(handleOrUsername);
@@ -283,7 +277,7 @@ namespace CentralServer.LobbyServer.Session
             return sessionInfo?.session;
         }
 
-        private long? GetOnlinePlayerByHandleCore(string handle)
+        public long? GetOnlinePlayerByHandle(string handle)
         {
             return SessionInfos.Values.FirstOrDefault(si => si.session?.Handle == handle)?.session?.AccountId;
         }
