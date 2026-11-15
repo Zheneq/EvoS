@@ -45,5 +45,7 @@ public static class ClientNotifier
 
         public void BroadcastRefreshGroup(long accountId, bool resetReadyState) =>
             Get().BroadcastRefreshGroup(accountId, resetReadyState);
+
+        public void RefreshGroup(long accountId) => Get().RefreshGroup(accountId);
     }
 }

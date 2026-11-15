@@ -55,6 +55,7 @@ public class ClientNotifierTest(ITestOutputHelper output) : EvosTest(output)
             notifier.SendSystemMessage(999, sysMsg);
             notifier.MarkFriendListForUpdate(999);
             notifier.BroadcastRefreshGroup(999, true);
+            notifier.RefreshGroup(999);
         });
 
         Assert.Null(ex);

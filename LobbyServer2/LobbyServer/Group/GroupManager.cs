@@ -573,8 +573,10 @@ namespace CentralServer.LobbyServer.Group
 
         private void OnLeaveGroup(long accountId)
         {
-            // The player is in no group yet, so this refreshes only them
-            _notifier.BroadcastRefreshGroup(accountId, false);
+            // The player has no group here. Nothing called from this method may look their group up through
+            // GetPlayerGroup: it would create a solo group for them while the operation in progress is about to
+            // add them to one.
+            _notifier.RefreshGroup(accountId);
             _notifier.MarkFriendListForUpdate(accountId);
         }
 

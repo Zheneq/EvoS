@@ -27,6 +27,9 @@ internal sealed class SessionManagerClientNotifier(ISessionRegistry sessionRegis
     public void BroadcastRefreshGroup(long accountId, bool resetReadyState) =>
         sessionRegistry.GetClientConnection(accountId)?.BroadcastRefreshGroup(resetReadyState);
 
+    public void RefreshGroup(long accountId) =>
+        sessionRegistry.GetClientConnection(accountId)?.RefreshGroup();
+
     public void RefreshFriendList(long accountId) =>
         sessionRegistry.GetClientConnection(accountId)?.RefreshFriendList();
 }

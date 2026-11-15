@@ -27,8 +27,14 @@ public interface IClientNotifier
     /// </summary>
     void RefreshFriendList(long accountId);
     /// <summary>
-    /// Delegates to <see cref="LobbyServerProtocol.BroadcastRefreshGroup"/>.
+    /// Delegates to <see cref="LobbyServerProtocol.BroadcastRefreshGroup"/>: looks the account's group up and
+    /// sends the group update to every member. The lookup creates a solo group for an online account that has none.
     /// <paramref name="resetReadyState"/> is required (no default) — intent must be explicit at call sites.
     /// </summary>
     void BroadcastRefreshGroup(long accountId, bool resetReadyState);
+    /// <summary>
+    /// Sends the group update to this account only. Delegates to <see cref="LobbyServerProtocol.RefreshGroup"/>,
+    /// which reads the account's group without creating one, so it is safe for an account that has no group.
+    /// </summary>
+    void RefreshGroup(long accountId);
 }

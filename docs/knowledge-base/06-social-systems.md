@@ -20,7 +20,9 @@ manager refreshes the group with a ready-state reset. (Until 2026-11-14 a promot
 re-filtered the sub types, so a queued group stayed queued when the mask did not change.)
 Client notifications go out through `IClientNotifier` (friend list and group refreshes,
 system messages); a connection refreshing its group reads it back from the group
-registry. The notifications for the leave half of a move are sent before the player is
+registry. The player who left is refreshed alone (`IClientNotifier.RefreshGroup`): they
+have no group at that point, and `BroadcastRefreshGroup` would look it up through
+`GetPlayerGroup`, which creates one. The notifications for the leave half of a move are sent before the player is
 added to their new group, and under the group lock when the move is a join. A member's ready flag is cleared by `GroupInfo.RemovePlayer`, so it never
 carries over into the next group. (Until 2026-11-14 the manager called
 `OnJoinGroup`/`OnLeaveGroup`/`OnGroupDisbanded` on the connection, which also cleared the
@@ -50,10 +52,11 @@ each member's connection):
 
 Known defects (doc 12, B9; plans 16–17 in `docs/plans/`):
 
-- Joining or leaving a group currently throws. The refresh sent to the leaving player
-  (`BroadcastRefreshGroup`) looks their group up while they have none, and
+- Fixed 2026-11-15 (plan 16): joining or leaving a group threw. The refresh sent to the
+  leaving player (`BroadcastRefreshGroup`) looked their group up while they had none, and
   `GetPlayerGroup` creates a solo group for an online player without one — a fallback for
-  states that should not happen. The move in progress then adds the player a second time.
+  states that should not happen. The move in progress then added the player a second
+  time. The leaving player is now refreshed with `RefreshGroup`, which creates nothing.
 - A kick only removes the player from the group. They have no group until that fallback
   creates one, with an error in the log. This is a bug, not the design: a kicked player
   should be moved straight into a solo group.

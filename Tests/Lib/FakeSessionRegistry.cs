@@ -8,12 +8,12 @@ namespace Tests.Lib;
 
 /// <summary>
 /// Session registry for tests that build a manager of their own: a player is online from
-/// <see cref="StartSession"/> on, with a <see cref="RecordingClientConnection"/>. Logging in, disconnecting and
-/// broadcasting are not supported.
+/// <see cref="StartSession(long)"/> on, with a <see cref="RecordingClientConnection"/> or a connection the test
+/// passes in. Logging in, disconnecting and broadcasting are not supported.
 /// </summary>
 public class FakeSessionRegistry : ISessionRegistry
 {
-    private readonly Dictionary<long, RecordingClientConnection> _connections = new();
+    private readonly Dictionary<long, IClientConnection> _connections = new();
 
     public event Action<long>? OnSessionStarting;
 
@@ -21,11 +21,25 @@ public class FakeSessionRegistry : ISessionRegistry
     /// Starts a session the way a login does: raises <see cref="OnSessionStarting"/>, then registers the
     /// connection (replacing the player's previous one).
     /// </summary>
-    public RecordingClientConnection StartSession(long accountId)
+    public RecordingClientConnection StartSession(long accountId) =>
+        StartSession(new RecordingClientConnection { AccountId = accountId });
+
+    /// <inheritdoc cref="StartSession(long)"/>
+    /// <remarks>The session is for <paramref name="conn"/>'s account, which the connection must know already.</remarks>
+    public T StartSession<T>(T conn) where T : IClientConnection
     {
-        OnSessionStarting?.Invoke(accountId);
-        RecordingClientConnection conn = new() { AccountId = accountId };
-        _connections[accountId] = conn;
+        OnSessionStarting?.Invoke(conn.AccountId);
+        return Attach(conn);
+    }
+
+    /// <summary>
+    /// Registers the connection (replacing the player's previous one) without starting a session:
+    /// <see cref="OnSessionStarting"/> is not raised, so the player stays in whatever group they are in, or in none.
+    /// For setting up an online player in a given state.
+    /// </summary>
+    public T Attach<T>(T conn) where T : IClientConnection
+    {
+        _connections[conn.AccountId] = conn;
         return conn;
     }
 

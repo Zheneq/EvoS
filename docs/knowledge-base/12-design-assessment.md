@@ -145,12 +145,14 @@ dictionary because the field is not serialized.
 Found when the work of plans 01–15 was reviewed. Plans for them are in
 [`docs/plans/`](../plans/), 16–19.
 
-- **Joining or leaving a group throws** (regression, commit `e401304`).
-  `GroupManager.OnLeaveGroup` refreshes the leaving player with
+- **Joining or leaving a group threw** (regression, commit `e401304`; fixed 2026-11-15,
+  plan 16). `GroupManager.OnLeaveGroup` refreshed the leaving player with
   `IClientNotifier.BroadcastRefreshGroup`, which looks their group up through
-  `GetPlayerGroup`; that creates a solo group for an online player who has none, and the
-  join or leave in progress then adds the player a second time (`ArgumentException`, and
-  the player is left in two groups). Plan 16.
+  `GetPlayerGroup`; that created a solo group for an online player who had none, and the
+  join or leave in progress then added the player a second time (`ArgumentException`, and
+  the player was left in two groups). It now uses `IClientNotifier.RefreshGroup`, which
+  refreshes only that player and creates nothing. `GroupManagerConnectionTest` runs group
+  changes through real connections to catch this kind of re-entry.
 - **A kicked player has no group** until something looks it up and the fallback in
   `GetPlayerGroup` creates one, logging an error. Plan 17.
 - **An old socket closing after a reconnect removes the player from their group**:

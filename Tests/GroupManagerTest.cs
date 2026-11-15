@@ -212,8 +212,10 @@ public class GroupManagerTest : EvosTest
         Assert.Equal(new[] { "MemberLeftGroup" }, SystemMessages(A));
         Assert.Equal(new[] { "MemberLeftGroup" }, SystemMessages(B));
         Assert.Empty(SystemMessages(C));
-        // The leaver's client shows no group, the group's clients show it without them
-        Assert.Equal(new[] { (C, false), (A, true) }, _notifier.GroupRefreshes);
+        // The leaver's client shows no group, the group's clients show it without them. The leaver's refresh must
+        // not look their group up: they have none at this point.
+        Assert.Equal(new[] { C }, _notifier.GroupSends);
+        Assert.Equal(new[] { (A, true) }, _notifier.GroupRefreshes);
     }
 
     [Fact]
