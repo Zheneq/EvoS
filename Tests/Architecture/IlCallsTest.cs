@@ -1,4 +1,5 @@
 using System.Reflection;
+using System.Reflection.Emit;
 using CentralServer.LobbyServer;
 using EvoS.Framework.DataAccess;
 
@@ -33,6 +34,18 @@ public class IlCallsTest
         // The bodies of lambdas and async methods are methods of nested types
         Assert.Empty(UsesOfTarget(IlCalls.Of(FixtureMethod(nameof(Fixture.Lambda)))));
         Assert.Empty(UsesOfTarget(IlCalls.Of(FixtureMethod(nameof(Fixture.Async)))));
+    }
+
+    [Fact]
+    public void TellsCallsFromDelegateCreation()
+    {
+        Assert.Equal([OpCodes.Call], UsesOfTarget(nameof(Fixture.Direct)));
+        Assert.Equal([OpCodes.Ldftn], UsesOfTarget(nameof(Fixture.MethodGroup)));
+
+        static OpCode[] UsesOfTarget(string method) => IlCalls.WithOpCodes(FixtureMethod(method))
+            .Where(use => use.Member.DeclaringType == typeof(Target))
+            .Select(use => use.OpCode)
+            .ToArray();
     }
 
     [Fact]

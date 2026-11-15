@@ -61,6 +61,12 @@ public static class IlCalls
     /// <summary>The members used by this method's own body, in order, repeated as often as they are used.</summary>
     public static IEnumerable<MemberInfo> Of(MethodBase method)
     {
+        return WithOpCodes(method).Select(use => use.Member);
+    }
+
+    /// <summary>As <see cref="Of"/>, with the instruction of each use (a call or a delegate creation, say).</summary>
+    public static IEnumerable<(OpCode OpCode, MemberInfo Member)> WithOpCodes(MethodBase method)
+    {
         byte[]? il = method.GetMethodBody()?.GetILAsByteArray();
         if (il == null)
         {
@@ -88,7 +94,7 @@ public static class IlCalls
                 MemberInfo? member = method.Module.ResolveMember(token, typeArguments, methodArguments);
                 if (member != null)
                 {
-                    yield return member;
+                    yield return (opCode, member);
                 }
             }
 
