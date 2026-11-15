@@ -24,7 +24,6 @@ namespace CentralServer.BridgeServer
         public static void AddServer(BridgeServerProtocol gameServer) => Instance.AddServerCore(gameServer);
         public static void RemoveServer(string processCode) => Instance.RemoveServerCore(processCode);
         public static BridgeServerProtocol GetServer(bool custom = false) => Instance.GetServerCore(custom);
-        public static bool IsAnyServerAvailable() => Instance.IsAnyServerAvailableCore();
         public static List<BridgeServerProtocol> GetServers() => Instance.GetServersCore();
         public static BridgeServerProtocol FindServerByAddress(string address) => Instance.FindServerByAddressCore(address);
         public static bool HasOtherServerWithFingerprint(string fingerprint, string processCode) => Instance.HasOtherServerWithFingerprintCore(fingerprint, processCode);
@@ -35,7 +34,6 @@ namespace CentralServer.BridgeServer
         void IServerPool.AddServer(BridgeServerProtocol gameServer) => AddServerCore(gameServer);
         void IServerPool.RemoveServer(string processCode) => RemoveServerCore(processCode);
         BridgeServerProtocol IServerPool.GetServer(bool custom) => GetServerCore(custom);
-        bool IServerPool.IsAnyServerAvailable() => IsAnyServerAvailableCore();
         List<BridgeServerProtocol> IServerPool.GetServers() => GetServersCore();
         BridgeServerProtocol IServerPool.FindServerByAddress(string address) => FindServerByAddressCore(address);
         bool IServerPool.HasOtherServerWithFingerprint(string fingerprint, string processCode) => HasOtherServerWithFingerprintCore(fingerprint, processCode);
@@ -121,7 +119,7 @@ namespace CentralServer.BridgeServer
             return _serverPool.Values.Count(server => server.IsAvailable()) > LobbyConfiguration.GetServerReserveSize();
         }
 
-        private bool IsAnyServerAvailableCore()
+        public bool IsAnyServerAvailable()
         {
             lock (_serverPool)
             {
