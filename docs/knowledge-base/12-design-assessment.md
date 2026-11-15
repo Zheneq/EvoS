@@ -176,10 +176,12 @@ Found when the work of plans 01–15 was reviewed. Plans for them are in
   group lock and notify afterwards; the fallback stays, and runs only on a state that is
   really broken. `GroupManagerInvariantTest` checks this with a notifier that looks the
   group up from every method.
-- **Leftovers in converted managers**: `Elo.UpdateConfidence` writes through `DB.Get()`.
-  Plan 18, which has already moved the ready-state refresh in
-  `MatchmakingManager.UpdateSelectedSubTypes` to the notifier, `GroupManager`'s online
-  checks to the session registry and its request expiry to the injected clock.
+- **Leftovers in converted managers** (fixed 2026-11-15, plan 18), which tests could not
+  observe or control: `MatchmakingManager.UpdateSelectedSubTypes` refreshed through the
+  leader's connection, `GroupManager` asked the notifier whether a player is online and
+  read `DateTime.UtcNow` for request expiry, and `Elo.UpdateConfidence` wrote through
+  `DB.Get()`. They now use the notifier, the session registry, the injected clock and the
+  account updater `Elo` is given.
 - **Startup depends on resolution order, and metric callbacks are registered per
   instance**: managers subscribe to each other's events in their constructors, which works
   only because `BindStaticInstances` resolves them all; `SessionManager` and

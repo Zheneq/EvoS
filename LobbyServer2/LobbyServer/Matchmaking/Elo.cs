@@ -58,7 +58,8 @@ public static class Elo
                     conf,
                     now,
                     accountProvider,
-                    matchHistoryProvider);
+                    matchHistoryProvider,
+                    accountUpdater);
             }
             int result = gameSummary.GameResult == GameResult.TeamAWon ? 1 : 0;
             float eloChange = GetEloChange(teamA, teamB, conf, result);
@@ -74,7 +75,8 @@ public static class Elo
         MatchmakingConfiguration conf,
         DateTime now,
         IAccountProvider accountProvider,
-        IMatchHistoryProvider matchHistoryProvider)
+        IMatchHistoryProvider matchHistoryProvider,
+        IAccountUpdater accountUpdater)
     {
         PersistedAccountData account = accountProvider(player.AccountId);
         List<PersistedCharacterMatchData> matches = matchHistoryProvider(player.AccountId);
@@ -115,7 +117,7 @@ public static class Elo
                  $"{currentConfLevel} -> {Math.Max(0, currentConfLevel + confidenceLevelDelta)}");
         
         account.ExperienceComponent.EloValues.ApplyDelta(player.EloKey, 0, confidenceLevelDelta);
-        DB.Get().AccountDao.UpdateExperienceComponent(account);
+        accountUpdater(account);
     }
 
     public static float GetTeamElo(List<MatchPlayerData> team)

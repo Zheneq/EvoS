@@ -221,6 +221,34 @@ public class EloTest(ITestOutputHelper output) : EvosTest(output)
     // --- confidence update logic ---
 
     [Fact]
+    public void Confidence_SavedThroughUpdater()
+    {
+        // Both players drop from confidence=2 to 0 (no match history), then their elo changes
+        var p1 = MakePlayer(1, "P1", 1500f, 2);
+        var p2 = MakePlayer(2, "P2", 1500f, 2);
+        List<(long AccountId, float Elo, int Confidence)> saved = [];
+
+        Elo.OnGameEnded(
+            MakeGameInfo(GameType.PvP),
+            MakeSummary(GameResult.TeamAWon, [p1.AccountId], [p2.AccountId]),
+            [MakeMatchPlayerData(p1), MakeMatchPlayerData(p2)],
+            DefaultConf(),
+            DateTime.UtcNow,
+            id => id == p1.AccountId ? p1 : p2,
+            _ => [],
+            account =>
+            {
+                account.ExperienceComponent.EloValues.GetElo(EloKey, out float elo, out int confidence);
+                saved.Add((account.AccountId, elo, confidence));
+            });
+
+        // The new confidence, saved before the elo changes
+        Assert.Equal(new[] { (p1.AccountId, 1500f, 0), (p2.AccountId, 1500f, 0) }, saved.Take(2));
+        // Then the elo change
+        Assert.Equal(new[] { p1.AccountId, p2.AccountId }, saved.Skip(2).Select(s => s.AccountId));
+    }
+
+    [Fact]
     public void Confidence_NoHistory_DropsToZero()
     {
         // Player starts at confidence=2, no match history → delta=-100 → clamped to 0
