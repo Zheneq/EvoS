@@ -217,7 +217,7 @@ public class GroupModuleTest : EvosTest
     {
         FakeSessionRegistry sessions = new();
         RecordingClientNotifier notifier = new();
-        IGroupRegistry groups = new GroupManager(sessions, notifier, Mock.Of<AccountDao>());
+        IGroupRegistry groups = new GroupManager(sessions, notifier, Mock.Of<AccountDao>(), TimeProvider.System);
         foreach (long accountId in new[] { Leader, Member, Kicked })
         {
             sessions.StartSession(new RecordingClientConnection { AccountId = accountId, Handle = $"player#{accountId}" });

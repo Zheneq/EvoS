@@ -176,10 +176,10 @@ Found when the work of plans 01–15 was reviewed. Plans for them are in
   group lock and notify afterwards; the fallback stays, and runs only on a state that is
   really broken. `GroupManagerInvariantTest` checks this with a notifier that looks the
   group up from every method.
-- **Leftovers in converted managers**: `GroupManager` reads `DateTime.UtcNow` for request
-  expiry; `Elo.UpdateConfidence` writes through `DB.Get()`. Plan 18, which has already moved
-  the ready-state refresh in `MatchmakingManager.UpdateSelectedSubTypes` to the notifier and
-  `GroupManager`'s online checks to the session registry.
+- **Leftovers in converted managers**: `Elo.UpdateConfidence` writes through `DB.Get()`.
+  Plan 18, which has already moved the ready-state refresh in
+  `MatchmakingManager.UpdateSelectedSubTypes` to the notifier, `GroupManager`'s online
+  checks to the session registry and its request expiry to the injected clock.
 - **Startup depends on resolution order, and metric callbacks are registered per
   instance**: managers subscribe to each other's events in their constructors, which works
   only because `BindStaticInstances` resolves them all; `SessionManager` and
@@ -375,8 +375,8 @@ Scope notes:
 
 - `ILobbyModule.OnDisconnect`; `HandleClose` cleanup moves to the owning modules.
 - Connection holds its protocol version (B8).
-- `TimeProvider` in the remaining time-dependent code (session expiry, group request
-  expiry, start-flow delays); replace `async void`.
+- `TimeProvider` in the remaining time-dependent code (session expiry, start-flow delays);
+  replace `async void`.
 - One concurrency idiom per structure; document the `SessionManager` invariant.
 - Configs: cache game sub types, make `Bans` a real field of the server-side sub type
   model, migrate loaders onto `ReloadableConfig`, inject config objects.

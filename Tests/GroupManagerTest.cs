@@ -3,6 +3,7 @@ using EvoS.Framework;
 using EvoS.Framework.DataAccess.Daos;
 using EvoS.Framework.Network.NetworkMessages;
 using EvoS.Framework.Network.Static;
+using Microsoft.Extensions.Time.Testing;
 using Moq;
 using Tests.Lib;
 using Xunit.Abstractions;
@@ -11,7 +12,8 @@ namespace Tests;
 
 /// <summary>
 /// Tests for <see cref="GroupManager"/>, each on a manager of its own with a <see cref="FakeSessionRegistry"/>, a
-/// <see cref="RecordingClientNotifier"/> and accounts kept by the test, so that they share no state with other tests.
+/// <see cref="RecordingClientNotifier"/>, a fake clock and accounts kept by the test, so that they share no state with
+/// other tests.
 /// System messages name players by handle, which <see cref="GroupMessages"/> still looks up in the global DB, so the
 /// tests check the messages' terms, not their arguments.
 /// </summary>
@@ -21,10 +23,12 @@ public class GroupManagerTest : EvosTest
     private const long B = 2;
     private const long C = 3;
 
-    // A request expires 10 seconds after its expiration time, so this one has expired from the start
-    private static readonly TimeSpan Expired = TimeSpan.FromMinutes(-1);
-    private static readonly TimeSpan NotExpired = TimeSpan.FromMinutes(1);
+    // The expiration time the requests are created with, and the padding after it during which a request can still be
+    // answered
+    private static readonly TimeSpan Timeout = TimeSpan.FromMinutes(1);
+    private static readonly TimeSpan Padding = TimeSpan.FromSeconds(10);
 
+    private readonly FakeTimeProvider _time = new(new DateTimeOffset(2026, 1, 1, 12, 0, 0, TimeSpan.Zero));
     private readonly FakeSessionRegistry _sessions = new();
     private readonly RecordingClientNotifier _notifier = new();
     private readonly Dictionary<long, PersistedAccountData> _accounts = new();
@@ -36,7 +40,7 @@ public class GroupManagerTest : EvosTest
         accounts
             .Setup(dao => dao.GetAccount(It.IsAny<long>()))
             .Returns((long accountId) => _accounts[accountId]);
-        _groups = new GroupManager(_sessions, _notifier, accounts.Object);
+        _groups = new GroupManager(_sessions, _notifier, accounts.Object, _time);
     }
 
     // GetGroupInfo needs the account's last character
@@ -377,12 +381,18 @@ public class GroupManagerTest : EvosTest
 
     // ---- Group requests ----
 
+    // Just past the padding of the requests created until now
+    private void ExpireRequests()
+    {
+        _time.Advance(Timeout + Padding + TimeSpan.FromTicks(1));
+    }
+
     [Fact]
     public void GroupRequest_PoppedOnce()
     {
         GroupInfo group = MakeGroup(A);
         long requestId = _groups.CreateGroupRequest(
-            A, B, group.GroupId, GroupConfirmationRequest.JoinType.InviteToFormGroup, NotExpired);
+            A, B, group.GroupId, GroupConfirmationRequest.JoinType.InviteToFormGroup, Timeout);
 
         GroupRequestInfo request = _groups.PopGroupRequest(requestId);
 
@@ -399,7 +409,18 @@ public class GroupManagerTest : EvosTest
     public void GroupRequest_NonExistingGroup_Throws()
     {
         Assert.Throws<ArgumentException>(() => _groups.CreateGroupRequest(
-            A, B, 1_000, GroupConfirmationRequest.JoinType.InviteToFormGroup, NotExpired));
+            A, B, 1_000, GroupConfirmationRequest.JoinType.InviteToFormGroup, Timeout));
+    }
+
+    [Fact]
+    public void GroupRequest_EndOfPadding_Popped()
+    {
+        GroupInfo group = MakeGroup(A);
+        long requestId = _groups.CreateGroupRequest(
+            A, B, group.GroupId, GroupConfirmationRequest.JoinType.InviteToFormGroup, Timeout);
+        _time.Advance(Timeout + Padding);
+
+        Assert.NotNull(_groups.PopGroupRequest(requestId));
     }
 
     [Fact]
@@ -407,17 +428,19 @@ public class GroupManagerTest : EvosTest
     {
         GroupInfo group = MakeGroup(A);
         long requestId = _groups.CreateGroupRequest(
-            A, B, group.GroupId, GroupConfirmationRequest.JoinType.InviteToFormGroup, Expired);
+            A, B, group.GroupId, GroupConfirmationRequest.JoinType.InviteToFormGroup, Timeout);
+        ExpireRequests();
 
         Assert.Null(_groups.PopGroupRequest(requestId));
     }
 
     [Fact]
-    public void PingGroupRequests_NotExpired_Kept()
+    public void PingGroupRequests_EndOfPadding_Kept()
     {
         GroupInfo group = MakeGroup(A);
         long requestId = _groups.CreateGroupRequest(
-            A, B, group.GroupId, GroupConfirmationRequest.JoinType.InviteToFormGroup, NotExpired);
+            A, B, group.GroupId, GroupConfirmationRequest.JoinType.InviteToFormGroup, Timeout);
+        _time.Advance(Timeout + Padding);
 
         _groups.PingGroupRequests();
 
@@ -429,7 +452,8 @@ public class GroupManagerTest : EvosTest
     public void PingGroupRequests_ExpiredInvitation_TellsInviterOnce()
     {
         GroupInfo group = MakeGroup(A);
-        _groups.CreateGroupRequest(A, B, group.GroupId, GroupConfirmationRequest.JoinType.InviteToFormGroup, Expired);
+        _groups.CreateGroupRequest(A, B, group.GroupId, GroupConfirmationRequest.JoinType.InviteToFormGroup, Timeout);
+        ExpireRequests();
 
         _groups.PingGroupRequests();
         _groups.PingGroupRequests();
@@ -443,7 +467,8 @@ public class GroupManagerTest : EvosTest
     public void PingGroupRequests_ExpiredRequestToOfflineLeader_TellsRequesterLeaderLoggedOff()
     {
         GroupInfo group = MakeGroup(A);
-        _groups.CreateGroupRequest(B, A, group.GroupId, GroupConfirmationRequest.JoinType.RequestToJoinGroup, Expired);
+        _groups.CreateGroupRequest(B, A, group.GroupId, GroupConfirmationRequest.JoinType.RequestToJoinGroup, Timeout);
+        ExpireRequests();
 
         _groups.PingGroupRequests();
 
@@ -457,7 +482,8 @@ public class GroupManagerTest : EvosTest
     {
         GroupInfo group = MakeGroup(A);
         _sessions.Attach(new RecordingClientConnection { AccountId = A });
-        _groups.CreateGroupRequest(B, A, group.GroupId, GroupConfirmationRequest.JoinType.RequestToJoinGroup, Expired);
+        _groups.CreateGroupRequest(B, A, group.GroupId, GroupConfirmationRequest.JoinType.RequestToJoinGroup, Timeout);
+        ExpireRequests();
 
         _groups.PingGroupRequests();
 

@@ -41,7 +41,7 @@ public class GroupManagerInvariantTest : EvosTest
                 TestAccountHelper.MakeAccount(accountId, $"groupinv{accountId}", 1500, 0, "elo"));
         }
         _notifier = new LookupNotifier(_sessions);
-        _groups = new GroupManager(_sessions, _notifier, DB.Get().AccountDao);
+        _groups = new GroupManager(_sessions, _notifier, DB.Get().AccountDao, TimeProvider.System);
         _notifier.Groups = _groups;
     }
 
@@ -232,7 +232,8 @@ public class GroupManagerInvariantTest : EvosTest
     public async Task Fallback_LookupsDuringMoves_NeverRun()
     {
         FakeSessionRegistry sessions = new();
-        IGroupRegistry groups = new GroupManager(sessions, new RecordingClientNotifier(), DB.Get().AccountDao);
+        IGroupRegistry groups = new GroupManager(
+            sessions, new RecordingClientNotifier(), DB.Get().AccountDao, TimeProvider.System);
         groups.CreateGroup(A);
         groups.CreateGroup(B);
         long groupId = groups.GetGroupID(A);

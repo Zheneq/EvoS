@@ -30,6 +30,7 @@ namespace CentralServer.LobbyServer.Group
 
         public bool IsInvitation => JoinType == GroupConfirmationRequest.JoinType.InviteToFormGroup;
 
-        public bool HasExpiredPadded => Expiration.AddSeconds(10) < DateTime.UtcNow;
+        // A grace period on top of the expiration time
+        public bool HasExpiredPadded(DateTime now) => Expiration.AddSeconds(10) < now;
     }
 }

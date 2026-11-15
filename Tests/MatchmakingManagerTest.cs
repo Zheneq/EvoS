@@ -39,7 +39,7 @@ public class MatchmakingManagerTest : EvosTest
     public MatchmakingManagerTest(ITestOutputHelper output) : base(output)
     {
         AccountDao accounts = Mock.Of<AccountDao>();
-        _groups = new GroupManager(_sessions, _notifier, accounts);
+        _groups = new GroupManager(_sessions, _notifier, accounts, _time);
         _matchmaking = new MatchmakingManager(_sessions, _groups, _penalties.Object, new QueuePriorityManager(_time),
             Mock.Of<IGameRegistry>(), new FakeServerPool(), _notifier, accounts, Mock.Of<MatchHistoryDao>(), _time);
     }

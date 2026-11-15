@@ -37,7 +37,7 @@ public class GroupManagerConnectionTest : EvosTest
             MakeAccount(accountId);
         }
         _notifier = new SessionManagerClientNotifier(_sessions);
-        _groups = new GroupManager(_sessions, _notifier, DB.Get().AccountDao);
+        _groups = new GroupManager(_sessions, _notifier, DB.Get().AccountDao, TimeProvider.System);
     }
 
     // In the global DB, where system messages and log lines look the handle up.

@@ -47,7 +47,7 @@ public class MatchmakingQueueTest : EvosTest
             .Setup(dao => dao.GetAccount(It.IsAny<long>()))
             .Returns((long accountId) => _accounts.GetValueOrDefault(accountId));
         _accountDao = accounts.Object;
-        _groups = new GroupManager(new FakeSessionRegistry(), new RecordingClientNotifier(), _accountDao);
+        _groups = new GroupManager(new FakeSessionRegistry(), new RecordingClientNotifier(), _accountDao, _time);
         _priority = new QueuePriorityManager(_time);
     }
 

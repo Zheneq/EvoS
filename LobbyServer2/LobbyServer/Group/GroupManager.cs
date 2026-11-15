@@ -22,11 +22,12 @@ namespace CentralServer.LobbyServer.Group
 
         // Shared by tests, so it notifies through ClientNotifier.Ambient, which a ClientNotifierScope reaches
         public static GroupManager Instance { get; internal set; } =
-            new GroupManager(SessionManager.Instance, ClientNotifier.Ambient, DB.Get().AccountDao);
+            new GroupManager(SessionManager.Instance, ClientNotifier.Ambient, DB.Get().AccountDao, TimeProvider.System);
 
         private readonly ISessionRegistry _sessions;
         private readonly IClientNotifier _notifier;
         private readonly AccountDao _accounts;
+        private readonly TimeProvider _time;
 
         // Written only under the lock, but GetGroup and GetGroups read it without the lock, from any thread
         private readonly ConcurrentDictionary<long, GroupInfo> ActiveGroups = new();
@@ -42,11 +43,12 @@ namespace CentralServer.LobbyServer.Group
         public event Action<GroupInfo> OnMembersChanged;
         public event Action<GroupInfo> OnGameTypeChanged;
 
-        public GroupManager(ISessionRegistry sessions, IClientNotifier notifier, AccountDao accounts)
+        public GroupManager(ISessionRegistry sessions, IClientNotifier notifier, AccountDao accounts, TimeProvider time)
         {
             _sessions = sessions;
             _notifier = notifier;
             _accounts = accounts;
+            _time = time;
             sessions.OnSessionStarting += CreateSessionGroup;
             sessions.OnSessionEnded += EndSession;
         }
@@ -187,6 +189,8 @@ namespace CentralServer.LobbyServer.Group
 
         // ---- Core (instance) implementations ----
 
+        private DateTime UtcNow => _time.GetUtcNow().UtcDateTime;
+
         private GroupInfo GetGroupCore(long groupId)
         {
             return ActiveGroups.GetValueOrDefault(groupId);
@@ -251,7 +255,7 @@ namespace CentralServer.LobbyServer.Group
                         requesteeAccountId,
                         groupId,
                         joinType,
-                        DateTime.UtcNow.Add(expirationTime)));
+                        UtcNow.Add(expirationTime)));
                 return requestId;
             }
         }
@@ -261,7 +265,7 @@ namespace CentralServer.LobbyServer.Group
             lock (_lock)
             {
                 GroupRequests.Remove(requestId, out GroupRequestInfo requestInfo);
-                if (requestInfo is not null && requestInfo.HasExpiredPadded)
+                if (requestInfo is not null && requestInfo.HasExpiredPadded(UtcNow))
                 {
                     log.Error(
                         $"Attempted to access an expired group {
@@ -281,7 +285,8 @@ namespace CentralServer.LobbyServer.Group
             List<GroupRequestInfo> expired;
             lock (_lock)
             {
-                expired = GroupRequests.Values.Where(request => request.HasExpiredPadded).ToList();
+                DateTime now = UtcNow;
+                expired = GroupRequests.Values.Where(request => request.HasExpiredPadded(now)).ToList();
                 expired.ForEach(request => GroupRequests.Remove(request.RequestId));
             }
 
