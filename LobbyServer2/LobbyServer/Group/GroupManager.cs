@@ -212,7 +212,7 @@ namespace CentralServer.LobbyServer.Group
                 {
                     return ActiveGroups[groupId];
                 }
-                if (!_notifier.IsOnline(accountId))
+                if (_sessions.GetClientConnection(accountId) is null)
                 {
                     return null;
                 }
@@ -287,7 +287,7 @@ namespace CentralServer.LobbyServer.Group
 
             foreach (GroupRequestInfo request in expired)
             {
-                bool requesteeOnline = _notifier.IsOnline(request.RequesteeAccountId);
+                bool requesteeOnline = _sessions.GetClientConnection(request.RequesteeAccountId) is not null;
                 if (requesteeOnline)
                 {
                     log.Warn($"Request {request.RequestId} to {LobbyServerUtils.GetHandleForLog(

@@ -112,7 +112,8 @@ public class GroupManagerTest : EvosTest
     [Fact]
     public void GetPlayerGroup_OnlinePlayerWithoutGroup_CreatesOne()
     {
-        _notifier.OnlineAccounts.Add(A);
+        // Online without starting a session, which would give them a group
+        _sessions.Attach(new RecordingClientConnection { AccountId = A });
 
         GroupInfo group = _groups.GetPlayerGroup(A);
 
@@ -455,7 +456,7 @@ public class GroupManagerTest : EvosTest
     public void PingGroupRequests_ExpiredRequestToOnlineLeader_TellsRequesterInviteExpired()
     {
         GroupInfo group = MakeGroup(A);
-        _notifier.OnlineAccounts.Add(A);
+        _sessions.Attach(new RecordingClientConnection { AccountId = A });
         _groups.CreateGroupRequest(B, A, group.GroupId, GroupConfirmationRequest.JoinType.RequestToJoinGroup, Expired);
 
         _groups.PingGroupRequests();

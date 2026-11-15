@@ -65,7 +65,7 @@ public class GroupManagerInvariantTest : EvosTest
             }
         }
 
-        // Not a lookup: GetPlayerGroup asks this
+        // Not a lookup. The group manager asks the session registry instead.
         public bool IsOnline(long accountId) => sessions.GetClientConnection(accountId) is not null;
 
         public void Send(long accountId, WebSocketMessage message) => LookUp(accountId);
@@ -117,7 +117,8 @@ public class GroupManagerInvariantTest : EvosTest
 
         List<(long AccountId, GroupInfo? Group)> lookups = _notifier.TakeLookups();
         Assert.NotEmpty(lookups);
-        foreach (var (accountId, group) in lookups.Where(l => _notifier.IsOnline(l.AccountId)))
+        foreach (var (accountId, group) in
+                 lookups.Where(l => _sessions.GetClientConnection(l.AccountId) is not null))
         {
             Assert.NotNull(group);
             Assert.Contains(accountId, group.Members);
@@ -230,12 +231,13 @@ public class GroupManagerInvariantTest : EvosTest
     [Fact]
     public async Task Fallback_LookupsDuringMoves_NeverRun()
     {
-        RecordingClientNotifier notifier = new();
-        IGroupRegistry groups = new GroupManager(new FakeSessionRegistry(), notifier, DB.Get().AccountDao);
+        FakeSessionRegistry sessions = new();
+        IGroupRegistry groups = new GroupManager(sessions, new RecordingClientNotifier(), DB.Get().AccountDao);
         groups.CreateGroup(A);
         groups.CreateGroup(B);
         long groupId = groups.GetGroupID(A);
-        notifier.OnlineAccounts.UnionWith([A, B]);
+        sessions.Attach(new RecordingClientConnection { AccountId = A });
+        sessions.Attach(new RecordingClientConnection { AccountId = B });
 
         using LogCapture log = new();
         bool moving = true;

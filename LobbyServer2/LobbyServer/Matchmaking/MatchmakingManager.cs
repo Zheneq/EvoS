@@ -302,8 +302,7 @@ namespace CentralServer.LobbyServer.Matchmaking
 
         public void UpdateSelectedSubTypes(GroupInfo groupInfo, bool resetReadyStateIfUpdated = true)
         {
-            IClientConnection leaderConn = _sessions.GetClientConnection(groupInfo.Leader);
-            if (leaderConn is null)
+            if (_sessions.GetClientConnection(groupInfo.Leader) is null)
             {
                 log.Error($"UpdateSelectedSubTypes for group {groupInfo.GroupId} with missing leader {groupInfo.Leader}");
                 return;
@@ -324,7 +323,7 @@ namespace CentralServer.LobbyServer.Matchmaking
                     log.Info($"UpdateSelectedSubTypes resetting group {groupInfo.GroupId} ready state "
                              + $"(was {queue?.DebugFormatSubTypeMask(oldMask) ?? oldMask.ToString()}, "
                              + $"now {queue?.DebugFormatSubTypeMask(newMask) ?? newMask.ToString()})");
-                    leaderConn.BroadcastRefreshGroup(true);
+                    _notifier.BroadcastRefreshGroup(groupInfo.Leader, true);
                 }
             }
         }

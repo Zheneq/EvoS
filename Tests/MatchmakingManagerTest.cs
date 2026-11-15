@@ -13,9 +13,9 @@ namespace Tests;
 
 /// <summary>
 /// Tests for <see cref="MatchmakingManager"/>, each on a manager of its own: a real <see cref="GroupManager"/> over a
-/// <see cref="FakeSessionRegistry"/> on which every player is online, a mocked queue penalty manager, a
-/// <see cref="FakeServerPool"/>, a <see cref="RecordingClientNotifier"/> and a fake clock, so that they share no state
-/// with other tests. The queues load the repository's sub types (Config/GameSubTypes).
+/// <see cref="FakeSessionRegistry"/> on which every player is online unless a test says otherwise, a mocked queue
+/// penalty manager, a <see cref="FakeServerPool"/>, a <see cref="RecordingClientNotifier"/> and a fake clock, so that
+/// they share no state with other tests. The queues load the repository's sub types (Config/GameSubTypes).
 /// When the group and penalty events are raised is tested in <see cref="GroupManagerTest"/> and
 /// <see cref="QueuePenaltyClockTest"/>.
 /// </summary>
@@ -205,5 +205,65 @@ public class MatchmakingManagerTest : EvosTest
         _penalties.Raise(penalties => penalties.QueueBlockApplied += null, B);
 
         Assert.False(_matchmaking.IsQueued(group));
+    }
+
+    // ---- Sub type selection ----
+
+    // A group of two selecting a sub type that is not allowed for groups
+    [Fact]
+    public void UpdateSelectedSubTypes_MaskChanges_ResetsReadyState()
+    {
+        GroupInfo group = MakeGroup(A, B);
+        Assert.NotEqual(PvPMask(RankedCustom), group.SubTypeMask);
+        _groups.SetRequestedSubTypeMask(A, GameType.PvP, PvPMask(RankedCustom, AllFourCharacters));
+
+        _matchmaking.UpdateSelectedSubTypes(group);
+
+        Assert.Equal(PvPMask(RankedCustom), group.SubTypeMask);
+        Assert.Equal(new[] { (A, true) }, _notifier.GroupRefreshes);
+    }
+
+    [Fact]
+    public void UpdateSelectedSubTypes_MaskChangesWithoutReset_NoRefresh()
+    {
+        GroupInfo group = MakeGroup(A, B);
+        Assert.NotEqual(PvPMask(RankedCustom), group.SubTypeMask);
+        _groups.SetRequestedSubTypeMask(A, GameType.PvP, PvPMask(RankedCustom, AllFourCharacters));
+
+        _matchmaking.UpdateSelectedSubTypes(group, resetReadyStateIfUpdated: false);
+
+        Assert.Equal(PvPMask(RankedCustom), group.SubTypeMask);
+        Assert.Empty(_notifier.GroupRefreshes);
+    }
+
+    [Fact]
+    public void UpdateSelectedSubTypes_MaskUnchanged_NoRefresh()
+    {
+        GroupInfo group = MakeGroup(A, B);
+        _groups.SetRequestedSubTypeMask(A, GameType.PvP, PvPMask(RankedCustom, AllFourCharacters));
+        _matchmaking.UpdateSelectedSubTypes(group);
+        _notifier.ClearRecorded();
+
+        _matchmaking.UpdateSelectedSubTypes(group);
+
+        Assert.Equal(PvPMask(RankedCustom), group.SubTypeMask);
+        Assert.Empty(_notifier.GroupRefreshes);
+    }
+
+    // A group whose leader has no session: the mask is left as it is
+    [Fact]
+    public void UpdateSelectedSubTypes_LeaderOffline_NothingChanges()
+    {
+        _groups.CreateGroup(A);
+        GroupInfo group = _groups.GetPlayerGroup(A);
+        ushort mask = group.SubTypeMask;
+        Assert.NotEqual(PvPMask(RankedCustom), mask);
+        _groups.SetRequestedSubTypeMask(A, GameType.PvP, PvPMask(RankedCustom));
+        _notifier.ClearRecorded();
+
+        _matchmaking.UpdateSelectedSubTypes(group);
+
+        Assert.Equal(mask, group.SubTypeMask);
+        Assert.Empty(_notifier.GroupRefreshes);
     }
 }
