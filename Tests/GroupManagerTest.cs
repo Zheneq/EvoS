@@ -250,16 +250,48 @@ public class GroupManagerTest : EvosTest
     }
 
     [Fact]
-    public void Kick_RemovesMember_NotifiesOthers()
+    public void Kick_MovesMemberToSoloGroup_NotifiesOthers()
     {
         GroupInfo group = MakeGroup(A, B, C);
+        _groups.SetGameType(A, GameType.Coop);
 
-        Assert.True(_groups.LeaveGroup(C, wasKicked: true));
+        Assert.True(_groups.KickMember(group.GroupId, C));
 
         Assert.Equal(new[] { A, B }, group.Members);
+        GroupInfo soloGroup = _groups.GetPlayerGroup(C);
+        Assert.NotEqual(group.GroupId, soloGroup.GroupId);
+        Assert.Equal(new[] { C }, soloGroup.Members);
+        Assert.Equal(GameType.Coop, soloGroup.SelectedGameType);
         Assert.Equal(new[] { "MemberKickedFromGroup" }, SystemMessages(A));
         Assert.Equal(new[] { "MemberKickedFromGroup" }, SystemMessages(B));
         Assert.Empty(SystemMessages(C));
+    }
+
+    [Fact]
+    public void Kick_OneMemberLeft_Disbands()
+    {
+        GroupInfo group = MakeGroup(A, B);
+
+        Assert.True(_groups.KickMember(group.GroupId, B));
+
+        Assert.Equal(new[] { A }, group.Members);
+        Assert.Equal(new[] { B }, _groups.GetPlayerGroup(B).Members);
+        Assert.Equal(new[] { "MemberKickedFromGroup", "GroupDisbanded" }, SystemMessages(A));
+    }
+
+    // They left the group between the leader's request and the kick
+    [Fact]
+    public void Kick_NoLongerInThatGroup_False()
+    {
+        GroupInfo group = MakeGroup(A, B);
+        GroupInfo otherGroup = MakeGroup(C);
+
+        Assert.False(_groups.KickMember(group.GroupId, C));
+
+        Assert.Equal(new[] { A, B }, group.Members);
+        Assert.Same(otherGroup, _groups.GetPlayerGroup(C));
+        Assert.Empty(_notifier.SystemMessages);
+        Assert.Empty(RecordMembersChanged(() => _groups.KickMember(group.GroupId, C)));
     }
 
     [Fact]

@@ -153,8 +153,11 @@ Found when the work of plans 01–15 was reviewed. Plans for them are in
   the player was left in two groups). It now uses `IClientNotifier.RefreshGroup`, which
   refreshes only that player and creates nothing. `GroupManagerConnectionTest` runs group
   changes through real connections to catch this kind of re-entry.
-- **A kicked player has no group** until something looks it up and the fallback in
-  `GetPlayerGroup` creates one, logging an error. Plan 17.
+- **A kicked player had no group** (fixed 2026-11-15, plan 17) until something looked it
+  up and the fallback in `GetPlayerGroup` created one, logging an error. `KickMember` now
+  moves them into a solo group with the group's game type, and only if they are still in
+  the group the leader kicked them from. The remaining members no longer get the "kicked"
+  message twice (`GroupModule` sent it again since 2024).
 - **An old socket closing after a reconnect removes the player from their group**:
   `HandleClose` calls `LeaveGroup` even when the session belongs to a newer connection
   (from reading; not reproduced). It also notifies the current game and clears custom game

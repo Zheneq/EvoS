@@ -9,7 +9,7 @@ namespace Tests.Lib;
 /// <summary>
 /// Session registry for tests that build a manager of their own: a player is online from
 /// <see cref="StartSession(long)"/> on, with a <see cref="RecordingClientConnection"/> or a connection the test
-/// passes in. Logging in, disconnecting and broadcasting are not supported.
+/// passes in. Logging in, disconnecting, broadcasting and session info are not supported.
 /// </summary>
 public class FakeSessionRegistry : ISessionRegistry
 {
@@ -51,7 +51,11 @@ public class FakeSessionRegistry : ISessionRegistry
 
     public long? GetOnlinePlayerByHandle(string handle) => throw new NotSupportedException();
 
-    public long? GetOnlinePlayerByHandleOrUsername(string handleOrUsername) => throw new NotSupportedException();
+    // By the connection's handle and user name, where the session manager reads the session's
+    public long? GetOnlinePlayerByHandleOrUsername(string handleOrUsername) =>
+        _connections.Values
+            .FirstOrDefault(conn => conn.Handle == handleOrUsername || conn.UserName == handleOrUsername)
+            ?.AccountId;
 
     public LobbySessionInfo CreateSession(long accountId, LobbySessionInfo connectingSessionInfo,
         IPAddress ipAddress, bool hasLiveGame, bool rejectIfActive = false) => throw new NotSupportedException();

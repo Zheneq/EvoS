@@ -25,7 +25,9 @@ the state under the group lock in one go, so an online player is in exactly one 
 whenever anyone can look. Its notifications are sent after the lock is released: first
 those for the group left, then those for the group joined. The player who left is
 refreshed alone (`IClientNotifier.RefreshGroup`), without a lookup, because they may be in
-no group (kicked, or disconnected) and `GetPlayerGroup` would create one. That fallback in
+no group (disconnected) and `GetPlayerGroup` would create one. A kick
+(`IGroupRegistry.KickMember`, given the group to kick from) is a move too: into a new solo
+group, and only if the player is still in that group. The fallback in
 `GetPlayerGroup` (a solo group for an online player without one, logged as an error) is
 for states that should not happen; it never runs in the middle of a move. Until
 2026-11-15 a move notified for the group left before adding the player to the new one,
@@ -41,8 +43,8 @@ each member's connection):
   or by a solo player (`PlayerInfoUpdateRequest`); a change raises
   `IGroupRegistry.OnGameTypeChanged`, on which matchmaking filters the group's sub types
   again (doc 05). A session starts with `PvP`. A player who
-  leaves a group, or is kicked, continues with that group's game type: the manager remembers
-  it until the player is in a group again.
+  leaves a group, or is kicked, continues with that group's game type in their new solo
+  group. A player in no group (offline) has `GameType.None`.
 - **Ready flags** — per member on `GroupInfo`. Leaving the group clears the flag; a
   disconnecting player leaves their group (`LobbyServerProtocol.HandleClose`), so
   disconnecting clears it too.
@@ -63,9 +65,10 @@ Known defects (doc 12, B9; plans 16–17 in `docs/plans/`):
   `GetPlayerGroup` creates a solo group for an online player without one — a fallback for
   states that should not happen. The move in progress then added the player a second
   time. The leaving player is now refreshed with `RefreshGroup`, which creates nothing.
-- A kick only removes the player from the group. They have no group until that fallback
-  creates one, with an error in the log. This is a bug, not the design: a kicked player
-  should be moved straight into a solo group.
+- Fixed 2026-11-15 (plan 17): a kick only removed the player from the group, so they had
+  no group until the fallback created one, with an error in the log. The remaining members
+  also got the "kicked" message twice, once from the group manager and once from
+  `GroupModule`.
 - `HandleClose` makes the player leave their group even when the closing socket is an old
   one and the account already has a new session (from reading; not reproduced).
 

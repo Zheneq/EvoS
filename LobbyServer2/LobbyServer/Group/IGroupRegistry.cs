@@ -11,7 +11,7 @@ public interface IGroupRegistry
     /// <summary>
     /// A group's members or leader changed: a player joined or left (the group may now be empty and
     /// disbanded), or the leader promoted another member. Whatever the group was queued for no longer
-    /// applies. May be raised under <see cref="Lock"/>.
+    /// applies. Raised once the change is complete, not under <see cref="Lock"/>.
     /// </summary>
     event Action<GroupInfo> OnMembersChanged;
 
@@ -37,7 +37,14 @@ public interface IGroupRegistry
     GroupRequestInfo PopGroupRequest(long requestId);
     void PingGroupRequests();
     void CreateGroup(long leader);
-    bool LeaveGroup(long accountId, bool warnIfNotInAGroup = true, bool wasKicked = false);
+    bool LeaveGroup(long accountId, bool warnIfNotInAGroup = true);
+
+    /// <summary>
+    /// Moves the player from the group into a new solo group with the group's game type, and tells the group's
+    /// members that they were kicked. False, and nothing changes, if the player is no longer in that group.
+    /// </summary>
+    bool KickMember(long groupId, long accountId);
+
     void JoinGroup(long groupId, long accountId);
     bool PromoteMember(GroupInfo groupInfo, long accountId);
     LobbyPlayerGroupInfo GetGroupInfo(long accountId);

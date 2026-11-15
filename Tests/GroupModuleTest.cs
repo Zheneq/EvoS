@@ -1,11 +1,11 @@
-using System;
-using System.Collections.Generic;
+using CentralServer.BridgeServer;
 using CentralServer.LobbyServer.Group;
 using CentralServer.LobbyServer.Session;
+using EvoS.Framework.DataAccess.Daos;
 using EvoS.Framework.Network.NetworkMessages;
 using EvoS.Framework.Network.WebSocket;
+using Moq;
 using Tests.Lib;
-using Xunit;
 using Xunit.Abstractions;
 
 namespace Tests;
@@ -203,5 +203,76 @@ public class GroupModuleTest : EvosTest
 
         Assert.Single(conn.SystemMessages);
         Assert.Empty(conn.Sent);
+    }
+
+    // ---- Kicks, on a group manager of the test's own ----
+
+    private const long Leader = 1;
+    private const long Member = 2;
+    private const long Kicked = 3;
+
+    // A group of the leader, the member and the player to kick, all online. Forgets the notifications this sends.
+    private static (IGroupRegistry groups, RecordingClientNotifier notifier, FakeSessionRegistry sessions, GroupInfo group)
+        MakeOwnGroup()
+    {
+        FakeSessionRegistry sessions = new();
+        RecordingClientNotifier notifier = new();
+        IGroupRegistry groups = new GroupManager(sessions, notifier, Mock.Of<AccountDao>());
+        foreach (long accountId in new[] { Leader, Member, Kicked })
+        {
+            sessions.StartSession(new RecordingClientConnection { AccountId = accountId, Handle = $"player#{accountId}" });
+        }
+        GroupInfo group = groups.GetPlayerGroup(Leader);
+        groups.JoinGroup(group.GroupId, Member);
+        groups.JoinGroup(group.GroupId, Kicked);
+        notifier.ClearRecorded();
+        return (groups, notifier, sessions, group);
+    }
+
+    private static GroupKickResponse Kick(IGroupRegistry groups, FakeSessionRegistry sessions, string memberName)
+    {
+        RecordingClientConnection leaderConn = (RecordingClientConnection)sessions.GetClientConnection(Leader)!;
+        CapturingRegistry registry = new();
+        new GroupModule(leaderConn, sessions, groups, Mock.Of<IGameRegistry>()).Register(registry);
+
+        registry.Dispatch(new GroupKickRequest { MemberName = memberName, RequestId = 7 });
+
+        return Assert.IsType<GroupKickResponse>(Assert.Single(leaderConn.Sent));
+    }
+
+    [Fact]
+    public void GroupKick_Member_MovedToSoloGroup_OthersToldOnce()
+    {
+        var (groups, notifier, sessions, group) = MakeOwnGroup();
+
+        GroupKickResponse response = Kick(groups, sessions, $"player#{Kicked}");
+
+        Assert.True(response.Success);
+        Assert.Null(response.LocalizedFailure);
+        Assert.Equal(new[] { Leader, Member }, group.Members);
+        Assert.Equal(new[] { Kicked }, groups.GetPlayerGroup(Kicked).Members);
+        // Until 2026-11-15 the handler sent it a second time
+        foreach (long accountId in new[] { Leader, Member })
+        {
+            var (_, message) = Assert.Single(notifier.SystemMessages, m => m.AccountId == accountId);
+            Assert.Equal("MemberKickedFromGroup", message.Term);
+        }
+    }
+
+    [Fact]
+    public void GroupKick_PlayerInAnotherGroup_PlayerIsNotInGroup()
+    {
+        var (groups, notifier, sessions, group) = MakeOwnGroup();
+        groups.CreateGroup(Kicked);
+        GroupInfo otherGroup = groups.GetPlayerGroup(Kicked);
+        notifier.ClearRecorded();
+
+        GroupKickResponse response = Kick(groups, sessions, $"player#{Kicked}");
+
+        Assert.False(response.Success);
+        AssertLocalization(response.LocalizedFailure, "PlayerIsNotInGroup", "GroupManager");
+        Assert.Equal(new[] { Leader, Member }, group.Members);
+        Assert.Same(otherGroup, groups.GetPlayerGroup(Kicked));
+        Assert.Empty(notifier.SystemMessages);
     }
 }

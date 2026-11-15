@@ -32,9 +32,6 @@ namespace CentralServer.LobbyServer.Group
         // Per player, per game type, see IGroupRegistry.GetRequestedSubTypeMask. Kept until the player's next
         // session starts.
         private readonly Dictionary<long, Dictionary<GameType, ushort>> RequestedSubTypeMasks = new();
-        // The game type of the group a player left, until they are in a group again: a player who is kicked
-        // is without a group until something asks for it, and a player who leaves is for a moment.
-        private readonly Dictionary<long, GameType> LeftGroupGameTypes = new();
 
         private long _lastGroupId = -1;
         private long _lastGroupRequestId = -1;
@@ -75,8 +72,8 @@ namespace CentralServer.LobbyServer.Group
 
         public static void CreateGroup(long leader) => Instance.CreateGroupCore(leader);
 
-        public static bool LeaveGroup(long accountId, bool warnIfNotInAGroup = true, bool wasKicked = false)
-            => Instance.LeaveGroupCore(accountId, warnIfNotInAGroup, wasKicked);
+        public static bool LeaveGroup(long accountId, bool warnIfNotInAGroup = true)
+            => Instance.LeaveGroupCore(accountId, warnIfNotInAGroup);
 
         public static void JoinGroup(long groupId, long accountId) => Instance.JoinGroupCore(groupId, accountId);
 
@@ -110,8 +107,9 @@ namespace CentralServer.LobbyServer.Group
         GroupRequestInfo IGroupRegistry.PopGroupRequest(long requestId) => PopGroupRequestCore(requestId);
         void IGroupRegistry.PingGroupRequests() => PingGroupRequestsCore();
         void IGroupRegistry.CreateGroup(long leader) => CreateGroupCore(leader);
-        bool IGroupRegistry.LeaveGroup(long accountId, bool warnIfNotInAGroup, bool wasKicked)
-            => LeaveGroupCore(accountId, warnIfNotInAGroup, wasKicked);
+        bool IGroupRegistry.LeaveGroup(long accountId, bool warnIfNotInAGroup)
+            => LeaveGroupCore(accountId, warnIfNotInAGroup);
+        bool IGroupRegistry.KickMember(long groupId, long accountId) => KickMemberCore(groupId, accountId);
         void IGroupRegistry.JoinGroup(long groupId, long accountId) => JoinGroupCore(groupId, accountId);
         bool IGroupRegistry.PromoteMember(GroupInfo groupInfo, long accountId) => PromoteMemberCore(groupInfo, accountId);
         LobbyPlayerGroupInfo IGroupRegistry.GetGroupInfo(long accountId) => GetGroupInfoCore(accountId);
@@ -223,7 +221,7 @@ namespace CentralServer.LobbyServer.Group
 
                 // A fallback for a state that should not happen: an online player is always in a group, and a move
                 // from one group to another is never seen half-done
-                group = NewGroup(LeftGroupGameTypes.GetValueOrDefault(accountId, GroupInfo.DefaultGameType));
+                group = NewGroup(GroupInfo.DefaultGameType);
                 AddToGroup(accountId, group);
             }
 
@@ -321,6 +319,12 @@ namespace CentralServer.LobbyServer.Group
         /// <summary>What a player's leaving a group changed, for <see cref="NotifyLeft"/></summary>
         private sealed record Departure(long AccountId, GroupInfo Group, bool WasLeader);
 
+        // Under the lock. A player moved from a group into a solo one continues with that group's game type.
+        private static GameType SoloGroupGameType(Departure departure)
+        {
+            return departure?.Group.SelectedGameType ?? GroupInfo.DefaultGameType;
+        }
+
         // Under the lock. Null if the player was in no group.
         private Departure RemoveFromGroup(long accountId)
         {
@@ -332,7 +336,6 @@ namespace CentralServer.LobbyServer.Group
             GroupInfo groupInfo = ActiveGroups[groupId];
             bool wasLeader = groupInfo.IsLeader(accountId);
             groupInfo.RemovePlayer(accountId);
-            LeftGroupGameTypes[accountId] = groupInfo.SelectedGameType;
             log.Info($"Removed {accountId} from group {groupId}");
             if (groupInfo.IsEmpty())
             {
@@ -356,7 +359,6 @@ namespace CentralServer.LobbyServer.Group
         {
             group.AddPlayer(accountId);
             PlayerToGroup.Add(accountId, group.GroupId);
-            LeftGroupGameTypes.Remove(accountId);
             log.Info($"Added {accountId} to group {group.GroupId}");
         }
 
@@ -420,8 +422,7 @@ namespace CentralServer.LobbyServer.Group
             lock (_lock)
             {
                 departure = RemoveFromGroup(leader);
-                // A player who leaves a group continues with that group's game type
-                group = NewGroup(LeftGroupGameTypes.GetValueOrDefault(leader, GroupInfo.DefaultGameType));
+                group = NewGroup(SoloGroupGameType(departure));
                 AddToGroup(leader, group);
             }
 
@@ -429,7 +430,7 @@ namespace CentralServer.LobbyServer.Group
             NotifyJoined(group, leader);
         }
 
-        private bool LeaveGroupCore(long accountId, bool warnIfNotInAGroup = true, bool wasKicked = false)
+        private bool LeaveGroupCore(long accountId, bool warnIfNotInAGroup = true)
         {
             Departure departure;
             lock (_lock)
@@ -446,7 +447,29 @@ namespace CentralServer.LobbyServer.Group
                 return false;
             }
 
-            NotifyLeft(departure, wasKicked);
+            NotifyLeft(departure);
+            return true;
+        }
+
+        // Only if the player is still in that group: they may have left it since the leader asked
+        private bool KickMemberCore(long groupId, long accountId)
+        {
+            Departure departure;
+            GroupInfo soloGroup;
+            lock (_lock)
+            {
+                if (!PlayerToGroup.TryGetValue(accountId, out long currentGroupId) || currentGroupId != groupId)
+                {
+                    return false;
+                }
+
+                departure = RemoveFromGroup(accountId);
+                soloGroup = NewGroup(SoloGroupGameType(departure));
+                AddToGroup(accountId, soloGroup);
+            }
+
+            NotifyLeft(departure, wasKicked: true);
+            NotifyJoined(soloGroup, accountId);
             return true;
         }
 
@@ -472,7 +495,7 @@ namespace CentralServer.LobbyServer.Group
 
                 joinedGroup = targetGroup is not null && !isGroupFull
                     ? targetGroup
-                    : NewGroup(LeftGroupGameTypes.GetValueOrDefault(accountId, GroupInfo.DefaultGameType));
+                    : NewGroup(SoloGroupGameType(departure));
                 AddToGroup(accountId, joinedGroup);
             }
 
@@ -546,17 +569,14 @@ namespace CentralServer.LobbyServer.Group
         private LobbyPlayerGroupInfo GetGroupInfoCore(long accountId)
         {
             GroupInfo groupInfo = null;
-            GameType selectedGameType;
+            // A player in no group is offline (or about to get a group from the fallback in GetPlayerGroup)
+            GameType selectedGameType = GameType.None;
             lock (_lock)
             {
                 if (PlayerToGroup.TryGetValue(accountId, out long groupId))
                 {
                     groupInfo = ActiveGroups[groupId];
                     selectedGameType = groupInfo.SelectedGameType;
-                }
-                else
-                {
-                    selectedGameType = LeftGroupGameTypes.GetValueOrDefault(accountId, GameType.None);
                 }
             }
 
@@ -610,8 +630,8 @@ namespace CentralServer.LobbyServer.Group
 
         private void OnLeaveGroup(long accountId)
         {
-            // The move is complete: the player is in their new group, which gets its own refresh, or in none (kicked,
-            // or disconnected). Only them, without a lookup: GetPlayerGroup would create a group for a player in none.
+            // The move is complete: the player is in their new group, which gets its own refresh, or in none
+            // (disconnected). Only them, without a lookup: GetPlayerGroup would create a group for a player in none.
             _notifier.RefreshGroup(accountId);
             _notifier.MarkFriendListForUpdate(accountId);
         }

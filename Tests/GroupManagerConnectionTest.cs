@@ -92,19 +92,19 @@ public class GroupManagerConnectionTest : EvosTest
 
     // Runs a group change, then checks that it threw nothing, logged no error about the test's players (such as the
     // fallback in GetPlayerGroup finding one without a group), and left the groups consistent
-    private void Change(Action action, params long[] withoutGroup)
+    private void Change(Action action)
     {
         using (LogCapture log = new())
         {
             action();
             Assert.Empty(log.ErrorsAbout(Accounts));
         }
-        AssertConsistent(withoutGroup);
+        AssertConsistent();
     }
 
-    private void AssertConsistent(params long[] withoutGroup)
+    private void AssertConsistent()
     {
-        GroupInvariants.AssertConsistent(_groups, _sessions.GetOnlinePlayers(), withoutGroup);
+        GroupInvariants.AssertConsistent(_groups, _sessions.GetOnlinePlayers());
     }
 
     [Fact]
@@ -134,15 +134,16 @@ public class GroupManagerConnectionTest : EvosTest
         Assert.Equal(new[] { C }, soloGroup.Members);
     }
 
-    // What HandleGroupKickRequest does. The kicked player stays without a group until something asks for it.
+    // What HandleGroupKickRequest does
     [Fact]
     public void Kick()
     {
         GroupInfo group = MakeOnlineGroup(A, B, C);
 
-        Change(() => _groups.LeaveGroup(C, false, true), withoutGroup: C);
+        Change(() => _groups.KickMember(group.GroupId, C));
 
         Assert.Equal(new[] { A, B }, group.Members);
+        Assert.Equal(new[] { C }, _groups.GetPlayerGroup(C).Members);
     }
 
     // The previous connection is replaced only after the session has started, so the group manager's notifications

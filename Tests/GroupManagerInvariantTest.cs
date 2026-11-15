@@ -149,6 +149,17 @@ public class GroupManagerInvariantTest : EvosTest
     }
 
     [Fact]
+    public void Kick()
+    {
+        GroupInfo group = MakeOnlineGroup(A, B, C);
+
+        Change(() => _groups.KickMember(group.GroupId, C));
+
+        Assert.Equal(new[] { A, B }, group.Members);
+        Assert.Equal(new[] { C }, _groups.GetPlayerGroup(C).Members);
+    }
+
+    [Fact]
     public void FailedJoin_FullGroup()
     {
         long[] members = Accounts.Take(LobbyConfiguration.GetMaxGroupSize()).ToArray();

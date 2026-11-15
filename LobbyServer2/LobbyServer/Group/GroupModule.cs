@@ -101,22 +101,12 @@ public class GroupModule : ILobbyModule
         }
         else
         {
+            // The group registry tells the group's members
             long? accountId = _sessionRegistry.GetOnlinePlayerByHandleOrUsername(request.MemberName);
-            if (!accountId.HasValue || !group.Members.Contains(accountId.Value))
-            {
-                response.Success = false;
-            }
-            else
-            {
-                response.Success = _groupRegistry.LeaveGroup(accountId.Value, false, true);
-            }
+            response.Success = accountId.HasValue && _groupRegistry.KickMember(group.GroupId, accountId.Value);
             if (!response.Success)
             {
                 response.LocalizedFailure = GroupMessages.PlayerIsNotInGroup(request.MemberName);
-            }
-            else if (accountId.HasValue)
-            {
-                _groupRegistry.BroadcastSystemMessage(group, GroupMessages.MemberKickedFromGroup(accountId.Value));
             }
         }
         _conn.Send(response);

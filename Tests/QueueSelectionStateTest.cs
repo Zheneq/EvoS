@@ -262,22 +262,22 @@ public class QueueSelectionStateTest(ITestOutputHelper output) : EvosTest(output
         Assert.Equal(GameType.Coop, _lobby.Groups.GetGroupInfo(member).SelectedQueueType);
     }
 
-    // A kicked player has no group until something asks for it; until then they keep the group's game type
+    // A kicked player goes straight into a solo group, which keeps the group's game type
     [Fact]
-    public void MemberKicked_KeepsGroupsGameType()
+    public void MemberKicked_SoloGroupHasGroupsGameType()
     {
         long leader = MakeAccount(9_300_051);
         long member = MakeAccount(9_300_052);
         _lobby.Groups.CreateGroup(leader);
-        FormGroup(leader, member);
+        GroupInfo group = FormGroup(leader, member);
         _lobby.Groups.SetGameType(leader, GameType.Coop);
 
-        _lobby.Groups.LeaveGroup(member, false, true);
+        Assert.True(_lobby.Groups.KickMember(group.GroupId, member));
 
-        Assert.Equal(-1, _lobby.Groups.GetGroupID(member));
+        GroupInfo soloGroup = _lobby.Groups.GetPlayerGroup(member);
+        Assert.NotEqual(group.GroupId, soloGroup.GroupId);
+        Assert.Equal(GameType.Coop, soloGroup.SelectedGameType);
         Assert.Equal(GameType.Coop, _lobby.Groups.GetGroupInfo(member).SelectedQueueType);
-        _lobby.Groups.CreateGroup(member);
-        Assert.Equal(GameType.Coop, _lobby.Groups.GetPlayerGroup(member).SelectedGameType);
     }
 
     [Fact]
