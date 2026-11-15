@@ -63,16 +63,6 @@ namespace CentralServer.LobbyServer.Group
 
         public static GroupInfo GetPlayerGroup(long accountId) => Instance.GetPlayerGroupCore(accountId);
 
-        public static long CreateGroupRequest(
-            long requesterAccountId,
-            long requesteeAccountId,
-            long groupId,
-            GroupConfirmationRequest.JoinType joinType,
-            TimeSpan expirationTime)
-            => Instance.CreateGroupRequestCore(requesterAccountId, requesteeAccountId, groupId, joinType, expirationTime);
-
-        public static GroupRequestInfo PopGroupRequest(long requestId) => Instance.PopGroupRequestCore(requestId);
-
         public static void PingGroupRequests() => Instance.PingGroupRequestsCore();
 
         public static void CreateGroup(long leader) => Instance.CreateGroupCore(leader);
@@ -86,16 +76,6 @@ namespace CentralServer.LobbyServer.Group
 
         public static long GetGroupID(long accountId) => Instance.GetGroupIDCore(accountId);
 
-        public static void Broadcast(GroupInfo group, WebSocketMessage message, long skipAccountId = 0)
-            => Instance.BroadcastCore(group, message, skipAccountId);
-
-        public static void BroadcastSystemMessage(GroupInfo group, LocalizationPayload message, long skipAccountId = 0)
-            => Instance.BroadcastSystemMessageCore(group, message, skipAccountId);
-
-        public static ushort GetGroupSubTypeMask(long groupId) => Instance.GetGroupSubTypeMaskCore(groupId);
-
-        public static ushort GetGroupSubTypeMask(GroupInfo groupInfo) => Instance.GetGroupSubTypeMaskCore(groupInfo);
-
         // ---- Explicit IGroupRegistry implementation ----
 
         object IGroupRegistry.Lock => _lock;
@@ -103,10 +83,6 @@ namespace CentralServer.LobbyServer.Group
         List<long> IGroupRegistry.GetGroupMembers(long groupId) => GetGroupMembersCore(groupId);
         List<GroupInfo> IGroupRegistry.GetGroups() => GetGroupsCore();
         GroupInfo IGroupRegistry.GetPlayerGroup(long accountId) => GetPlayerGroupCore(accountId);
-        long IGroupRegistry.CreateGroupRequest(long requesterAccountId, long requesteeAccountId, long groupId,
-            GroupConfirmationRequest.JoinType joinType, TimeSpan expirationTime)
-            => CreateGroupRequestCore(requesterAccountId, requesteeAccountId, groupId, joinType, expirationTime);
-        GroupRequestInfo IGroupRegistry.PopGroupRequest(long requestId) => PopGroupRequestCore(requestId);
         void IGroupRegistry.PingGroupRequests() => PingGroupRequestsCore();
         void IGroupRegistry.CreateGroup(long leader) => CreateGroupCore(leader);
         bool IGroupRegistry.KickMember(long groupId, long accountId) => KickMemberCore(groupId, accountId);
@@ -114,12 +90,6 @@ namespace CentralServer.LobbyServer.Group
         bool IGroupRegistry.PromoteMember(GroupInfo groupInfo, long accountId) => PromoteMemberCore(groupInfo, accountId);
         LobbyPlayerGroupInfo IGroupRegistry.GetGroupInfo(long accountId) => GetGroupInfoCore(accountId);
         long IGroupRegistry.GetGroupID(long accountId) => GetGroupIDCore(accountId);
-        void IGroupRegistry.Broadcast(GroupInfo group, WebSocketMessage message, long skipAccountId)
-            => BroadcastCore(group, message, skipAccountId);
-        void IGroupRegistry.BroadcastSystemMessage(GroupInfo group, LocalizationPayload message, long skipAccountId)
-            => BroadcastSystemMessageCore(group, message, skipAccountId);
-        ushort IGroupRegistry.GetGroupSubTypeMask(long groupId) => GetGroupSubTypeMaskCore(groupId);
-        ushort IGroupRegistry.GetGroupSubTypeMask(GroupInfo groupInfo) => GetGroupSubTypeMaskCore(groupInfo);
 
         // ---- Queue selection and ready state (instance only, nothing calls them statically) ----
 
@@ -241,7 +211,7 @@ namespace CentralServer.LobbyServer.Group
             return group;
         }
 
-        private long CreateGroupRequestCore(
+        public long CreateGroupRequest(
             long requesterAccountId,
             long requesteeAccountId,
             long groupId,
@@ -269,7 +239,7 @@ namespace CentralServer.LobbyServer.Group
             }
         }
 
-        private GroupRequestInfo PopGroupRequestCore(long requestId)
+        public GroupRequestInfo PopGroupRequest(long requestId)
         {
             lock (_lock)
             {
@@ -416,7 +386,7 @@ namespace CentralServer.LobbyServer.Group
         {
             OnJoinGroup(accountId);
             OnGroupMembersUpdated(group);
-            BroadcastSystemMessageCore(group, GroupMessages.MemberJoinedGroup(accountId), accountId);
+            BroadcastSystemMessage(group, GroupMessages.MemberJoinedGroup(accountId), accountId);
         }
 
         // A session always starts in a solo group. The player is not online yet: there is no queue to leave,
@@ -520,7 +490,7 @@ namespace CentralServer.LobbyServer.Group
             {
                 if (targetGroup != null)
                 {
-                    BroadcastSystemMessageCore(
+                    BroadcastSystemMessage(
                         targetGroup,
                         isGroupFull
                             ? GroupMessages.MemberFailedToJoinGroupIsFull(accountId)
@@ -546,7 +516,7 @@ namespace CentralServer.LobbyServer.Group
             if (success)
             {
                 OnGroupMembersUpdated(groupInfo);
-                BroadcastSystemMessageCore(groupInfo, GroupMessages.NewLeader(accountId));
+                BroadcastSystemMessage(groupInfo, GroupMessages.NewLeader(accountId));
             }
 
             return success;
@@ -669,7 +639,7 @@ namespace CentralServer.LobbyServer.Group
             _notifier.BroadcastRefreshGroup(leader, true);
         }
 
-        private void BroadcastCore(GroupInfo group, WebSocketMessage message, long skipAccountId = 0)
+        public void Broadcast(GroupInfo group, WebSocketMessage message, long skipAccountId = 0)
         {
             foreach (long groupMember in group.Members)
             {
@@ -681,7 +651,7 @@ namespace CentralServer.LobbyServer.Group
             }
         }
 
-        private void BroadcastSystemMessageCore(GroupInfo group, LocalizationPayload message, long skipAccountId = 0)
+        public void BroadcastSystemMessage(GroupInfo group, LocalizationPayload message, long skipAccountId = 0)
         {
             BroadcastSystemMessage(group.Members, message, skipAccountId);
         }
@@ -699,12 +669,12 @@ namespace CentralServer.LobbyServer.Group
             }
         }
 
-        private ushort GetGroupSubTypeMaskCore(long groupId)
+        public ushort GetGroupSubTypeMask(long groupId)
         {
-            return GetGroupSubTypeMaskCore(GetGroupCore(groupId));
+            return GetGroupSubTypeMask(GetGroupCore(groupId));
         }
 
-        private ushort GetGroupSubTypeMaskCore(GroupInfo groupInfo)
+        public ushort GetGroupSubTypeMask(GroupInfo groupInfo)
         {
             if (groupInfo is null)
             {
