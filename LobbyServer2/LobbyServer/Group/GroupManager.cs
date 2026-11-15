@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Collections.Immutable;
 using System.Linq;
 using System.Threading;
 using CentralServer.LobbyServer.Session;
@@ -313,8 +314,17 @@ namespace CentralServer.LobbyServer.Group
         // (or in none, which makes GetPlayerGroup create a group for them). Its notifications are sent after the lock
         // is released: first those for the group the player left, then those for the group they joined.
 
-        /// <summary>What a player's leaving a group changed, for <see cref="NotifyLeft"/></summary>
-        private sealed record Departure(long AccountId, GroupInfo Group, bool WasLeader);
+        /// <summary>
+        /// What a player's leaving a group changed, for <see cref="NotifyLeft"/>. The members and the leader are the
+        /// group's right after the player left: the group may change again before the notifications are sent, and
+        /// that change sends its own.
+        /// </summary>
+        private sealed record Departure(
+            long AccountId,
+            GroupInfo Group,
+            bool WasLeader,
+            ImmutableList<long> RemainingMembers,
+            long NewLeader);
 
         // Under the lock. A player moved from a group into a solo one continues with that group's game type.
         private static GameType SoloGroupGameType(Departure departure)
@@ -339,7 +349,7 @@ namespace CentralServer.LobbyServer.Group
                 ActiveGroups.TryRemove(groupId, out _);
                 log.Info($"Group {groupId} disbanded");
             }
-            return new Departure(accountId, groupInfo, wasLeader);
+            return new Departure(accountId, groupInfo, wasLeader, groupInfo.Members, groupInfo.Leader);
         }
 
         // Under the lock
@@ -367,22 +377,23 @@ namespace CentralServer.LobbyServer.Group
                 return;
             }
 
-            GroupInfo leftGroup = departure.Group;
+            // Only what the departure recorded under the lock: the group itself may have changed since
+            ImmutableList<long> remaining = departure.RemainingMembers;
             OnLeaveGroup(departure.AccountId);
-            OnGroupMembersUpdated(leftGroup);
-            BroadcastSystemMessageCore(
-                leftGroup,
+            OnGroupMembersUpdated(departure.Group, departure.NewLeader);
+            BroadcastSystemMessage(
+                remaining,
                 wasKicked
                     ? GroupMessages.MemberKickedFromGroup(departure.AccountId)
                     : GroupMessages.MemberLeftGroup(departure.AccountId));
-            if (leftGroup.IsSolo())
+            if (remaining.Count == 1)
             {
-                BroadcastSystemMessageCore(leftGroup, GroupMessages.GroupDisbanded);
-                OnGroupDisbanded(leftGroup.Leader);
+                BroadcastSystemMessage(remaining, GroupMessages.GroupDisbanded);
+                OnGroupDisbanded(departure.NewLeader);
             }
             else if (departure.WasLeader)
             {
-                BroadcastSystemMessageCore(leftGroup, GroupMessages.NewLeader(leftGroup.Leader));
+                BroadcastSystemMessage(remaining, GroupMessages.NewLeader(departure.NewLeader));
             }
         }
 
@@ -635,8 +646,13 @@ namespace CentralServer.LobbyServer.Group
 
         private void OnGroupMembersUpdated(GroupInfo groupInfo)
         {
+            OnGroupMembersUpdated(groupInfo, groupInfo.Leader);
+        }
+
+        private void OnGroupMembersUpdated(GroupInfo groupInfo, long leader)
+        {
             OnMembersChanged?.Invoke(groupInfo);
-            _notifier.BroadcastRefreshGroup(groupInfo.Leader, true);
+            _notifier.BroadcastRefreshGroup(leader, true);
         }
 
         private void BroadcastCore(GroupInfo group, WebSocketMessage message, long skipAccountId = 0)
@@ -653,7 +669,13 @@ namespace CentralServer.LobbyServer.Group
 
         private void BroadcastSystemMessageCore(GroupInfo group, LocalizationPayload message, long skipAccountId = 0)
         {
-            foreach (long groupMember in group.Members)
+            BroadcastSystemMessage(group.Members, message, skipAccountId);
+        }
+
+        private void BroadcastSystemMessage(
+            ImmutableList<long> members, LocalizationPayload message, long skipAccountId = 0)
+        {
+            foreach (long groupMember in members)
             {
                 if (groupMember == skipAccountId)
                 {
