@@ -10,7 +10,7 @@ and JWT-based auth for the REST APIs and launcher tickets.
 
 | Class | Location | Notes |
 |-------|----------|-------|
-| `DirectoryServer` / `Program` | `EvoS.DirectoryServer/DirectoryServer.cs` | The whole HTTP endpoint: one `app.Run` lambda, JSON in/out |
+| `DirectoryServer` / `Program` | `EvoS.DirectoryServer/DirectoryServer.cs` | The whole HTTP endpoint: one `app.Run` lambda, JSON in/out. Its container hands out the lobby's services (`AddLobbyServicesFrom`, with the lobby's container from `CentralServer.Init` through `Program.Main`); `Configure` takes the session registry, the game registry and the `AccountDao`, and the request methods use them |
 | `LoginManager` | `EvoS.Framework/DataAccess/LoginManager.cs` | **Namespace `EvoS.DirectoryServer.Account` despite living in Framework/DataAccess.** Registration, password verify/upgrade, linked accounts, registration codes |
 | `EvosAuth` | `EvoS.Framework/Auth/EvosAuth.cs` | JWT create/validate (HMAC-SHA512), separate `Context`s: TICKET_AUTH, ADMIN_API, USER_API |
 | `AuthTicket` | `EvoS.Framework/Auth/AuthTicket.cs` | Launcher auth-ticket format (XML-ish), parsed on directory login when `AllowTicketAuth` |
@@ -23,14 +23,14 @@ and JWT-based auth for the REST APIs and launcher tickets.
 1. Protocol version gate (`ProtocolVersion.SUPPORTED_PROTO_VERSIONS`).
 2. If the request carries a ticket:
    - Try `SessionTicketData` → reconnection path (`HandleReconnection`): validates both session
-     token and reconnect token against `SessionManager` live/disconnected sessions.
+     token and reconnect token against the session registry's live/disconnected sessions.
    - Else if ticket auth enabled, try `AuthTicket` → `HandleConnectionWithToken`: JWT validation
      + account-id match + IP address check (loopback exemptions).
 3. Fallback: username/password → `LoginManager.RegisterOrLogin`
    (auto-registration if `AutoRegisterNewUsers`).
 4. `HandleConnection`:
    - Fast-path concurrent-login rejection, then authoritative atomic check inside
-     `SessionManager.CreateSession(rejectIfActive: true)` (throws `ConflictException`).
+     `ISessionRegistry.CreateSession(rejectIfActive: true)` (throws `ConflictException`).
    - Loads or creates the account. A DB exception propagates to the top-level handler,
      which fails the login with "Unexpected server error".
    - `PatchAccountData`: in-login data migration (placeholder-character loadouts,

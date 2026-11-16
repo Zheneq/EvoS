@@ -28,6 +28,14 @@ Endpoints are defined as static minimal-API style controller classes:
 `ApiAuthMiddleware` + `EvosAuth.Context` separate token audiences; `LogRedaction` keeps
 secrets out of request logs.
 
+Each API server has a container of its own, which hands out the lobby's singletons
+(`LobbyServices.AddLobbyServicesFrom`, never a second `AddLobbyServices`): the managers'
+interfaces, the twelve DAOs, `TimeProvider`. A handler takes them as parameters, static or
+not (`StatusController.GetStatus(IServerPool, IGameRegistry, ISessionRegistry, ...)`,
+`UserApiServer.PlayerInfo(handle, AccountDao, ISessionRegistry)`), and a test calls it
+with services of its own (`StatusControllerTest`). `AdminController`, `MatchController`,
+`ModerationController` and `GameServerKeyController` still use the statics.
+
 ## Admin web UI (`evos.admin/`)
 
 Create-React-App TypeScript app (MUI v7, axios, react-auth-kit). Pages under

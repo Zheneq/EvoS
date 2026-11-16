@@ -19,13 +19,13 @@ design is described in docs 03–06.
 |-------|-------|--------------|
 | 1 – Handler modules | Done | `LobbyServerProtocol` registers no handlers; the draft ones moved to `DraftModule` |
 | 2 – `IClientNotifier` | Done | Nothing; the notifier no longer needs the concrete connection type |
-| 0 – Cheap wins and test foundation | Started: the forwarders nothing called are deleted (plan 20); ratchet tests enforce the rules of section F (plan 21); one id source and shared helpers in the tests (plan 22); in-memory DAOs, all DAOs in the container (plan 23); `SessionManager` constructor, Session ↔ Admin cut (plan 24) | Everything else (section E) |
-| 3 – De-static the managers | 3a and 3b done; 3c done through the matchmaking manager (items 1–4): one composition root (`LobbyServices`), no cycles between the converted managers, modules and `LobbyServerProtocol` use injected interfaces only for them, nothing outside `LobbyServer/Session` has `LobbyServerProtocol` in a signature | 115 call sites of the converted managers' static forwarders and `ClientNotifier.Get()` (36 of them in the `Game` family); the leftovers inside converted classes (B1); 3c items 5–8; 3d–3f |
+| 0 – Cheap wins and test foundation | Started: the forwarders nothing called are deleted (plan 20); ratchet tests enforce the rules of section F (plan 21); one id source and shared helpers in the tests (plan 22); in-memory DAOs, all DAOs in the container (plan 23); `SessionManager` constructor, Session ↔ Admin cut (plan 24); the hosts get the lobby's services (plan 25) | Everything else (section E) |
+| 3 – De-static the managers | 3a and 3b done; 3c done through the matchmaking manager (items 1–4): one composition root (`LobbyServices`), no cycles between the converted managers, modules and `LobbyServerProtocol` use injected interfaces only for them, nothing outside `LobbyServer/Session` has `LobbyServerProtocol` in a signature | 95 call sites of the converted managers' static forwarders and `ClientNotifier.Get()` (36 of them in the `Game` family); the leftovers inside converted classes (B1); 3c items 5–8; 3d–3f |
 | 4 – Split `Game` | 4a done: the draft is a `DraftController` (state, phase loop, requests, one lock) that reaches the game through `IDraftHost` and waits on an injected `TimeProvider` | 4b–4d, with a changed component list; `Game.cs` is 1,419 lines (was 1,997) |
 | 5 – Hygiene | `PatchAccountData` and the temp-account fallback done | Everything else |
 | 6 – Scenario tests | Not started | Everything; after 3f |
 
-Tests: 672 cases, all passing (run of 2026-11-16, after plan 24). New features mostly
+Tests: 675 cases, all passing (run of 2026-11-16, after plan 25). New features mostly
 came with tests, and the tests show where the seams are still missing: character
 selection and penalty tests subclass `PvpGame(null)` to reach protected members
 (`CharacterSelectionTest`, `QueuePenaltyIssueTest`), and only group changes are run
@@ -41,15 +41,17 @@ constructor parameters: `SessionManager`, `GroupManager`, `ServerManager`, `Game
 `MatchmakingManager`, `QueuePenaltyManager`, `QueuePriorityManager`, plus the client
 notifier. Modules and `LobbyServerProtocol` reach them through injected interfaces. Each
 still keeps a static `Instance` and static forwarders for the callers that are not
-converted. Call sites outside the tests, counted on 2026-11-16: 54 `SessionManager.X`,
-9 `GroupManager`, 10 `GameManager`, 9 `ServerManager`, 11 `MatchmakingManager`,
-4 `QueuePenaltyManager`, 1 `QueuePriorityManager` and 17 `ClientNotifier.Get()` — 115 in
-all (count across line breaks: `LobbyServerUtils` splits one call before the dot). Who
-makes them:
+converted. Call sites outside the tests, counted on 2026-11-16 (after plan 25): 43
+`SessionManager.X`, 8 `GroupManager`, 6 `GameManager`, 7 `ServerManager`, 9
+`MatchmakingManager`, 4 `QueuePenaltyManager`, 1 `QueuePriorityManager` and 17
+`ClientNotifier.Get()` — 95 in all (115 before plan 25; count across line breaks:
+`LobbyServerUtils` splits one call before the dot; method groups such as
+`.Select(GroupManager.GetGroup)` count too). Who makes them:
 
 - the `Game` family (`Game` 19, `CustomGame` 11, `SoloGame` 5, `CustomGameManager` 1);
-- hosts: `StatusController` 12, `DirectoryServer` 8, `CentralServer` 4, `AdminController`
-  3, `UserApiServer` 1, the periodic tasks 4;
+- hosts: `CentralServer` 4, `AdminController` 3, `StatusController` 1 (the `Player.Of`
+  overload `AdminController` uses), the periodic tasks 4; `StatusController`'s handlers,
+  `UserApiServer` and `DirectoryServer` take the services as parameters since plan 25;
 - unconverted managers: `ChatManager` 10, the Discord classes 12, `FriendManager` 4,
   `BridgeServerProtocol` 4, `TrustWarManager` 3, `AdminManager` 2, `GameServerKeyManager`
   2, `MapPickBanSession` 2, `CrashReportManager` 2, `GameModeManager` 2;
@@ -78,16 +80,16 @@ Converted classes are not free of statics either:
 The half-converted state costs more than either end state: a forwarded manager method is
 declared four times (interface, static forwarder, explicit implementation, `*Core`; about
 315 lines of pure shim in all), and production runs two generations of each manager for a
-moment at startup (the pre-initialized `Instance` and the container's). Of the 40 static
-forwarders left (51 before plan 20), 5 have no caller on this branch:
+moment at startup (the pre-initialized `Instance` and the container's). Of the 33 static
+forwarders left (51 before plan 20, 40 before plan 25), 5 have no caller on this branch:
 `GroupManager.GetGroup`, `PromoteMember`, `CreateGroup`, `JoinGroup` and `GetGroupID`
 stay for `tournaments`, which calls them, until its managers are converted (plan 29).
 
 Four containers run in the process: the lobby's (the only one with `AddLobbyServices`),
-one per API server (`AdminApiServer`, `UserApiServer`) and the directory server's. That,
-not the controllers being static, is why the API handlers and the directory server cannot
-take the lobby services as parameters: minimal API handlers accept injected parameters
-when the service is registered in their own container.
+one per API server (`AdminApiServer`, `UserApiServer`) and the directory server's. Since
+plan 25 the other three hand out the lobby's singletons (`AddLobbyServicesFrom`), so API
+handlers and the directory server take the services as parameters; the controllers being
+static was never the obstacle.
 
 Two ratchet tests keep the inventory (doc 11): `StaticStateRatchetTest` lists every static
 field and singleton accessor of the `CentralServer` assembly (90 entries on 2026-11-16),
@@ -532,12 +534,11 @@ Shims and hosts:
 - A shutdown service owns `PendingShutdown`: today its setter switches matchmaking and
   custom games off and calls `Stop()`, while `SessionManager` and `GameManager` set it
   back and `AdminController` writes it.
-- Forward the lobby container's singletons into the API servers' and the directory
-  server's containers (`AddSingleton(_ => lobby.GetRequiredService<ISessionRegistry>())`;
-  never a second `AddLobbyServices`, which would build another generation of managers).
-  `StatusController` (12 forwarder calls) and `DirectoryServer` (8; `HasActiveSession`
-  must join `ISessionRegistry`) then take the services as handler parameters, without
-  waiting for the controller split in 3e.
+- Done (plan 25, 2026-11-16): the API servers' and the directory server's containers hand
+  out the lobby's singletons (`LobbyServices.AddLobbyServicesFrom`); `StatusController`'s
+  handlers, `UserApiServer`'s and the directory server take them as parameters
+  (`HasActiveSession` joined `ISessionRegistry`), and the seven forwarders that lost their
+  last caller are deleted. `AdminController` waits for 3e.
 - `GroupsTask`, `MatchmakingTask` and `ServerStatisticsTask` become hosted services (each
   needs one converted service or a DAO).
 
@@ -617,8 +618,8 @@ this diagram forbids and that are not cut yet:
 | Discord ↔ `UsernameRequestManager` | each calls the other; Discord also subscribes to static events of `AdminController` and `CrashReportManager` | 3c item 7 |
 | `GameServerKeyManager` → Discord | the admin log | 3c item 5: an event |
 
-**3a. Composition root.** Done, except for the API servers and the directory server,
-which have containers of their own (B1); Stage 0 forwards the lobby's services into them.
+**3a. Composition root.** Done. The API servers and the directory server have containers
+of their own (B1), which hand out the lobby's services (`AddLobbyServicesFrom`).
 `LobbyServices.AddLobbyServices` holds the registrations, `LobbyServices.Activate`
 creates every singleton it registers (some subscribe to events in their constructors), and
 `LobbyServices.BindStaticInstances` holds the transitional `X.Instance` assignments, which
