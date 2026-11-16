@@ -94,6 +94,8 @@
 | `LobbyHandlerRegistrationTest` | the set of message types the lobby handles (wire contract snapshot) | `TestLobby.Protocol()`: `LobbyServerProtocol` constructed without a socket |
 | `LobbyServerProtocolSessionGuardTest` | a connection's messages are handled while it holds its account's session, dropped once a newer connection holds it and before it registers, except the registration itself | own `LobbyServerProtocol` per test over a `ScriptedWebSocket`, Moq session registry and matchmaking manager, a `GroupManager` of its own |
 | `StatusControllerTest` | the admin and public status handlers list the online players (with their connection's status) and their group, or one group each | the first test of an API handler: called directly with a `FakeSessionRegistry`, a real `GroupManager` over it, an in-memory `AccountDao` and Moq server pool, game registry and matchmaking manager with empty lists; the `IResult` unwrapped as `JsonHttpResult<Status>` |
+| `LobbyShutdownTest` | `WaitForGamesToEnd` pauses matchmaking and custom games and `None` resumes them (not after another kind of shutdown); `Now` stops the directory server, the games, the sessions and the app in that order; the last session ending, or the last running game unregistered (lobby-phase and stopped games do not count), stops the server; stopping the games does not start the stop again | own instance over `FakeSessionRegistry` (it counts `NotifyServerShutdown`), a Moq game registry the test raises `OnGameUnregistered` on, a Moq matchmaking manager, recording host callbacks; in `ClientNotifierSeam` because it switches the static `CustomGameManager.Enabled` |
+| `GameManagerTest` | `CollectMetrics` sets the per-sub-type and `Total` children of the games gauge without throwing | own `GameManager` over Moq pool and penalty manager, one registered `PvpGame` test subclass with a selected sub type |
 | `ConcreteConnectionUsageTest` | no field, property, parameter or return type outside `LobbyServer/Session` mentions `LobbyServerProtocol` (doc 12, B4); locals are not visible to it | reflection over the `CentralServer` assembly, with a fixture type that proves each kind of mention is found |
 | `StaticStateRatchetTest` | no new static state in `CentralServer`: every static field (constants, loggers, Prometheus metrics and readonly fields of primitive, enum, `string`, `decimal`, `DateTime`, `TimeSpan`, `Guid`, `Regex` and delegate types aside; auto-properties and field-like events under their own names) and every static `Instance`, `Get()` or `GetInstance()`; 90 listed on 2026-11-16 | reflection; compiler-generated and source-generated types skipped |
 | `AsyncVoidRatchetTest` | no new `async void` method, lambda or local function in `CentralServer` (the last two listed under the method they are written in); 17 listed | reflection (`AsyncStateMachineAttribute`) over `IlCalls.MethodsOf` |
@@ -172,7 +174,8 @@ also publishes its labeled metric children in Prometheus' default registry, whic
 thread-safe. Tests register no before-collect callbacks (only `LobbyMetrics.Register`
 does, at startup). The gauges are process-wide, so a test that reads one calls
 `CollectMetrics()` on its own instance, and only one test class collects each gauge
-(`SessionManagerTest` the lobby ones, `MatchmakingQueueTest` the Coop queue sizes).
+(`SessionManagerTest` the lobby ones, `MatchmakingQueueTest` the Coop queue sizes,
+`GameManagerTest` the games gauge).
 
 ## Known weaknesses of the infrastructure (review of 2026-11-16)
 

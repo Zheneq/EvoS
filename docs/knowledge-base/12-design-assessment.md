@@ -19,13 +19,13 @@ design is described in docs 03–06.
 |-------|-------|--------------|
 | 1 – Handler modules | Done | `LobbyServerProtocol` registers no handlers; the draft ones moved to `DraftModule` |
 | 2 – `IClientNotifier` | Done | Nothing; the notifier no longer needs the concrete connection type |
-| 0 – Cheap wins and test foundation | Started: the forwarders nothing called are deleted (plan 20); ratchet tests enforce the rules of section F (plan 21); one id source and shared helpers in the tests (plan 22); in-memory DAOs, all DAOs in the container (plan 23); `SessionManager` constructor, Session ↔ Admin cut (plan 24); the hosts get the lobby's services (plan 25) | Everything else (section E) |
+| 0 – Cheap wins and test foundation | Started: the forwarders nothing called are deleted (plan 20); ratchet tests enforce the rules of section F (plan 21); one id source and shared helpers in the tests (plan 22); in-memory DAOs, all DAOs in the container (plan 23); `SessionManager` constructor, Session ↔ Admin cut (plan 24); the hosts get the lobby's services (plan 25); a shutdown service (plan 26) | Everything else (section E) |
 | 3 – De-static the managers | 3a and 3b done; 3c done through the matchmaking manager (items 1–4): one composition root (`LobbyServices`), no cycles between the converted managers, modules and `LobbyServerProtocol` use injected interfaces only for them, nothing outside `LobbyServer/Session` has `LobbyServerProtocol` in a signature | 95 call sites of the converted managers' static forwarders and `ClientNotifier.Get()` (36 of them in the `Game` family); the leftovers inside converted classes (B1); 3c items 5–8; 3d–3f |
 | 4 – Split `Game` | 4a done: the draft is a `DraftController` (state, phase loop, requests, one lock) that reaches the game through `IDraftHost` and waits on an injected `TimeProvider` | 4b–4d, with a changed component list; `Game.cs` is 1,419 lines (was 1,997) |
 | 5 – Hygiene | `PatchAccountData` and the temp-account fallback done | Everything else |
 | 6 – Scenario tests | Not started | Everything; after 3f |
 
-Tests: 675 cases, all passing (run of 2026-11-16, after plan 25). New features mostly
+Tests: 683 cases, all passing (run of 2026-11-16, after plan 26). New features mostly
 came with tests, and the tests show where the seams are still missing: character
 selection and penalty tests subclass `PvpGame(null)` to reach protected members
 (`CharacterSelectionTest`, `QueuePenaltyIssueTest`), and only group changes are run
@@ -68,9 +68,9 @@ sites in 45 files); `EvosConfiguration` (68), `LobbyConfiguration` (49) and `Gam
 
 Converted classes are not free of statics either:
 
-- `SessionManager` reads and writes `CentralServer.PendingShutdown` (its DAO, clock and
-  penalty expiry are constructor parameters since plan 24); `GameManager` writes
-  `PendingShutdown` too.
+- Since plans 24 and 26, `SessionManager` and `GameManager` no longer reference
+  `CentralServer`: the DAO, the clock and the penalty expiry are constructor parameters,
+  and the shutdown service listens to their events.
 - The modules call `DB.Get()` 54 times (`AccountModule` 16, `StoreModule` 12, ...), and
   the static managers above: `GameLifecycleModule` → `CustomGameManager` (12),
   `FriendModule` → `FriendManager` (15), `TelemetryModule` → `CrashReportManager`.
@@ -295,9 +295,6 @@ reproduced; nothing was run with a live client or game server.
 - **A player who is kicked, leaves or accepts an invite while their group is queued is
   not told the queue was left**: the cleared assignment goes to the group's current
   members, and nothing is sent for a solo group that was disbanded.
-- **`evos_lobby_games{gameType="Total"}` is never published**: `GameManager` passes one
-  label to a gauge with two, the scrape callback throws and the exception is swallowed.
-  Fix: `WithLabels("Total", "")`.
 - **A queue size scrape can race a sub type reload**: the callback reads the number of
   sub types and then indexes while the tick swaps the list. The exception is swallowed.
 
@@ -355,6 +352,15 @@ reproduced; nothing was run with a live client or game server.
 
 #### Fixed
 
+- **`evos_lobby_games{gameType="Total"}` was never published** (fixed 2026-11-16, plan
+  26): `GameManager` passed one label to a gauge with two, the scrape callback threw and
+  the exception was swallowed. `GameManagerTest` pins it.
+- **The server shut down twice when "wait for games to end" ended** (found and fixed
+  2026-11-16, plan 26; from reading, not reproduced): the old setter assigned the state
+  after `Stop()` returned, so the last game unregistered by `StopAllGames` still saw "wait
+  for games to end" and requested "now" again, nested: the directory server and the app
+  stopped twice, every client got the shutdown notification twice. `LobbyShutdown` sets
+  the state first and ignores requests during a stop.
 - **A reconnect into a live game could end the new session** (major; on master too;
   fixed 2026-11-16, plan 24; not checked with a real client). `OnPlayerDisconnect` told an
   old connection from the current one by session token, and a login with `hasLiveGame`
@@ -531,9 +537,11 @@ Shims and hosts:
   an `AccountPenaltyExpiry`, a class below sessions and admin that clears bans and mutes
   that have run out (moved out of `AdminManager`, which uses it too). The Session ↔ Admin
   cycle is cut. Two reconnect defects fixed on the way (B9).
-- A shutdown service owns `PendingShutdown`: today its setter switches matchmaking and
-  custom games off and calls `Stop()`, while `SessionManager` and `GameManager` set it
-  back and `AdminController` writes it.
+- Done (plan 26, 2026-11-16): `LobbyShutdown` owns the pending shutdown state and
+  listens to the session and game registries (`OnSessionEnded`, the new
+  `OnGameUnregistered`); `CentralServer.PendingShutdown` forwards to it for
+  `AdminController`. A session ended by `KillSession` now counts for "wait for players to
+  leave". Two defects fixed on the way (B9).
 - Done (plan 25, 2026-11-16): the API servers' and the directory server's containers hand
   out the lobby's singletons (`LobbyServices.AddLobbyServicesFrom`); `StatusController`'s
   handlers, `UserApiServer`'s and the directory server take them as parameters
@@ -612,7 +620,6 @@ this diagram forbids and that are not cut yet:
 
 | Cycle | Today | Cut |
 |-------|-------|-----|
-| Shutdown | the `PendingShutdown` setter calls the managers, which set it | Stage 0 |
 | Matchmaking ↔ Game | `Game.OnGameEnded` → `MatchmakingManager.OnGameEnded` (the Elo update); matchmaking creates the game through `IGameRegistry.CreatePvpGame` | 3d: an event on the game or the registry that matchmaking subscribes to; `CreatePvpGame` moves to the factory |
 | `GameModeManager` ↔ Matchmaking | `MatchmakingQueue` loads sub types through `GameModeManager`, which calls `MatchmakingManager.GetQueue` | 3c item 8 |
 | Discord ↔ `UsernameRequestManager` | each calls the other; Discord also subscribes to static events of `AdminController` and `CrashReportManager` | 3c item 7 |
@@ -635,7 +642,8 @@ managers are converted. Tests of a converted manager already build their own.
 | Session ↔ Group | `SessionManager` created the solo group on connect | `ISessionRegistry.OnSessionStarting`; the group registry subscribes |
 | Group ↔ Matchmaking | `GroupManager` removed groups from the queue | `IGroupRegistry.OnMembersChanged` and `OnGameTypeChanged`; the matchmaking manager subscribes and owns `UpdateSelectedSubTypes` |
 | Penalty ↔ Matchmaking | `QueuePenaltyManager` removed the group from the queue | `IQueuePenaltyManager.QueueBlockApplied`; the matchmaking manager subscribes |
-| Session → Game | `CreateSession` asked `GameManager`; shutdown called `StopAllGames` | `CreateSession(..., hasLiveGame)`, answered by the directory server; `CentralServer.Stop` stops the games first |
+| Session → Game | `CreateSession` asked `GameManager`; shutdown called `StopAllGames` | `CreateSession(..., hasLiveGame)`, answered by the directory server; `LobbyShutdown` stops the games first |
+| Shutdown | the `PendingShutdown` setter called the managers, which set it (cut by plan 26) | `LobbyShutdown` above them, listening to `OnSessionEnded` and `OnGameUnregistered` |
 
 **3c. Convert consumers, bottom-up.** For each class: add constructor parameters for
 what it uses, replace static calls, give it tests that build it directly. Order:

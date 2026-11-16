@@ -56,8 +56,18 @@ The source code for both client and server is available in a sibling repo `hc`.
      `ServerStatisticsTask`.
    - Starts `AdminApiServer` and `UserApiServer` (separate Kestrel hosts).
 4. DirectoryServer started on its own thread (its own Kestrel `WebHost`).
-5. `CentralServer.MainLoop()` blocks on the app task; shutdown cascades through
-   `PendingShutdownType` states (see `CentralServer.PendingShutdown`).
+5. `CentralServer.MainLoop()` blocks on the app task. Shutdown goes through `LobbyShutdown`
+   (`LobbyServer2/LobbyShutdown.cs`, a container singleton; `CentralServer.PendingShutdown`
+   forwards to it for `AdminController`). Its `PendingShutdownType` states:
+   `WaitForGamesToEnd` pauses matchmaking and custom games and stops the server when the
+   last running game is unregistered (`IGameRegistry.OnGameUnregistered`);
+   `WaitForPlayersToLeave` stops it when the last session ends (`OnSessionEnded`, which a
+   disconnect and `KillSession` both raise; the stop runs on the thread pool, out of the
+   session lock); `Now` stops the directory server, the games, notifies the sessions
+   (`ISessionRegistry.NotifyServerShutdown`) and stops the app, once: the state is set
+   before anything is done, and requests during a stop are ignored; `None` calls a pending
+   shutdown off (and resumes the queue if it was waiting for games). The managers know
+   nothing of it.
 
 `Program.OnExecute` returns `Task<int>` and logs any startup/run failure as FATAL (exit code 1);
 an `AppDomain.UnhandledException` handler logs exceptions escaping other threads (e.g. the

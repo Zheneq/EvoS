@@ -38,8 +38,8 @@ draft interactions, error/feedback reporting.
    for the connection that holds it (reconnects can race the old close event, and a
    reconnect into a live game keeps the session token, so the connection is compared, not
    the token); session parked in `DisconnectedSessionInfos`, `OnSessionEnded` raised (the
-   group manager takes the player out of their group), `LastLogout` persisted. May trigger
-   pending shutdown completion. A close of a connection that no longer holds the session
+   group manager takes the player out of their group), `LastLogout` persisted (the shutdown
+   service listens to `OnSessionEnded`, doc 01). A close of a connection that no longer holds the session
    ends nothing, and `HandleClose` then also leaves the player's game and custom game
    invites alone (when no connection holds the session, as right after a `KillSession`, it
    still tells the game and drops the invites).
@@ -55,7 +55,7 @@ group manager listens to both. A listener of `OnSessionEnded` that throws is log
 not stop the teardown (the other listeners, `LastLogout`, closing a killed session's
 connection, the login that killed it): the session is gone by then. A listener of
 `OnSessionStarting` that throws fails the registration. `SessionManager` calls no other manager:
-`CentralServer` stops the games before `OnServerShutdown` notifies the sessions.
+`LobbyShutdown` stops the games before `NotifyServerShutdown` tells the sessions.
 
 Token generation is weak by design (`GenerateToken` = GUID string hashcode); tokens are
 session-scoped, not secrets equivalent to passwords, but the TODO in
