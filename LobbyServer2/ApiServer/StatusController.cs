@@ -194,10 +194,9 @@ namespace CentralServer.ApiServer
             public string adminMessage { get; set; }
             public bool isDev { get; set; }
 
-            public static ActivePlayer Of(PersistedAccountData acc)
+            // conn: the player's lobby connection, if online; adminMessage: the one they have not seen yet, if any
+            public static ActivePlayer Of(PersistedAccountData acc, IClientConnection conn, AdminMessage adminMessage)
             {
-                AdminMessage adminMessage = DB.Get().AdminMessageDao.FindPending(acc.AccountId);
-
                 return new ActivePlayer
                 {
                     accountId = acc.AccountId,
@@ -205,7 +204,7 @@ namespace CentralServer.ApiServer
                     bannerBg = acc.AccountComponent.SelectedBackgroundBannerID == -1 ? 95 : acc.AccountComponent.SelectedBackgroundBannerID, // if no Banner is set default to 95
                     bannerFg = acc.AccountComponent.SelectedForegroundBannerID == -1 ? 65 : acc.AccountComponent.SelectedForegroundBannerID, // if no Foreground Banner is set default to 65
                     titleId = acc.AccountComponent.SelectedTitleID,
-                    status = FriendManager.GetStatusString(SessionManager.GetClientConnection(acc.AccountId)),
+                    status = FriendManager.GetStatusString(conn),
                     factionData = TrustWarManager.PlayerTrustWarDetails.Of(acc),
                     locked = acc.AdminComponent.Locked,
                     lockedUntil = acc.AdminComponent.LockedUntil.ToUniversalTime(),

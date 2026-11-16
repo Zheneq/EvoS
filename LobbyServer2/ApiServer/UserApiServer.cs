@@ -55,28 +55,36 @@ public class UserApiServer : ApiServer
         app.UseAuthorization();
     }
 
-    protected IResult PlayerInfo(string handle)
+    // The service parameters come from this server's container, which hands out the lobby's services
+    protected IResult PlayerInfo(string handle, AccountDao accounts, ISessionRegistry sessions)
     {
         long AccountId = LobbyServerUtils.ResolveAccountId(0, handle);
-        PersistedAccountData account = DB.Get().AccountDao.GetAccount(AccountId);
+        PersistedAccountData account = accounts.GetAccount(AccountId);
         if (account == null)
         {
             return Results.NotFound();
         }
 
-        return Results.Json(StatusController.Player.Of(account));
+        return Results.Json(StatusController.Player.Of(account, null, sessions.GetClientConnection(account.AccountId)));
     }
 
-    protected IResult ActivePlayer(ClaimsPrincipal user)
+    protected IResult ActivePlayer(
+        ClaimsPrincipal user,
+        AccountDao accounts,
+        ISessionRegistry sessions,
+        AdminMessageDao adminMessages)
     {
         EvosAuth.TokenData tokenData = EvosAuth.GetTokenData(user);
-        PersistedAccountData account = DB.Get().AccountDao.GetAccount(tokenData.AccountId);
+        PersistedAccountData account = accounts.GetAccount(tokenData.AccountId);
         if (account == null)
         {
             return Results.NotFound();
         }
 
-        return Results.Json(StatusController.ActivePlayer.Of(account));
+        return Results.Json(StatusController.ActivePlayer.Of(
+            account,
+            sessions.GetClientConnection(account.AccountId),
+            adminMessages.FindPending(account.AccountId)));
     }
 
     protected IResult Register(HttpContext httpContext, [FromBody] LoginModel authInfo)
@@ -101,7 +109,7 @@ public class UserApiServer : ApiServer
         return Login(httpContext, authInfo);
     }
 
-    protected IResult GetTicket(ClaimsPrincipal user)
+    protected IResult GetTicket(ClaimsPrincipal user, AccountDao accounts)
     {
         if (!EvosConfiguration.GetAllowTicketAuth())
         {
@@ -111,7 +119,7 @@ public class UserApiServer : ApiServer
         EvosAuth.TokenData tokenData = EvosAuth.GetTokenData(user);
         log.Debug($"Generating auth ticket for {tokenData.Handle} {tokenData.AccountId}");
 
-        PersistedAccountData account = DB.Get().AccountDao.GetAccount(tokenData.AccountId);
+        PersistedAccountData account = accounts.GetAccount(tokenData.AccountId);
         if (account is null)
         {
             return Results.NotFound();
@@ -121,13 +129,13 @@ public class UserApiServer : ApiServer
         return new XmlResult(authTicket.AsXML());
     }
 
-    protected IResult LogOutEverywhere(HttpContext httpContext, ClaimsPrincipal user)
+    protected IResult LogOutEverywhere(HttpContext httpContext, ClaimsPrincipal user, ISessionRegistry sessions)
     {
         EvosAuth.TokenData tokenData = EvosAuth.GetTokenData(user);
         log.Info($"Log out everywhere: {tokenData.Handle} {tokenData.AccountId} {httpContext.Connection.RemoteIpAddress}");
 
         LoginManager.RevokeActiveTickets(tokenData.AccountId);
-        SessionManager.KillSession(tokenData.AccountId);
+        sessions.KillSession(tokenData.AccountId);
 
         return Results.Ok();
     }
