@@ -51,8 +51,16 @@ namespace CentralServer.BridgeServer
             return $"S {AddressForLog}:{Port}";
         }
 
-        public BridgeServerProtocol()
+        private readonly IServerPool _servers;
+        private readonly ISessionRegistry _sessions;
+        private readonly IGameServerKeys _keys;
+
+        public BridgeServerProtocol(IServerPool servers, ISessionRegistry sessions, IGameServerKeys keys)
         {
+            _servers = servers;
+            _sessions = sessions;
+            _keys = keys;
+
             RegisterHandler<RegisterGameServerRequest>(HandleRegisterGameServerRequest);
             RegisterHandler<ServerGameSummaryNotification>(HandleServerGameSummaryNotification);
             RegisterHandler<PlayerDisconnectedNotification>(HandlePlayerDisconnectedNotification);
@@ -115,7 +123,7 @@ namespace CentralServer.BridgeServer
             Fingerprint = fingerprint;
             _pendingCallbackId = callbackId;
 
-            if (GameServerKeyManager.IsKeyInUse(fingerprint, ProcessCode))
+            if (_keys.IsKeyInUse(fingerprint, ProcessCode))
             {
                 log.Warn($"Rejecting game server {Name} ({fingerprint}): key already in use by another connection");
                 RejectRegistration();
@@ -123,7 +131,7 @@ namespace CentralServer.BridgeServer
             }
 
             string actualAddress = LobbyServerUtils.GetActualClientIpAddress(Context)?.ToString();
-            GameServerKeyStatus status = GameServerKeyManager.RegisterConnection(
+            GameServerKeyStatus status = _keys.RegisterConnection(
                 fingerprint, request.PublicKey, ConnectionAddress, actualAddress, BuildVersion, Name);
 
             switch (status)
@@ -133,7 +141,7 @@ namespace CentralServer.BridgeServer
                     break;
                 case GameServerKeyStatus.Pending:
                     log.Info($"Game server {Name} ({fingerprint}) is awaiting admin approval");
-                    GameServerKeyManager.AddPending(fingerprint, this);
+                    _keys.AddPending(fingerprint, this);
                     // Keep the connection open; registration completes when an admin approves.
                     break;
                 default: // Declined / Revoked
@@ -150,7 +158,7 @@ namespace CentralServer.BridgeServer
                 return;
             }
             _registered = true;
-            ServerManager.AddServer(this);
+            _servers.AddServer(this);
             Send(new RegisterGameServerResponse { Success = true }, _pendingCallbackId);
         }
 
@@ -254,8 +262,8 @@ namespace CentralServer.BridgeServer
         protected override void HandleClose(WsCloseEventArgs e)
         {
             UnregisterAllHandlers();
-            GameServerKeyManager.RemovePending(this);
-            ServerManager.RemoveServer(ProcessCode);
+            _keys.RemovePending(this);
+            _servers.RemoveServer(ProcessCode);
             OnServerDisconnect(this);
         }
 
@@ -272,7 +280,7 @@ namespace CentralServer.BridgeServer
 
         public void StartGameForReconnection(long accountId)
         {
-            LobbySessionInfo sessionInfo = SessionManager.GetSessionInfo(accountId);
+            LobbySessionInfo sessionInfo = _sessions.GetSessionInfo(accountId);
             Send(new ReconnectPlayerRequest
             {
                 AccountId = accountId,
@@ -338,7 +346,7 @@ namespace CentralServer.BridgeServer
         {
             Send(new DisconnectPlayerRequest
             {
-                SessionInfo = SessionManager.GetSessionInfo(playerInfo.AccountId),
+                SessionInfo = _sessions.GetSessionInfo(playerInfo.AccountId),
                 PlayerInfo = playerInfo,
                 GameResult = GameResult.ClientLeft
             });

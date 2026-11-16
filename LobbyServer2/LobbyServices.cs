@@ -31,7 +31,10 @@ public static class LobbyServices
         services.AddSingleton<IClientNotifier, SessionManagerClientNotifier>();
         services.AddSingleton<LobbyShutdown>();
         services.AddSingleton<ILobbyShutdown>(provider => provider.GetRequiredService<LobbyShutdown>());
+        services.AddSingleton<GameServerKeyManager>();
+        services.AddSingleton<IGameServerKeys>(provider => provider.GetRequiredService<GameServerKeyManager>());
         services.AddTransient<LobbyServerProtocol>();
+        services.AddTransient<BridgeServerProtocol>();
 
         // For Activate: the provider cannot list its registrations, and the collection may hold other services too
         Type[] singletons = services

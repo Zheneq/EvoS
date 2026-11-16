@@ -21,25 +21,17 @@ namespace CentralServer.BridgeServer
 
         // --- Static forwarders (keep existing call sites compiling) ---
 
-        public static void AddServer(BridgeServerProtocol gameServer) => Instance.AddServerCore(gameServer);
-        public static void RemoveServer(string processCode) => Instance.RemoveServerCore(processCode);
         public static BridgeServerProtocol GetServer(bool custom = false) => Instance.GetServerCore(custom);
         public static BridgeServerProtocol FindServerByAddress(string address) => Instance.FindServerByAddressCore(address);
-        public static bool HasOtherServerWithFingerprint(string fingerprint, string processCode) => Instance.HasOtherServerWithFingerprintCore(fingerprint, processCode);
-        public static void DisconnectByFingerprint(string fingerprint) => Instance.DisconnectByFingerprintCore(fingerprint);
 
         // --- IServerPool explicit implementation ---
 
-        void IServerPool.AddServer(BridgeServerProtocol gameServer) => AddServerCore(gameServer);
-        void IServerPool.RemoveServer(string processCode) => RemoveServerCore(processCode);
         BridgeServerProtocol IServerPool.GetServer(bool custom) => GetServerCore(custom);
         BridgeServerProtocol IServerPool.FindServerByAddress(string address) => FindServerByAddressCore(address);
-        bool IServerPool.HasOtherServerWithFingerprint(string fingerprint, string processCode) => HasOtherServerWithFingerprintCore(fingerprint, processCode);
-        void IServerPool.DisconnectByFingerprint(string fingerprint) => DisconnectByFingerprintCore(fingerprint);
 
         // --- Core instance methods ---
 
-        private void AddServerCore(BridgeServerProtocol gameServer)
+        public void AddServer(BridgeServerProtocol gameServer)
         {
             lock (_serverPool)
             {
@@ -59,7 +51,7 @@ namespace CentralServer.BridgeServer
             }
         }
 
-        private void RemoveServerCore(string processCode)
+        public void RemoveServer(string processCode)
         {
             if (processCode == null)
             {
@@ -158,7 +150,7 @@ namespace CentralServer.BridgeServer
             return _serverPool.Values.FirstOrDefault(server => address.Equals(server.URI));
         }
 
-        private bool HasOtherServerWithFingerprintCore(string fingerprint, string processCode)
+        public bool HasOtherServerWithFingerprint(string fingerprint, string processCode)
         {
             if (fingerprint == null)
             {
@@ -171,7 +163,7 @@ namespace CentralServer.BridgeServer
             }
         }
 
-        private void DisconnectByFingerprintCore(string fingerprint)
+        public void DisconnectByFingerprint(string fingerprint)
         {
             if (fingerprint == null)
             {

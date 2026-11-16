@@ -1,30 +1,53 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
-using CentralServer.LobbyServer.Discord;
 using EvoS.Framework;
-using EvoS.Framework.DataAccess;
 using EvoS.Framework.DataAccess.Daos;
 using log4net;
 
 namespace CentralServer.BridgeServer
 {
+    /// <summary>What a game server connection asks of the key store while it registers.</summary>
+    public interface IGameServerKeys
+    {
+        bool IsKeyInUse(string fingerprint, string processCode);
+
+        GameServerKeyStatus RegisterConnection(
+            string fingerprint,
+            string publicKey,
+            string connectionAddress,
+            string actualAddress,
+            string buildVersion,
+            string reportedName);
+
+        void AddPending(string fingerprint, IGameServerConnection connection);
+
+        void RemovePending(IGameServerConnection connection);
+    }
+
     /// <summary>
     /// Owns the persisted game-server key store (approve/decline/revoke) and the in-memory registry
     /// of connections held open while awaiting admin approval. See <see cref="BridgeServerProtocol"/>
     /// for the handshake that feeds this manager.
     /// </summary>
-    public static class GameServerKeyManager
+    public class GameServerKeyManager(IServerPool servers, GameServerKeyDao keys, TimeProvider time) : IGameServerKeys
     {
         private static readonly ILog log = LogManager.GetLogger(typeof(GameServerKeyManager));
 
-        private static readonly System.Collections.Concurrent.ConcurrentDictionary<IGameServerConnection, string> Pending = new();
+        private readonly ConcurrentDictionary<IGameServerConnection, string> Pending = new();
+
+        /// <summary>
+        /// Raised with a message for the admins when a key needs their attention: a new server awaits approval, or an
+        /// approved key connected from another address and is held pending again. Discord posts it to the admin log.
+        /// </summary>
+        public event Action<string> AdminAttentionNeeded;
 
         /// <summary>
         /// Strict one-connection-per-key: a key identifies a single server. Returns true if another
         /// connection is already using this key (awaiting approval, or live in the pool under a
         /// different process code). A same-process-code reconnection is allowed (handled by ServerManager).
         /// </summary>
-        public static bool IsKeyInUse(string fingerprint, string processCode)
+        public bool IsKeyInUse(string fingerprint, string processCode)
         {
             foreach (string pendingFingerprint in Pending.Values)
             {
@@ -33,7 +56,7 @@ namespace CentralServer.BridgeServer
                     return true;
                 }
             }
-            return ServerManager.HasOtherServerWithFingerprint(fingerprint, processCode);
+            return servers.HasOtherServerWithFingerprint(fingerprint, processCode);
         }
 
         /// <summary>
@@ -52,7 +75,7 @@ namespace CentralServer.BridgeServer
         /// effective status the caller should act on. An approved key connecting from an unexpected source
         /// address is re-pended for admin re-approval. In dev mode, pending keys are auto-approved.
         /// </summary>
-        public static GameServerKeyStatus RegisterConnection(
+        public GameServerKeyStatus RegisterConnection(
             string fingerprint,
             string publicKey,
             string connectionAddress,
@@ -60,7 +83,7 @@ namespace CentralServer.BridgeServer
             string buildVersion,
             string reportedName)
         {
-            GameServerKeyDao.GameServerKey key = DB.Get().GameServerKeyDao.Find(fingerprint);
+            GameServerKeyDao.GameServerKey key = keys.Find(fingerprint);
             bool isNew = key == null;
             if (isNew)
             {
@@ -69,11 +92,11 @@ namespace CentralServer.BridgeServer
                     Fingerprint = fingerprint,
                     PublicKey = publicKey,
                     Status = GameServerKeyStatus.Pending,
-                    FirstSeenAt = DateTime.UtcNow,
+                    FirstSeenAt = time.GetUtcNow().UtcDateTime,
                 };
             }
 
-            key.LastConnectedAt = DateTime.UtcNow;
+            key.LastConnectedAt = time.GetUtcNow().UtcDateTime;
             key.LastConnectionAddress = connectionAddress;
             key.LastActualAddress = actualAddress;
             key.LastBuildVersion = buildVersion;
@@ -94,21 +117,21 @@ namespace CentralServer.BridgeServer
             {
                 log.Warn($"Dev mode: auto-approving game server key {fingerprint}");
                 key.Status = GameServerKeyStatus.Approved;
-                key.ApprovedAt = DateTime.UtcNow;
+                key.ApprovedAt = time.GetUtcNow().UtcDateTime;
                 key.ApprovedActualAddress = actualAddress;
             }
 
-            DB.Get().GameServerKeyDao.Save(key);
+            keys.Save(key);
 
             if (isNew && key.Status == GameServerKeyStatus.Pending)
             {
                 log.Info($"New game server key pending approval: {fingerprint} ({connectionAddress})");
-                DiscordManager.Get().SendAdminLogMessageAsync(
+                AdminAttentionNeeded?.Invoke(
                     $"A new game server is awaiting approval: `{fingerprint}` ({connectionAddress}). Approve it in the admin panel.");
             }
             else if (movedAddress && key.Status == GameServerKeyStatus.Pending)
             {
-                DiscordManager.Get().SendAdminLogMessageAsync(
+                AdminAttentionNeeded?.Invoke(
                     $"Approved game server key `{fingerprint}` connected from a NEW source address " +
                     $"({pinnedActualAddress} -> {actualAddress}) and was held pending re-approval. Verify this is expected before approving.");
             }
@@ -116,19 +139,19 @@ namespace CentralServer.BridgeServer
             return key.Status;
         }
 
-        public static void AddPending(string fingerprint, IGameServerConnection connection)
+        public void AddPending(string fingerprint, IGameServerConnection connection)
         {
             Pending[connection] = fingerprint;
         }
 
-        public static void RemovePending(IGameServerConnection connection)
+        public void RemovePending(IGameServerConnection connection)
         {
             Pending.TryRemove(connection, out _);
         }
 
         // Atomically removes and returns all connections currently pending on the given key.
         // Strict mode keeps this to at most one, but revocation still sweeps defensively.
-        private static List<IGameServerConnection> TakePendingFor(string fingerprint)
+        private List<IGameServerConnection> TakePendingFor(string fingerprint)
         {
             List<IGameServerConnection> taken = new List<IGameServerConnection>();
             foreach (KeyValuePair<IGameServerConnection, string> entry in Pending)
@@ -141,27 +164,27 @@ namespace CentralServer.BridgeServer
             return taken;
         }
 
-        public static List<GameServerKeyDao.GameServerKey> GetAll()
+        public List<GameServerKeyDao.GameServerKey> GetAll()
         {
-            return DB.Get().GameServerKeyDao.FindAll();
+            return keys.FindAll();
         }
 
         /// <summary>Approves a key. If a server is currently held pending on this key, it goes live immediately.</summary>
-        public static bool Approve(string fingerprint, long adminAccountId)
+        public bool Approve(string fingerprint, long adminAccountId)
         {
-            GameServerKeyDao.GameServerKey key = DB.Get().GameServerKeyDao.Find(fingerprint);
+            GameServerKeyDao.GameServerKey key = keys.Find(fingerprint);
             if (key == null)
             {
                 return false;
             }
 
             key.Status = GameServerKeyStatus.Approved;
-            key.ApprovedAt = DateTime.UtcNow;
+            key.ApprovedAt = time.GetUtcNow().UtcDateTime;
             key.ApprovedByAccountId = adminAccountId;
             // Pin the key to the source address it is currently connecting from; a later connection from
             // a different address will re-pend it for review.
             key.ApprovedActualAddress = key.LastActualAddress;
-            DB.Get().GameServerKeyDao.Save(key);
+            keys.Save(key);
             log.Info($"Game server key {fingerprint} approved by {adminAccountId}");
 
             foreach (IGameServerConnection connection in TakePendingFor(fingerprint))
@@ -178,9 +201,9 @@ namespace CentralServer.BridgeServer
         /// Declines a pending key or revokes an approved one. Closes a held-pending connection and
         /// disconnects any live server currently using this key.
         /// </summary>
-        public static bool Reject(string fingerprint, long adminAccountId)
+        public bool Reject(string fingerprint, long adminAccountId)
         {
-            GameServerKeyDao.GameServerKey key = DB.Get().GameServerKeyDao.Find(fingerprint);
+            GameServerKeyDao.GameServerKey key = keys.Find(fingerprint);
             if (key == null)
             {
                 return false;
@@ -188,7 +211,7 @@ namespace CentralServer.BridgeServer
 
             bool wasApproved = key.Status == GameServerKeyStatus.Approved;
             key.Status = wasApproved ? GameServerKeyStatus.Revoked : GameServerKeyStatus.Declined;
-            DB.Get().GameServerKeyDao.Save(key);
+            keys.Save(key);
             log.Info($"Game server key {fingerprint} {(wasApproved ? "revoked" : "declined")} by {adminAccountId}");
 
             foreach (IGameServerConnection connection in TakePendingFor(fingerprint))
@@ -198,7 +221,7 @@ namespace CentralServer.BridgeServer
                     connection.RejectRegistration();
                 }
             }
-            ServerManager.DisconnectByFingerprint(fingerprint);
+            servers.DisconnectByFingerprint(fingerprint);
             return true;
         }
     }

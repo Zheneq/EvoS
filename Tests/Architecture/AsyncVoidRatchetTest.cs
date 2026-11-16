@@ -14,7 +14,7 @@ public class AsyncVoidRatchetTest
     private static readonly string[] Allowed =
     [
         "CentralServer.BridgeServer.Game.OnServerDisconnect",
-        "CentralServer.BridgeServer.ServerManager.AddServerCore (lambda or local function)",
+        "CentralServer.BridgeServer.ServerManager.AddServer (lambda or local function)",
         "CentralServer.LobbyServer.Discord.DiscordManager.SendAdminActionAudit",
         "CentralServer.LobbyServer.Discord.DiscordManager.SendAdminClearQueuePenaltyAudit",
         "CentralServer.LobbyServer.Discord.DiscordManager.SendAdminGameReport",

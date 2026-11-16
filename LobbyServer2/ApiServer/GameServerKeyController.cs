@@ -41,18 +41,23 @@ public static class GameServerKeyController
         public List<GameServerKeyResponse> Keys { get; set; }
     }
 
-    public static IResult GetKeys(ClaimsPrincipal user)
+    // The manager comes from the API server's container, which hands out the lobby's services
+    public static IResult GetKeys(ClaimsPrincipal user, GameServerKeyManager keyManager)
     {
         if (!AdminController.ValidateAdmin(user, out IResult error, out _, out _))
         {
             return error;
         }
 
-        List<GameServerKeyResponse> keys = GameServerKeyManager.GetAll().Select(ToResponse).ToList();
+        List<GameServerKeyResponse> keys = keyManager.GetAll().Select(ToResponse).ToList();
         return Results.Ok(new GameServerKeysResponse { Keys = keys });
     }
 
-    public static IResult SetKeyStatus(string fingerprint, [FromBody] SetGameServerKeyStatusRequest data, ClaimsPrincipal user)
+    public static IResult SetKeyStatus(
+        string fingerprint,
+        [FromBody] SetGameServerKeyStatusRequest data,
+        ClaimsPrincipal user,
+        GameServerKeyManager keyManager)
     {
         if (!AdminController.ValidateAdmin(user, out IResult error, out long adminAccountId, out string adminHandle))
         {
@@ -61,8 +66,8 @@ public static class GameServerKeyController
 
         bool approve = data?.Approve == true;
         bool ok = approve
-            ? GameServerKeyManager.Approve(fingerprint, adminAccountId)
-            : GameServerKeyManager.Reject(fingerprint, adminAccountId);
+            ? keyManager.Approve(fingerprint, adminAccountId)
+            : keyManager.Reject(fingerprint, adminAccountId);
         if (!ok)
         {
             return Results.NotFound();

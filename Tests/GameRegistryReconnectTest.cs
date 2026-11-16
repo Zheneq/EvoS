@@ -23,7 +23,8 @@ public class GameRegistryReconnectTest : EvosTest
         _games = new GameManager(_servers, Mock.Of<IQueuePenaltyManager>());
     }
 
-    private static BridgeServerProtocol Server(string processCode) => new() { ProcessCode = processCode };
+    private BridgeServerProtocol Server(string processCode) =>
+        new(_servers, new FakeSessionRegistry(), Mock.Of<IGameServerKeys>()) { ProcessCode = processCode };
 
     private PvpGame RegisterGame(string processCode)
     {

@@ -72,10 +72,13 @@ namespace CentralServer
                     // online until TCP gives up. Game servers keep the one-way keep-alive.
                     new WebSocketAcceptContext { KeepAliveTimeout = EvosConfiguration.GetLobbyServerKeepAliveTimeout() })));
             _app.Map("/BridgeServer",
-                sub => sub.Run(context => AcceptConnection(context, new BridgeServerProtocol())));
+                sub => sub.Run(context => AcceptConnection(context,
+                    context.RequestServices.GetRequiredService<BridgeServerProtocol>())));
 
             ChatManager.Get(); // TODO Dependency injection
-            await DiscordManager.Get().Start(_app.Services.GetRequiredService<IQueuePenaltyManager>());
+            await DiscordManager.Get().Start(
+                _app.Services.GetRequiredService<IQueuePenaltyManager>(),
+                _app.Services.GetRequiredService<GameServerKeyManager>());
             StatsApi.Get();
             AdminManager.Get().Start(_app.Services.GetRequiredService<AccountPenaltyExpiry>());
 

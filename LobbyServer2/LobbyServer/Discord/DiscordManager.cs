@@ -5,6 +5,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using CentralServer.ApiServer;
+using CentralServer.BridgeServer;
 using CentralServer.LobbyServer.Chat;
 using CentralServer.LobbyServer.Matchmaking;
 using CentralServer.LobbyServer.Session;
@@ -102,9 +103,12 @@ namespace CentralServer.LobbyServer.Discord
             return _instance ??= new DiscordManager();
         }
 
-        public async Task Start(IQueuePenaltyManager penalties)
+        // The container's services, from CentralServer.Init
+        public async Task Start(IQueuePenaltyManager penalties, GameServerKeyManager gameServerKeys)
         {
             queuePenalties = penalties;
+            // Does nothing without an admin system report channel, as before
+            gameServerKeys.AdminAttentionNeeded += SendAdminLogMessageAsync;
 
             if (lobbyChannel != null)
             {

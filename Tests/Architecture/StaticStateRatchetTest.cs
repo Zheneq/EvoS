@@ -35,7 +35,6 @@ public class StaticStateRatchetTest
         "CentralServer.BridgeServer.Game.characterSelectionLock",
         "CentralServer.BridgeServer.GameManager.GameTypesForStats",
         "CentralServer.BridgeServer.GameManager.Instance",
-        "CentralServer.BridgeServer.GameServerKeyManager.Pending",
         "CentralServer.BridgeServer.ServerManager.Instance",
         "CentralServer.CentralServer._app",
         "CentralServer.CentralServer._appRunTask",

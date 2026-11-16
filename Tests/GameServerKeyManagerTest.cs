@@ -4,8 +4,20 @@ using EvoS.Framework.DataAccess.Daos;
 
 namespace Tests;
 
+/// <summary>
+/// Tests for <see cref="GameServerKeyManager"/>, each on an instance of its own over an empty server pool and an
+/// in-memory key store.
+/// </summary>
 public class GameServerKeyManagerTest
 {
+    private readonly GameServerKeyDao _dao = DB.CreateInMemory().GameServerKeyDao;
+    private readonly GameServerKeyManager _keys;
+
+    public GameServerKeyManagerTest()
+    {
+        _keys = new GameServerKeyManager(new ServerManager(), _dao, TimeProvider.System);
+    }
+
     private sealed class FakeConnection : IGameServerConnection
     {
         public bool IsConnected { get; set; } = true;
@@ -15,10 +27,10 @@ public class GameServerKeyManagerTest
         public void RejectRegistration() => Rejected++;
     }
 
-    private static string Seed(GameServerKeyStatus status)
+    private string Seed(GameServerKeyStatus status)
     {
         string fingerprint = "mgr-" + Guid.NewGuid();
-        DB.Get().GameServerKeyDao.Save(new GameServerKeyDao.GameServerKey
+        _dao.Save(new GameServerKeyDao.GameServerKey
         {
             Fingerprint = fingerprint,
             PublicKey = "pk",
@@ -33,15 +45,15 @@ public class GameServerKeyManagerTest
     {
         string fp = Seed(GameServerKeyStatus.Pending);
         FakeConnection conn = new FakeConnection();
-        GameServerKeyManager.AddPending(fp, conn);
+        _keys.AddPending(fp, conn);
 
-        Assert.True(GameServerKeyManager.Approve(fp, adminAccountId: 1));
+        Assert.True(_keys.Approve(fp, adminAccountId: 1));
 
         Assert.Equal(1, conn.Completed);
         Assert.Equal(0, conn.Rejected);
-        Assert.Equal(GameServerKeyStatus.Approved, DB.Get().GameServerKeyDao.Find(fp).Status);
+        Assert.Equal(GameServerKeyStatus.Approved, _dao.Find(fp).Status);
         // No longer counts as in use after it is taken out of the pending set.
-        Assert.False(GameServerKeyManager.IsKeyInUse(fp, "proc"));
+        Assert.False(_keys.IsKeyInUse(fp, "proc"));
     }
 
     [Fact]
@@ -49,13 +61,13 @@ public class GameServerKeyManagerTest
     {
         string fp = Seed(GameServerKeyStatus.Pending);
         FakeConnection conn = new FakeConnection();
-        GameServerKeyManager.AddPending(fp, conn);
+        _keys.AddPending(fp, conn);
 
-        Assert.True(GameServerKeyManager.Reject(fp, adminAccountId: 1));
+        Assert.True(_keys.Reject(fp, adminAccountId: 1));
 
         Assert.Equal(1, conn.Rejected);
         Assert.Equal(0, conn.Completed);
-        Assert.Equal(GameServerKeyStatus.Declined, DB.Get().GameServerKeyDao.Find(fp).Status);
+        Assert.Equal(GameServerKeyStatus.Declined, _dao.Find(fp).Status);
     }
 
     [Fact]
@@ -63,15 +75,15 @@ public class GameServerKeyManagerTest
     {
         string fp = Seed(GameServerKeyStatus.Approved);
 
-        Assert.True(GameServerKeyManager.Reject(fp, adminAccountId: 1));
+        Assert.True(_keys.Reject(fp, adminAccountId: 1));
 
-        Assert.Equal(GameServerKeyStatus.Revoked, DB.Get().GameServerKeyDao.Find(fp).Status);
+        Assert.Equal(GameServerKeyStatus.Revoked, _dao.Find(fp).Status);
     }
 
     [Fact]
     public void ApproveUnknownKeyReturnsFalse()
     {
-        Assert.False(GameServerKeyManager.Approve("missing-" + Guid.NewGuid(), adminAccountId: 1));
+        Assert.False(_keys.Approve("missing-" + Guid.NewGuid(), adminAccountId: 1));
     }
 
     [Fact]
@@ -80,28 +92,28 @@ public class GameServerKeyManagerTest
         string fp = "inuse-" + Guid.NewGuid();
         FakeConnection conn = new FakeConnection();
 
-        Assert.False(GameServerKeyManager.IsKeyInUse(fp, "proc-1"));
+        Assert.False(_keys.IsKeyInUse(fp, "proc-1"));
 
-        GameServerKeyManager.AddPending(fp, conn);
+        _keys.AddPending(fp, conn);
         // A second connection with the same key is reported in-use regardless of its process code.
-        Assert.True(GameServerKeyManager.IsKeyInUse(fp, "proc-1"));
-        Assert.True(GameServerKeyManager.IsKeyInUse(fp, "proc-2"));
+        Assert.True(_keys.IsKeyInUse(fp, "proc-1"));
+        Assert.True(_keys.IsKeyInUse(fp, "proc-2"));
 
-        GameServerKeyManager.RemovePending(conn);
-        Assert.False(GameServerKeyManager.IsKeyInUse(fp, "proc-1"));
+        _keys.RemovePending(conn);
+        Assert.False(_keys.IsKeyInUse(fp, "proc-1"));
     }
 
     [Fact]
     public void ApprovePinsToLastActualAddress()
     {
         string fp = Seed(GameServerKeyStatus.Pending);
-        GameServerKeyDao.GameServerKey key = DB.Get().GameServerKeyDao.Find(fp);
+        GameServerKeyDao.GameServerKey key = _dao.Find(fp);
         key.LastActualAddress = "203.0.113.7";
-        DB.Get().GameServerKeyDao.Save(key);
+        _dao.Save(key);
 
-        GameServerKeyManager.Approve(fp, adminAccountId: 1);
+        _keys.Approve(fp, adminAccountId: 1);
 
-        Assert.Equal("203.0.113.7", DB.Get().GameServerKeyDao.Find(fp).ApprovedActualAddress);
+        Assert.Equal("203.0.113.7", _dao.Find(fp).ApprovedActualAddress);
     }
 
     [Fact]
@@ -134,11 +146,11 @@ public class GameServerKeyManagerTest
     {
         string fp = Seed(GameServerKeyStatus.Pending);
         FakeConnection conn = new FakeConnection { IsConnected = false };
-        GameServerKeyManager.AddPending(fp, conn);
+        _keys.AddPending(fp, conn);
 
-        GameServerKeyManager.Approve(fp, adminAccountId: 1);
+        _keys.Approve(fp, adminAccountId: 1);
 
         Assert.Equal(0, conn.Completed);
-        Assert.False(GameServerKeyManager.IsKeyInUse(fp, "proc"));
+        Assert.False(_keys.IsKeyInUse(fp, "proc"));
     }
 }
