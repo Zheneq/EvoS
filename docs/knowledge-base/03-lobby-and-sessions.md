@@ -12,8 +12,8 @@ draft interactions, error/feedback reporting.
 |-------|----------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | `WebSocketBehaviorBase<TMessage>` | `LobbyServer2/WebSocketBehaviorBase.cs` | Generic websocket connection base: receive loop, typed handler registry (`RegisterHandler<T>`), serialized sends with websocket-sharp-compatible fragmentation, per-connection log context. One static `Connections` registry per closed generic type                                                                                                                                  |
 | `LobbyServerProtocol` | `LobbyServer2/LobbyServer/LobbyServerProtocol.cs` | Connection identity (`AccountId`, `SessionToken`), `CurrentGame` pointer, transport plumbing (`Send(WebSocketMessage)`, `Broadcast`, per-connection message patching via `ProxyPatcher` and `ProtocolPatcher`). Implements `IClientConnection` and `IHandlerRegistry`; its public surface is exactly `IClientConnection`, and no signature outside `LobbyServer/Session` mentions the concrete type (`ConcreteConnectionUsageTest`; `CentralServer` and `LobbyServices` construct and register it). Registers no handlers itself: every message handler is in one of the `ILobbyModule`s it composes (`Login`, `Chat`, `Store`, `Telemetry`, `Account`, `Group`, `Friend`, `Matchmaking`, `GameLifecycle`, `Draft`, `Character`, `Admin`). Every handler but `RegisterGameClientRequest`'s runs only while the connection holds its account's session (`ISessionRegistry.GetClientConnection(AccountId)` is the connection): messages of a connection that has not registered, or whose session has ended or passed to a newer connection, are dropped with a warning. A session that ends while a handler runs can still leave the handler without the player's group |
-| `SessionManager` | `LobbyServer2/LobbyServer/Session/SessionManager.cs` | Session registry, an instance behind `ISessionRegistry` (static forwarders remain for callers not converted yet): `SessionInfos` (active), `ConnectingSessions` (login issued, WS not yet up, 30s expiry), `DisconnectedSessionInfos` (reconnect window, 10 min). Also Prometheus lobby gauges                                                                                                                                                                                  |
-| `AdminManager` | `LobbyServer2/LobbyServer/AdminManager.cs` | Singleton; ban/mute penalty bookkeeping, admin action events, muted-refresh loop                                                                                                                                                                                                                                                                                                       |
+| `SessionManager` | `LobbyServer2/LobbyServer/Session/SessionManager.cs` | Session registry, an instance behind `ISessionRegistry` (static forwarders remain for callers not converted yet): `SessionInfos` (active), `ConnectingSessions` (login issued, WS not yet up, 30s expiry), `DisconnectedSessionInfos` (reconnect window, 10 min). Built from an `AccountDao`, a `TimeProvider` and an `AccountPenaltyExpiry`. Also Prometheus lobby gauges                                                                                                                                                                                  |
+| `AdminManager` | `LobbyServer2/LobbyServer/AdminManager.cs` | Singleton; ban/mute penalty bookkeeping, admin action events, muted-refresh loop (through the container's `AccountPenaltyExpiry`, passed to `Start`). `AccountPenaltyExpiry` (`LobbyServer/Admin/`) clears bans and mutes that have run out; it depends on the account store and the clock only, so the session registry uses it without depending on `AdminManager`                                                                                                                                                                                                                                                                                                       |
 | `UsernameRequestManager` | `LobbyServer2/LobbyServer/UsernameRequestManager.cs` | Create account requests (approved via admin API)                                                                                                                                                                                                                                                                                                                                       |
 | `CrashReportManager`, `AccoladeUtils`, etc. | `LobbyServer2/LobbyServer/Utils/` | Support utilities                                                                                                                                                                                                                                                                                                                                                                      |
 
@@ -30,18 +30,21 @@ draft interactions, error/feedback reporting.
    directory server asks `GameManager`) (so the game server still recognizes
    them); always regenerates `ReconnectSessionToken`. Registers into `ConnectingSessions`.
 2. **OnPlayerConnect** (from `LoginModule.HandleRegisterGame`): validates the
-   session token against `ConnectingSessions`, checks bans (`AdminManager.UpdatePenalties`),
+   session token against `ConnectingSessions`, checks bans (`AccountPenaltyExpiry.Refresh` first),
    raises `OnSessionStarting` (the group manager puts the player in a new solo group), then
    moves the session to `SessionInfos`. The event is raised under the session lock before
    the session is registered, so a registered session always has a group.
-3. **OnPlayerDisconnect** (from `LobbyServerProtocol.HandleClose`): token-guarded removal
-   (reconnects can race the old close event), session parked in `DisconnectedSessionInfos`,
-   `OnSessionEnded` raised (the group manager takes the player out of their group),
-   `LastLogout` persisted. May trigger pending shutdown completion. A close whose token no
-   longer matches ends nothing.
+3. **OnPlayerDisconnect** (from `LobbyServerProtocol.HandleClose`): ends the session only
+   for the connection that holds it (reconnects can race the old close event, and a
+   reconnect into a live game keeps the session token, so the connection is compared, not
+   the token); session parked in `DisconnectedSessionInfos`, `OnSessionEnded` raised (the
+   group manager takes the player out of their group), `LastLogout` persisted. May trigger
+   pending shutdown completion. A close of a connection that no longer holds the session
+   ends nothing, and `HandleClose` then also leaves the player's game and custom game
+   invites alone (when no connection holds the session, as right after a `KillSession`, it
+   still tells the game and drops the invites).
 4. **KillSession** (a new login through `CreateSession`, and the user API): removes the
-   session under the session lock, raises `OnSessionEnded`, then closes the connection
-   (see doc 12, B9, for when that close can end the next session).
+   session under the session lock, raises `OnSessionEnded`, then closes the connection.
 5. **Reconnection**: DirectoryServer validates both tokens against the parked session;
    `Game.ReconnectPlayer` re-attaches the connection to a running game.
 

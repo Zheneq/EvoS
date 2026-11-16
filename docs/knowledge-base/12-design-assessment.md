@@ -19,13 +19,13 @@ design is described in docs 03–06.
 |-------|-------|--------------|
 | 1 – Handler modules | Done | `LobbyServerProtocol` registers no handlers; the draft ones moved to `DraftModule` |
 | 2 – `IClientNotifier` | Done | Nothing; the notifier no longer needs the concrete connection type |
-| 0 – Cheap wins and test foundation | Started: the forwarders nothing called are deleted (plan 20); ratchet tests enforce the rules of section F (plan 21); one id source and shared helpers in the tests (plan 22); in-memory DAOs, all DAOs in the container (plan 23) | Everything else (section E) |
+| 0 – Cheap wins and test foundation | Started: the forwarders nothing called are deleted (plan 20); ratchet tests enforce the rules of section F (plan 21); one id source and shared helpers in the tests (plan 22); in-memory DAOs, all DAOs in the container (plan 23); `SessionManager` constructor, Session ↔ Admin cut (plan 24) | Everything else (section E) |
 | 3 – De-static the managers | 3a and 3b done; 3c done through the matchmaking manager (items 1–4): one composition root (`LobbyServices`), no cycles between the converted managers, modules and `LobbyServerProtocol` use injected interfaces only for them, nothing outside `LobbyServer/Session` has `LobbyServerProtocol` in a signature | 115 call sites of the converted managers' static forwarders and `ClientNotifier.Get()` (36 of them in the `Game` family); the leftovers inside converted classes (B1); 3c items 5–8; 3d–3f |
 | 4 – Split `Game` | 4a done: the draft is a `DraftController` (state, phase loop, requests, one lock) that reaches the game through `IDraftHost` and waits on an injected `TimeProvider` | 4b–4d, with a changed component list; `Game.cs` is 1,419 lines (was 1,997) |
 | 5 – Hygiene | `PatchAccountData` and the temp-account fallback done | Everything else |
 | 6 – Scenario tests | Not started | Everything; after 3f |
 
-Tests: 655 cases, all passing (run of 2026-11-16, after plan 21). New features mostly
+Tests: 672 cases, all passing (run of 2026-11-16, after plan 24). New features mostly
 came with tests, and the tests show where the seams are still missing: character
 selection and penalty tests subclass `PvpGame(null)` to reach protected members
 (`CharacterSelectionTest`, `QueuePenaltyIssueTest`), and only group changes are run
@@ -66,9 +66,9 @@ sites in 45 files); `EvosConfiguration` (68), `LobbyConfiguration` (49) and `Gam
 
 Converted classes are not free of statics either:
 
-- `SessionManager` has no constructor parameters. It calls `DB.Get()` (5),
-  `AdminManager.Get()`, `DateTime.Now`/`UtcNow` and reads and writes
-  `CentralServer.PendingShutdown`; `GameManager` writes `PendingShutdown` too.
+- `SessionManager` reads and writes `CentralServer.PendingShutdown` (its DAO, clock and
+  penalty expiry are constructor parameters since plan 24); `GameManager` writes
+  `PendingShutdown` too.
 - The modules call `DB.Get()` 54 times (`AccountModule` 16, `StoreModule` 12, ...), and
   the static managers above: `GameLifecycleModule` → `CustomGameManager` (12),
   `FriendModule` → `FriendManager` (15), `TelemetryModule` → `CrashReportManager`.
@@ -238,16 +238,6 @@ reproduced; nothing was run with a live client or game server.
 
 #### Open: sessions and groups
 
-- **A reconnect into a live game can end the new session** (major; on master too).
-  `OnPlayerDisconnect` tells an old connection from the current one by session token,
-  and a login with `hasLiveGame` keeps the token. A player in a game whose lobby socket
-  is half-open reconnects; when the old socket's close arrives (about a keep-alive
-  timeout later), it ends the new session: the client is connected but not registered,
-  handlers fail on a null group, and the player is out of their group. Plan 17 covered
-  only the case of different tokens. Fix: compare the connection itself.
-- **The old socket's `HandleClose` still acts for an account whose new session is
-  alive**: it notifies the current game (`OnPlayerDisconnectedFromLobby`) and clears
-  custom game invites.
 - **Group-leave notifications run under the session lock** (minor; new in this work; the
   one to watch under load). `OnSessionEnded` is raised under the session lock, and the
   group manager's handler (`EndSession` → `NotifyLeft`) does everything there: the
@@ -363,6 +353,17 @@ reproduced; nothing was run with a live client or game server.
 
 #### Fixed
 
+- **A reconnect into a live game could end the new session** (major; on master too;
+  fixed 2026-11-16, plan 24; not checked with a real client). `OnPlayerDisconnect` told an
+  old connection from the current one by session token, and a login with `hasLiveGame`
+  keeps the token, so a half-open old socket closing after the reconnect ended the new
+  session (the client connected but unregistered, out of its group). It compares the
+  connection itself now.
+- **The old socket's `HandleClose` acted for an account whose new session was alive**
+  (fixed 2026-11-16, plan 24): it told the current game the player had left the lobby
+  (which cancels a match in draft or character select) and cleared custom game invites.
+  Both are skipped now when another connection holds the session; with no connection
+  holding it (right after a `KillSession`) the close acts as before.
 - **Players were not told they left the queue when their match started** (regression of
   the Group ↔ Matchmaking cut, commit `2afb735`; fixed 2026-11-16; not yet checked with a
   real client). `StartMatch` removed the matched groups from the queue directly, past the
@@ -524,10 +525,10 @@ Shims and hosts:
   `LobbyServerUtils.FormatMatchmakingGroups` calls (3c item 8).
 - Done (plan 23, 2026-11-16): all 12 DAOs registered in `AddLobbyServices`, from the `DB`
   it is given (`DB.Get()` by default; the same instances).
-- Give `SessionManager` a constructor: `AccountDao`, `TimeProvider`, and the Session ↔
-  Admin cycle cut (`OnPlayerConnect` calls `AdminManager.UpdatePenalties`, and
-  `AdminManager` calls the session registry): the account-level penalty refresh becomes a
-  service below sessions, or a handler of `OnSessionStarting`.
+- Done (plan 24, 2026-11-16): `SessionManager` takes an `AccountDao`, a `TimeProvider` and
+  an `AccountPenaltyExpiry`, a class below sessions and admin that clears bans and mutes
+  that have run out (moved out of `AdminManager`, which uses it too). The Session ↔ Admin
+  cycle is cut. Two reconnect defects fixed on the way (B9).
 - A shutdown service owns `PendingShutdown`: today its setter switches matchmaking and
   custom games off and calls `Stop()`, while `SessionManager` and `GameManager` set it
   back and `AdminController` writes it.
@@ -610,7 +611,6 @@ this diagram forbids and that are not cut yet:
 
 | Cycle | Today | Cut |
 |-------|-------|-----|
-| Session ↔ Admin | `SessionManager.OnPlayerConnect` → `AdminManager.UpdatePenalties`; `AdminManager` → `SessionManager` | Stage 0 |
 | Shutdown | the `PendingShutdown` setter calls the managers, which set it | Stage 0 |
 | Matchmaking ↔ Game | `Game.OnGameEnded` → `MatchmakingManager.OnGameEnded` (the Elo update); matchmaking creates the game through `IGameRegistry.CreatePvpGame` | 3d: an event on the game or the registry that matchmaking subscribes to; `CreatePvpGame` moves to the factory |
 | `GameModeManager` ↔ Matchmaking | `MatchmakingQueue` loads sub types through `GameModeManager`, which calls `MatchmakingManager.GetQueue` | 3c item 8 |
@@ -866,7 +866,9 @@ a per-test graph:
   pre-initialized `Instance`s, `TestLobby`) get `ClientNotifier.Ambient`, which forwards
   each call to the current `ClientNotifier.Get()`, so a `ClientNotifierScope` reaches them.
 - `DiscordManager.Start` receives the container's penalty manager, so the penalty audit
-  does not depend on starting after `BindStaticInstances`.
+  does not depend on starting after `BindStaticInstances`; `AdminManager.Start` receives the
+  container's `AccountPenaltyExpiry` the same way. Unconverted singletons get container
+  services as `Start` parameters until they are converted.
 - Matchmaking lock order: `Update` takes `_queueUpdateRunning`, then the group lock twice,
   releasing it before the host starts the game; the group and penalty event handlers never
   take `_queueUpdateRunning`.
