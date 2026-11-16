@@ -1,21 +1,110 @@
 using CentralServer.BridgeServer;
 using EvoS.Framework.DataAccess;
 using EvoS.Framework.DataAccess.Daos;
+using Microsoft.Extensions.Time.Testing;
+using Tests.Lib;
 
 namespace Tests;
 
 /// <summary>
-/// Tests for <see cref="GameServerKeyManager"/>, each on an instance of its own over an empty server pool and an
-/// in-memory key store.
+/// Tests for <see cref="GameServerKeyManager"/>, each on an instance of its own over a <see cref="FakeServerPool"/>, an
+/// in-memory key store and a fake clock, recording the messages for the admins.
 /// </summary>
 public class GameServerKeyManagerTest
 {
+    private const string PinnedAddress = "203.0.113.7";
+    private const string OtherAddress = "198.51.100.9";
+
+    private readonly FakeServerPool _pool = new();
     private readonly GameServerKeyDao _dao = DB.CreateInMemory().GameServerKeyDao;
+    private readonly FakeTimeProvider _time = new(new DateTimeOffset(2026, 1, 1, 12, 0, 0, TimeSpan.Zero));
+    private readonly List<string> _adminMessages = [];
     private readonly GameServerKeyManager _keys;
 
     public GameServerKeyManagerTest()
     {
-        _keys = new GameServerKeyManager(new ServerManager(), _dao, TimeProvider.System);
+        _keys = new GameServerKeyManager(_pool, _dao, _time);
+        _keys.AdminAttentionNeeded += _adminMessages.Add;
+    }
+
+    private DateTime Now => _time.GetUtcNow().UtcDateTime;
+
+    private GameServerKeyStatus Connect(string fingerprint, string actualAddress) =>
+        _keys.RegisterConnection(fingerprint, "pk", "10.0.0.1:6060", actualAddress, "build", "server");
+
+    private string SeedApprovedAt(string actualAddress)
+    {
+        string fingerprint = Seed(GameServerKeyStatus.Approved);
+        GameServerKeyDao.GameServerKey key = _dao.Find(fingerprint);
+        key.ApprovedActualAddress = actualAddress;
+        _dao.Save(key);
+        return fingerprint;
+    }
+
+    [Fact]
+    public void RegisterConnection_NewKey_PendingAtTheClocksTimeAndAdminsTold()
+    {
+        string fingerprint = "new-" + Guid.NewGuid();
+
+        Assert.Equal(GameServerKeyStatus.Pending, Connect(fingerprint, PinnedAddress));
+
+        GameServerKeyDao.GameServerKey key = _dao.Find(fingerprint);
+        Assert.Equal(Now, key.FirstSeenAt);
+        Assert.Equal(Now, key.LastConnectedAt);
+        Assert.Contains(fingerprint, Assert.Single(_adminMessages));
+    }
+
+    [Fact]
+    public void RegisterConnection_ApprovedKeyFromItsAddress_ApprovedAndNoMessage()
+    {
+        string fingerprint = SeedApprovedAt(PinnedAddress);
+        _time.Advance(TimeSpan.FromHours(1));
+
+        Assert.Equal(GameServerKeyStatus.Approved, Connect(fingerprint, PinnedAddress));
+
+        Assert.Equal(Now, _dao.Find(fingerprint).LastConnectedAt);
+        Assert.Empty(_adminMessages);
+    }
+
+    [Fact]
+    public void RegisterConnection_ApprovedKeyFromAnotherAddress_HeldPendingAndAdminsTold()
+    {
+        string fingerprint = SeedApprovedAt(PinnedAddress);
+
+        Assert.Equal(GameServerKeyStatus.Pending, Connect(fingerprint, OtherAddress));
+
+        string message = Assert.Single(_adminMessages);
+        Assert.Contains(PinnedAddress, message);
+        Assert.Contains(OtherAddress, message);
+    }
+
+    [Fact]
+    public void Approve_AtTheClocksTime()
+    {
+        string fingerprint = Seed(GameServerKeyStatus.Pending);
+        _time.Advance(TimeSpan.FromMinutes(5));
+
+        Assert.True(_keys.Approve(fingerprint, adminAccountId: 1));
+
+        Assert.Equal(Now, _dao.Find(fingerprint).ApprovedAt);
+    }
+
+    [Fact]
+    public void IsKeyInUse_AnotherServerInThePoolUsesIt_True()
+    {
+        _pool.OtherServerHasFingerprint = true;
+
+        Assert.True(_keys.IsKeyInUse(Seed(GameServerKeyStatus.Approved), "proc"));
+    }
+
+    [Fact]
+    public void Reject_DisconnectsTheServersOnTheKey()
+    {
+        string fingerprint = Seed(GameServerKeyStatus.Approved);
+
+        Assert.True(_keys.Reject(fingerprint, adminAccountId: 1));
+
+        Assert.Equal([fingerprint], _pool.DisconnectedFingerprints);
     }
 
     private sealed class FakeConnection : IGameServerConnection

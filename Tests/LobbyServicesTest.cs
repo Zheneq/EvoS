@@ -28,6 +28,7 @@ public class LobbyServicesTest(ITestOutputHelper output) : EvosTest(output)
         using ServiceProvider services = new ServiceCollection().AddLobbyServices().BuildServiceProvider();
 
         Assert.NotNull(services.GetRequiredService<LobbyServerProtocol>());
+        Assert.NotNull(services.GetRequiredService<BridgeServerProtocol>());
         Assert.NotNull(services.GetRequiredService<IQueuePriorityManager>());
     }
 
