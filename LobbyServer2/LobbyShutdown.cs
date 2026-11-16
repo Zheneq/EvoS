@@ -1,5 +1,6 @@
 using System;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using CentralServer.BridgeServer;
 using CentralServer.LobbyServer.CustomGames;
@@ -35,6 +36,7 @@ public class LobbyShutdown : ILobbyShutdown
     private readonly ISessionRegistry _sessions;
     private readonly IGameRegistry _games;
     private readonly IMatchmakingManager _matchmaking;
+    private readonly Lock _lock = new();
 
     private Action _stopDirectoryServer = () => { };
     private Action _stopApp = () => { };
@@ -58,13 +60,27 @@ public class LobbyShutdown : ILobbyShutdown
 
     public PendingShutdownType Pending => _pending;
 
+    // The state changes before anything is done about it, and a stop under way ignores further requests: stopping the
+    // games unregisters them, and the last one would otherwise start the stop again from inside it
     public void Request(PendingShutdownType type)
     {
+        PendingShutdownType previous;
+        lock (_lock)
+        {
+            previous = _pending;
+            if (previous == PendingShutdownType.Now)
+            {
+                log.Info($"Shutting down already, ignoring {type}");
+                return;
+            }
+            _pending = type;
+        }
+
         log.Info($"Pending shutdown state is now {type}");
         switch (type)
         {
             case PendingShutdownType.None:
-                if (_pending == PendingShutdownType.WaitForGamesToEnd)
+                if (previous == PendingShutdownType.WaitForGamesToEnd)
                 {
                     _matchmaking.Enabled = true;
                     CustomGameManager.Enabled = true;
@@ -81,8 +97,6 @@ public class LobbyShutdown : ILobbyShutdown
             case PendingShutdownType.WaitForPlayersToLeave:
                 break;
         }
-
-        _pending = type;
     }
 
     private void Stop()

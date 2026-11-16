@@ -135,6 +135,27 @@ public class LobbyShutdownTest : EvosTest, IDisposable
         Assert.Equal(OneStop, _stops);
     }
 
+    // Stopping the games unregisters them, which must not start the stop again
+    [Fact]
+    public void Now_FromWaitForGamesToEnd_StopsOnce()
+    {
+        _listedGames.Add(GameIn(GameStatus.Started));
+        _games.Setup(games => games.StopAllGames()).Callback(() =>
+        {
+            _stops.Add("games");
+            if (_listedGames.Count > 0)
+            {
+                _listedGames.Clear();
+                _games.Raise(games => games.OnGameUnregistered += null);
+            }
+        });
+        _shutdown.Request(PendingShutdownType.WaitForGamesToEnd);
+
+        _shutdown.Request(PendingShutdownType.Now);
+
+        Assert.Equal(OneStop, _stops);
+    }
+
     private static Game GameIn(GameStatus status) => new StatusGame(status);
 
     private sealed class StatusGame : PvpGame
