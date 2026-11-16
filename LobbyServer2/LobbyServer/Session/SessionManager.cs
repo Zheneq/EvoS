@@ -112,12 +112,7 @@ namespace CentralServer.LobbyServer.Session
             }
         }
 
-        // -----------------------------------------------------------------------
-        // Static lifecycle methods — not on the interface; access state via Instance
-        // -----------------------------------------------------------------------
-
-        public static void OnServerShutdown() => Instance.NotifyServerShutdown();
-
+        // Called by LobbyShutdown when the server stops
         public void NotifyServerShutdown()
         {
             LobbyStatusNotification notify = new LobbyStatusNotification
@@ -242,12 +237,6 @@ namespace CentralServer.LobbyServer.Session
                     account.AdminComponent.LastLogoutSessionToken = $"{sessionInfo.session.SessionToken}";
                     _accounts.UpdateAdminComponent(account);
                 }
-            }
-
-            if (CentralServer.PendingShutdown == CentralServer.PendingShutdownType.WaitForPlayersToLeave
-                && SessionInfos.IsEmpty)
-            {
-                CentralServer.PendingShutdown = CentralServer.PendingShutdownType.Now;
             }
         }
 

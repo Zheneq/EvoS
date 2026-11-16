@@ -114,12 +114,6 @@ public class GameManager : IGameRegistry
             success = _games.TryRemove(processCode, out var game);
         }
 
-        if (CentralServer.PendingShutdown == CentralServer.PendingShutdownType.WaitForGamesToEnd
-            && !_games.Values.Any(g => g.GameStatus is > GameStatus.Assembling and < GameStatus.Stopped))
-        {
-            CentralServer.PendingShutdown = CentralServer.PendingShutdownType.Now;
-        }
-
         if (success)
         {
             OnGameUnregistered?.Invoke();

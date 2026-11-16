@@ -1,0 +1,147 @@
+using CentralServer;
+using CentralServer.BridgeServer;
+using CentralServer.LobbyServer.CustomGames;
+using CentralServer.LobbyServer.Matchmaking;
+using EvoS.Framework.Constants.Enums;
+using Moq;
+using Tests.Lib;
+using Xunit.Abstractions;
+using PendingShutdownType = CentralServer.CentralServer.PendingShutdownType;
+
+namespace Tests;
+
+/// <summary>
+/// Tests for <see cref="LobbyShutdown"/>, each on an instance of its own over a <see cref="FakeSessionRegistry"/>, a
+/// Moq game registry (the test lists its games and raises <see cref="IGameRegistry.OnGameUnregistered"/>) and a Moq
+/// matchmaking manager, with host callbacks that record the steps of a stop.
+/// Joined to [Collection("ClientNotifierSeam")] because it switches the process-wide
+/// <see cref="CustomGameManager.Enabled"/>, which the classes there that create custom games read.
+/// </summary>
+[Collection("ClientNotifierSeam")]
+public class LobbyShutdownTest : EvosTest, IDisposable
+{
+    private static readonly string[] OneStop =
+        ["directory server", "games", "app, after 1 shutdown notification(s)"];
+
+    private readonly FakeSessionRegistry _sessions = new();
+    private readonly Mock<IGameRegistry> _games = new();
+    private readonly Mock<IMatchmakingManager> _matchmaking = new();
+    private readonly List<Game> _listedGames = [];
+    private readonly List<string> _stops = [];
+    private readonly TaskCompletionSource _appStopped = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly LobbyShutdown _shutdown;
+
+    public LobbyShutdownTest(ITestOutputHelper output) : base(output)
+    {
+        _games.Setup(games => games.GetGames()).Returns(() => _listedGames.ToList());
+        _games.Setup(games => games.StopAllGames()).Callback(() => _stops.Add("games"));
+        _matchmaking.SetupProperty(matchmaking => matchmaking.Enabled, true);
+        _shutdown = new LobbyShutdown(_sessions, _games.Object, _matchmaking.Object);
+        _shutdown.SetHost(
+            () => _stops.Add("directory server"),
+            () =>
+            {
+                _stops.Add($"app, after {_sessions.ServerShutdownNotifications} shutdown notification(s)");
+                _appStopped.TrySetResult();
+            });
+    }
+
+    public new void Dispose()
+    {
+        CustomGameManager.Enabled = true;
+        base.Dispose();
+    }
+
+    [Fact]
+    public void WaitForGamesToEnd_PausesMatchmakingAndCustomGames_UntilCalledOff()
+    {
+        _listedGames.Add(GameIn(GameStatus.Started));
+
+        _shutdown.Request(PendingShutdownType.WaitForGamesToEnd);
+        Assert.False(_matchmaking.Object.Enabled);
+        Assert.False(CustomGameManager.Enabled);
+
+        _shutdown.Request(PendingShutdownType.None);
+        Assert.True(_matchmaking.Object.Enabled);
+        Assert.True(CustomGameManager.Enabled);
+        Assert.Empty(_stops);
+    }
+
+    // Calling off another kind of shutdown does not resume a queue an admin paused
+    [Fact]
+    public void None_AfterWaitForPlayersToLeave_LeavesMatchmakingAlone()
+    {
+        _matchmaking.Object.Enabled = false;
+
+        _shutdown.Request(PendingShutdownType.WaitForPlayersToLeave);
+        _shutdown.Request(PendingShutdownType.None);
+
+        Assert.False(_matchmaking.Object.Enabled);
+        Assert.Empty(_stops);
+    }
+
+    [Fact]
+    public void Now_StopsTheDirectoryServerTheGamesTheSessionsAndTheApp()
+    {
+        _shutdown.Request(PendingShutdownType.Now);
+
+        Assert.Equal(OneStop, _stops);
+        Assert.Equal(PendingShutdownType.Now, _shutdown.Pending);
+    }
+
+    // The session ends under the session lock, so the stop runs on the thread pool
+    [Fact]
+    public void WaitForPlayersToLeave_StopsWhenTheLastSessionEnds()
+    {
+        long[] players = TestIds.Next(2);
+        _sessions.StartSession(players[0]);
+        _sessions.StartSession(players[1]);
+        _shutdown.Request(PendingShutdownType.WaitForPlayersToLeave);
+
+        _sessions.EndSession(players[0]);
+        Assert.Empty(_stops);
+
+        _sessions.EndSession(players[1]);
+        Assert.True(_appStopped.Task.Wait(TimeSpan.FromSeconds(5)));
+        Assert.Equal(OneStop, _stops);
+    }
+
+    [Fact]
+    public void WaitForGamesToEnd_StopsWhenTheLastRunningGameEnds()
+    {
+        Game first = GameIn(GameStatus.Started);
+        Game second = GameIn(GameStatus.Started);
+        _listedGames.AddRange([first, second]);
+        _shutdown.Request(PendingShutdownType.WaitForGamesToEnd);
+
+        _listedGames.Remove(first);
+        _games.Raise(games => games.OnGameUnregistered += null);
+        Assert.Empty(_stops);
+
+        _listedGames.Remove(second);
+        _games.Raise(games => games.OnGameUnregistered += null);
+        Assert.Equal(OneStop, _stops);
+    }
+
+    // A custom game still in its lobby, or one already stopped, does not hold the server up
+    [Fact]
+    public void WaitForGamesToEnd_GamesNotRunning_DoNotCount()
+    {
+        _listedGames.AddRange([GameIn(GameStatus.Assembling), GameIn(GameStatus.Stopped)]);
+        _shutdown.Request(PendingShutdownType.WaitForGamesToEnd);
+
+        _games.Raise(games => games.OnGameUnregistered += null);
+
+        Assert.Equal(OneStop, _stops);
+    }
+
+    private static Game GameIn(GameStatus status) => new StatusGame(status);
+
+    private sealed class StatusGame : PvpGame
+    {
+        public StatusGame(GameStatus status) : base(null)
+        {
+            GameInfo = TestGames.PvpGameInfo(status);
+        }
+    }
+}

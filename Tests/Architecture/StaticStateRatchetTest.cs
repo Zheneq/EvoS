@@ -39,8 +39,6 @@ public class StaticStateRatchetTest
         "CentralServer.BridgeServer.ServerManager.Instance",
         "CentralServer.CentralServer._app",
         "CentralServer.CentralServer._appRunTask",
-        "CentralServer.CentralServer._pendingShutdown",
-        "CentralServer.CentralServer._stopDirectoryServer",
         "CentralServer.LobbyServer.AdminManager.Get()",
         "CentralServer.LobbyServer.AdminManager._instance",
         "CentralServer.LobbyServer.Chat.ChatManager.Get()",

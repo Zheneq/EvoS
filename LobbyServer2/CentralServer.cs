@@ -32,37 +32,12 @@ namespace CentralServer
         private static WebApplication _app;
         private static Task _appRunTask;
 
-        private static Action _stopDirectoryServer;
-        private static PendingShutdownType _pendingShutdown;
+        // For AdminController until it is converted (3e); the state is the container's LobbyShutdown's.
+        // None before the app is built.
         public static PendingShutdownType PendingShutdown
         {
-            get => _pendingShutdown;
-            set
-            {
-                log.Info($"Pending shutdown state is now {value}");
-                switch (value)
-                {
-                    case PendingShutdownType.None:
-                        if (_pendingShutdown == PendingShutdownType.WaitForGamesToEnd)
-                        {
-                            MatchmakingManager.Enabled = true;
-                            CustomGameManager.Enabled = true;
-                        }
-
-                        break;
-                    case PendingShutdownType.Now:
-                        Stop();
-                        break;
-                    case PendingShutdownType.WaitForGamesToEnd:
-                        MatchmakingManager.Enabled = false;
-                        CustomGameManager.Enabled = false;
-                        break;
-                    case PendingShutdownType.WaitForPlayersToLeave:
-                        break;
-                }
-
-                _pendingShutdown = value;
-            }
+            get => _app?.Services.GetRequiredService<ILobbyShutdown>().Pending ?? PendingShutdownType.None;
+            set => _app?.Services.GetRequiredService<ILobbyShutdown>().Request(value);
         }
 
         // Returns the lobby's container, for the directory server
@@ -70,7 +45,6 @@ namespace CentralServer
         {
             EvosConfiguration.ValidateConfiguration();
             EvoS.DirectoryServer.Account.LoginManager.ValidateConfiguration();
-            _stopDirectoryServer = stopDirectoryServer;
             int port = EvosConfiguration.GetLobbyServerPort();
 
             WebApplicationBuilder builder = WebApplication.CreateBuilder();
@@ -84,6 +58,7 @@ namespace CentralServer
             LobbyServices.Activate(_app.Services);
             LobbyMetrics.Register(_app.Services);
             LobbyServices.BindStaticInstances(_app.Services);
+            _app.Services.GetRequiredService<LobbyShutdown>().SetHost(stopDirectoryServer, () => _app?.StopAsync());
 
             _app.UseWebSockets(new WebSocketOptions
             {
@@ -167,14 +142,6 @@ namespace CentralServer
 
             using WebSocket socket = await context.WebSockets.AcceptWebSocketAsync(acceptContext ?? new WebSocketAcceptContext());
             await behavior.RunConnection(socket, context);
-        }
-
-        private static void Stop()
-        {
-            _stopDirectoryServer();
-            GameManager.StopAllGames();
-            SessionManager.OnServerShutdown();
-            _app?.StopAsync();
         }
 
         public enum PendingShutdownType

@@ -1,0 +1,124 @@
+using System;
+using System.Linq;
+using System.Threading.Tasks;
+using CentralServer.BridgeServer;
+using CentralServer.LobbyServer.CustomGames;
+using CentralServer.LobbyServer.Matchmaking;
+using CentralServer.LobbyServer.Session;
+using EvoS.Framework.Constants.Enums;
+using log4net;
+using PendingShutdownType = CentralServer.CentralServer.PendingShutdownType;
+
+namespace CentralServer;
+
+public interface ILobbyShutdown
+{
+    PendingShutdownType Pending { get; }
+
+    /// <summary>
+    /// <see cref="PendingShutdownType.WaitForGamesToEnd"/> pauses matchmaking and custom games until the last running
+    /// game ends, <see cref="PendingShutdownType.WaitForPlayersToLeave"/> waits for the last session to end,
+    /// <see cref="PendingShutdownType.Now"/> stops the server, <see cref="PendingShutdownType.None"/> calls a pending
+    /// shutdown off.
+    /// </summary>
+    void Request(PendingShutdownType type);
+}
+
+/// <summary>
+/// Owns the pending shutdown state. The managers do not know it: it listens to their events. Subscribes in its
+/// constructor, so it is a singleton that <see cref="LobbyServices.Activate"/> creates.
+/// </summary>
+public class LobbyShutdown : ILobbyShutdown
+{
+    private static readonly ILog log = LogManager.GetLogger(typeof(LobbyShutdown));
+
+    private readonly ISessionRegistry _sessions;
+    private readonly IGameRegistry _games;
+    private readonly IMatchmakingManager _matchmaking;
+
+    private Action _stopDirectoryServer = () => { };
+    private Action _stopApp = () => { };
+    private volatile PendingShutdownType _pending;
+
+    public LobbyShutdown(ISessionRegistry sessions, IGameRegistry games, IMatchmakingManager matchmaking)
+    {
+        _sessions = sessions;
+        _games = games;
+        _matchmaking = matchmaking;
+        _sessions.OnSessionEnded += OnSessionEnded;
+        _games.OnGameUnregistered += OnGameUnregistered;
+    }
+
+    /// <summary>Set once by the host: how to stop the directory server and the lobby app.</summary>
+    public void SetHost(Action stopDirectoryServer, Action stopApp)
+    {
+        _stopDirectoryServer = stopDirectoryServer;
+        _stopApp = stopApp;
+    }
+
+    public PendingShutdownType Pending => _pending;
+
+    public void Request(PendingShutdownType type)
+    {
+        log.Info($"Pending shutdown state is now {type}");
+        switch (type)
+        {
+            case PendingShutdownType.None:
+                if (_pending == PendingShutdownType.WaitForGamesToEnd)
+                {
+                    _matchmaking.Enabled = true;
+                    CustomGameManager.Enabled = true;
+                }
+
+                break;
+            case PendingShutdownType.Now:
+                Stop();
+                break;
+            case PendingShutdownType.WaitForGamesToEnd:
+                _matchmaking.Enabled = false;
+                CustomGameManager.Enabled = false;
+                break;
+            case PendingShutdownType.WaitForPlayersToLeave:
+                break;
+        }
+
+        _pending = type;
+    }
+
+    private void Stop()
+    {
+        _stopDirectoryServer();
+        _games.StopAllGames();
+        _sessions.NotifyServerShutdown();
+        _stopApp();
+    }
+
+    // Raised under the session lock, where stopping the server would send to every connection and stop the app:
+    // decide here, stop on the thread pool
+    private void OnSessionEnded(long accountId)
+    {
+        if (_pending == PendingShutdownType.WaitForPlayersToLeave && !_sessions.GetOnlinePlayers().Any())
+        {
+            _ = Task.Run(() =>
+            {
+                try
+                {
+                    Request(PendingShutdownType.Now);
+                }
+                catch (Exception e)
+                {
+                    log.Error("Failed to shut down after the last player left", e);
+                }
+            });
+        }
+    }
+
+    private void OnGameUnregistered()
+    {
+        if (_pending == PendingShutdownType.WaitForGamesToEnd
+            && !_games.GetGames().Any(g => g.GameStatus is > GameStatus.Assembling and < GameStatus.Stopped))
+        {
+            Request(PendingShutdownType.Now);
+        }
+    }
+}

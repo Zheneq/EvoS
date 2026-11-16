@@ -29,6 +29,8 @@ public static class LobbyServices
         services.AddSingleton<IGameRegistry, GameManager>();
         services.AddSingleton<IMatchmakingManager, MatchmakingManager>();
         services.AddSingleton<IClientNotifier, SessionManagerClientNotifier>();
+        services.AddSingleton<LobbyShutdown>();
+        services.AddSingleton<ILobbyShutdown>(provider => provider.GetRequiredService<LobbyShutdown>());
         services.AddTransient<LobbyServerProtocol>();
 
         // For Activate: the provider cannot list its registrations, and the collection may hold other services too
