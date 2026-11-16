@@ -25,6 +25,9 @@ public sealed class LogCapture : IDisposable
     /// </summary>
     public List<LoggingEvent> ErrorsAbout(params long[] accountIds) => About(Level.Error, accountIds);
 
+    /// <summary>Every event at error level or above, from every class: filter by something unique to the test.</summary>
+    public List<LoggingEvent> Errors() => _appender.GetEvents().Where(e => e.Level >= Level.Error).ToList();
+
     /// <summary>As <see cref="ErrorsAbout"/>, from warning level up.</summary>
     public List<LoggingEvent> WarningsAbout(params long[] accountIds) => About(Level.Warn, accountIds);
 
