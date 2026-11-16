@@ -27,8 +27,9 @@ public class SessionManagerTest(ITestOutputHelper output) : EvosTest(output)
     private readonly SessionManager _sessions = new();
     private readonly TestLobby _lobby = new();
 
-    private static long MakeAccount(long accountId)
+    private static long MakeAccount()
     {
+        long accountId = TestIds.Next();
         DB.Get().AccountDao.CreateAccount(TestAccountHelper.MakeAccount(accountId, $"session{accountId}", 1500, 0, "elo"));
         return accountId;
     }
@@ -62,13 +63,13 @@ public class SessionManagerTest(ITestOutputHelper output) : EvosTest(output)
     [Fact]
     public void HasActiveSession_NoSession_False()
     {
-        Assert.False(_sessions.HasActiveSessionCore(9_100_001));
+        Assert.False(_sessions.HasActiveSessionCore(TestIds.Next()));
     }
 
     [Fact]
     public void HasActiveSession_LoginInProgress_True()
     {
-        long accountId = MakeAccount(9_100_002);
+        long accountId = MakeAccount();
         ((ISessionRegistry)_sessions).CreateSession(accountId, null, IPAddress.Loopback, hasLiveGame: false);
 
         Assert.True(_sessions.HasActiveSessionCore(accountId));
@@ -77,7 +78,7 @@ public class SessionManagerTest(ITestOutputHelper output) : EvosTest(output)
     [Fact]
     public void Login_StartsSessionInSoloGroup()
     {
-        long accountId = MakeAccount(9_100_003);
+        long accountId = MakeAccount();
 
         RecordingClientConnection conn = Login(accountId);
 
@@ -92,7 +93,7 @@ public class SessionManagerTest(ITestOutputHelper output) : EvosTest(output)
     [Fact]
     public void Login_LogsNoErrors()
     {
-        long accountId = MakeAccount(9_100_009);
+        long accountId = MakeAccount();
         MemoryAppender appender = new();
         Logger root = ((Hierarchy)LogManager.GetRepository()).Root;
         root.AddAppender(appender);
@@ -114,7 +115,7 @@ public class SessionManagerTest(ITestOutputHelper output) : EvosTest(output)
     [Fact]
     public void Login_RaisesSessionStartingBeforeSessionIsRegistered()
     {
-        long accountId = MakeAccount(9_100_004);
+        long accountId = MakeAccount();
         bool raised = false;
         IClientConnection? connectionWhenRaised = null;
 
@@ -142,8 +143,8 @@ public class SessionManagerTest(ITestOutputHelper output) : EvosTest(output)
     [Fact]
     public void Relogin_LeavesPreviousGroupForSoloGroup()
     {
-        long leader = MakeAccount(9_100_005);
-        long member = MakeAccount(9_100_006);
+        long leader = MakeAccount();
+        long member = MakeAccount();
         Login(leader);
         Login(member);
         long groupId = _lobby.Groups.GetGroupID(leader);
@@ -161,7 +162,7 @@ public class SessionManagerTest(ITestOutputHelper output) : EvosTest(output)
     [Fact]
     public void CreateSession_WithLiveGame_KeepsSessionToken()
     {
-        long accountId = MakeAccount(9_100_007);
+        long accountId = MakeAccount();
         Login(accountId);
         long sessionToken = _lobby.Sessions.GetSessionInfo(accountId)!.SessionToken;
 
@@ -173,7 +174,7 @@ public class SessionManagerTest(ITestOutputHelper output) : EvosTest(output)
     [Fact]
     public void CreateSession_WithoutLiveGame_IssuesNewSessionToken()
     {
-        long accountId = MakeAccount(9_100_008);
+        long accountId = MakeAccount();
         Login(accountId);
         long sessionToken = _lobby.Sessions.GetSessionInfo(accountId)!.SessionToken;
 
@@ -187,7 +188,7 @@ public class SessionManagerTest(ITestOutputHelper output) : EvosTest(output)
     [Fact]
     public void Disconnect_EndsSession()
     {
-        long accountId = MakeAccount(9_100_010);
+        long accountId = MakeAccount();
         RecordingClientConnection conn = Login(_sessions, accountId);
         List<long> ended = RecordSessionsEnded();
 
@@ -201,7 +202,7 @@ public class SessionManagerTest(ITestOutputHelper output) : EvosTest(output)
     [Fact]
     public void Relogin_EndsPreviousSessionOnce()
     {
-        long accountId = MakeAccount(9_100_011);
+        long accountId = MakeAccount();
         RecordingClientConnection oldConn = Login(_sessions, accountId);
         List<long> ended = RecordSessionsEnded();
 
@@ -216,7 +217,7 @@ public class SessionManagerTest(ITestOutputHelper output) : EvosTest(output)
     [Fact]
     public void KillSession_EndsSessionOnce()
     {
-        long accountId = MakeAccount(9_100_012);
+        long accountId = MakeAccount();
         RecordingClientConnection conn = Login(_sessions, accountId);
         List<long> ended = RecordSessionsEnded();
 
@@ -239,7 +240,7 @@ public class SessionManagerTest(ITestOutputHelper output) : EvosTest(output)
     [Fact]
     public void Disconnect_HandlerThrows_StillEndsSessionAndRecordsLogout()
     {
-        long accountId = MakeAccount(9_100_013);
+        long accountId = MakeAccount();
         RecordingClientConnection conn = Login(_sessions, accountId);
         long sessionToken = ((ISessionRegistry)_sessions).GetSessionInfo(accountId)!.SessionToken;
         List<long> ended = RecordSessionsEndedAfterFailingHandler();
@@ -256,7 +257,7 @@ public class SessionManagerTest(ITestOutputHelper output) : EvosTest(output)
     [Fact]
     public void Relogin_HandlerThrows_StillClosesPreviousConnectionAndLogsIn()
     {
-        long accountId = MakeAccount(9_100_014);
+        long accountId = MakeAccount();
         RecordingClientConnection oldConn = Login(_sessions, accountId);
         List<long> ended = RecordSessionsEndedAfterFailingHandler();
 
@@ -270,7 +271,7 @@ public class SessionManagerTest(ITestOutputHelper output) : EvosTest(output)
     [Fact]
     public void KillSession_HandlerThrows_StillClosesConnection()
     {
-        long accountId = MakeAccount(9_100_015);
+        long accountId = MakeAccount();
         RecordingClientConnection conn = Login(_sessions, accountId);
         List<long> ended = RecordSessionsEndedAfterFailingHandler();
 
@@ -286,11 +287,11 @@ public class SessionManagerTest(ITestOutputHelper output) : EvosTest(output)
     public void CollectMetrics_CountsConnectedPlayersPerClientBranch()
     {
         SessionManager.ClientVersions.WithLabels("gone").Set(1); // nobody online uses it any more
-        Login(_sessions, MakeAccount(9_100_020), "AtlasReactor-1-2_1.2.3-beta");
-        Login(_sessions, MakeAccount(9_100_021), "AtlasReactor-1-2_1.2.3-beta");
-        Login(_sessions, MakeAccount(9_100_022), "AtlasReactor-1-2");
+        Login(_sessions, MakeAccount(), "AtlasReactor-1-2_1.2.3-beta");
+        Login(_sessions, MakeAccount(), "AtlasReactor-1-2_1.2.3-beta");
+        Login(_sessions, MakeAccount(), "AtlasReactor-1-2");
         // Still logging in: not online yet
-        ((ISessionRegistry)_sessions).CreateSession(MakeAccount(9_100_023), null, IPAddress.Loopback, hasLiveGame: false);
+        ((ISessionRegistry)_sessions).CreateSession(MakeAccount(), null, IPAddress.Loopback, hasLiveGame: false);
 
         _sessions.CollectMetrics();
 
