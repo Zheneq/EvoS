@@ -24,7 +24,7 @@ design is described in docs 03–06.
 | 4 – Split `Game` | 4a done: the draft is a `DraftController` (state, phase loop, requests, one lock) that reaches the game through `IDraftHost` and waits on an injected `TimeProvider` | 4b–4d, with a changed component list; `Game.cs` is 1,419 lines (was 1,997) |
 | 5 – Hygiene | `PatchAccountData` and the temp-account fallback done | Everything else |
 | 6 – Scenario tests | Not started | Everything; after 3f |
-| `tournaments` (decision 8) | A separate branch. Its plumbing is on this branch (plan 29, part 1, 2026-11-16): `MatchParameters` and the team shuffle in the queue, `Game.OnGameFinished` and `SkipEloUpdate`, the characters a match is started with, `ISessionRegistry.OnSessionStarted`, three small hooks, the per-player blocks service and the handlers that ask it. Nothing on this branch uses them | Rebuild the branch on top (part 2), then delete the five forwarders kept for it; convert its managers on the branch (part 3) |
+| `tournaments` (decision 8) | A separate branch. Its plumbing is on this branch (plan 29, part 1, 2026-11-16): `MatchParameters` and the team shuffle in the queue, `Game.OnGameFinished` and `SkipEloUpdate`, the characters a match is started with, `ISessionRegistry.OnSessionStarted`, three small hooks, the per-player blocks service and the handlers that ask it. Nothing on this branch uses them. The branch is rebuilt on top (part 2: its managers static but handed their dependencies, the admin endpoints in `TournamentAdminController`; the old history kept on `tournaments-pre-rebase`), and the five forwarders kept for it are deleted | Rebase it after each later step; convert its managers on the branch (part 3); play a match and an event with a real client on both branches |
 
 Tests: 790 cases, all passing (run of 2026-11-24, after plan 29 part 1 and the rebase on master). New features mostly
 came with tests, and the tests show where the seams are still missing: character
@@ -86,11 +86,11 @@ Converted classes are not free of statics either:
 The half-converted state costs more than either end state: a forwarded manager method is
 declared four times (interface, static forwarder, explicit implementation, `*Core`; about
 315 lines of pure shim in all), and production runs two generations of each manager for a
-moment at startup (the pre-initialized `Instance` and the container's). Of the 27 static
-forwarders left (51 before plan 20, 40 before plan 25), 5 have no caller on this branch:
-`GroupManager.GetGroup`, `PromoteMember`, `CreateGroup`, `JoinGroup` and `GetGroupID`
-stay for `tournaments` until it is rebuilt on this branch with its managers handed their
-dependencies (plan 29, part 2); they are deleted right after.
+moment at startup (the pre-initialized `Instance` and the container's). 22 static
+forwarders are left (51 before plan 20, 40 before plan 25, 27 before plan 29), each with a
+caller: the five `GroupManager` ones only `tournaments` called (`GetGroup`, `PromoteMember`,
+`CreateGroup`, `JoinGroup`, `GetGroupID`) were deleted once the rebuilt branch handed its
+managers the group registry (plan 29).
 
 Four containers run in the process: the lobby's (the only one with `AddLobbyServices`),
 one per API server (`AdminApiServer`, `UserApiServer`) and the directory server's. Since
@@ -567,7 +567,7 @@ Decisions taken on 2026-11-16:
    ask it, without a way to set a block); the branch is rebuilt on top with its managers
    handed their dependencies (part 2), rebased after each later step, and its managers
    converted to instance classes with tests there (part 3). The five forwarders kept for
-   it are deleted once it no longer calls them (after part 2). Its defect D2 (a late
+   it were deleted after part 2. Its defect D2 (a late
    disconnect of the old connection ending the new session's bots) is fixed by its base:
    `OnSessionEnded` is not raised for a connection that no longer holds the session
    (plan 24). L7 (the blocks race) is gone by construction. Its other defects are fixed on
@@ -591,8 +591,8 @@ Shims and hosts:
   `GameManager.CreatePvpGame`, both `GetRunningGamesNum`;
   `ServerManager.IsAnyServerAvailable`), each one's explicit implementation and `*Core`
   merged into one public method, and the tests call `TestLobby.Groups` instead of the
-  `GroupManager` statics. Kept: the five that `tournaments` calls (B1), and
-  `GroupManager.GetGroupMembers`, first counted as dead, which
+  `GroupManager` statics. Kept: the five that `tournaments` called (deleted after plan 29,
+  B1), and `GroupManager.GetGroupMembers`, first counted as dead, which
   `LobbyServerUtils.FormatMatchmakingGroups` calls (3c item 8).
 - Done (plan 23, 2026-11-16): all 12 DAOs registered in `AddLobbyServices`, from the `DB`
   it is given (`DB.Get()` by default; the same instances).
