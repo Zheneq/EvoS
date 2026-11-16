@@ -29,6 +29,8 @@ namespace CentralServer.LobbyServer.Matchmaking
         private readonly bool RankedMatchmaking;
         private MatchmakingConfigBundle Conf = new(); // TODO move to MatchmakerRanked
         private readonly Dictionary<string, Matchmaker> Matchmakers;
+        // Sub types already reported as having no matchmaker, so that each is logged once, not on every tick
+        private readonly HashSet<string> _subTypesWithoutMatchmaker = new();
         private readonly Dictionary<string, AsymmetricSubTypeDescriptor> AsymmetricDescriptors = new();
         
         private readonly ConcurrentDictionary<long, DateTime> QueuedGroups = new();
@@ -508,10 +510,21 @@ namespace CentralServer.LobbyServer.Matchmaking
                     continue;
                 }
 
+                // Matchmakers are built with the queue, and the sub types are reloaded from the files on every tick
+                if (!Matchmakers.TryGetValue(subType.LocalizedName, out Matchmaker matchmaker))
+                {
+                    if (_subTypesWithoutMatchmaker.Add(subType.LocalizedName))
+                    {
+                        log.Error($"No matchmaker for {GameType} sub type {subType.LocalizedName} (added after the " +
+                                  "server started?), it is skipped until a restart");
+                    }
+                    continue;
+                }
+
                 using (M(MatchmakingTime, subType).NewTimer())
                 {
                     int subTypeIndex = i;
-                    List<ScoredMatchWithSubType> subQueueMatches = Matchmakers[subType.LocalizedName]
+                    List<ScoredMatchWithSubType> subQueueMatches = matchmaker
                         .GetMatchesRanked(queuedGroupsBySubtype[i], matchmakingIterationStartTime)
                         .Select(m => new ScoredMatchWithSubType(m, subTypeIndex))
                         .ToList();

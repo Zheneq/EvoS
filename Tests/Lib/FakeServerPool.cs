@@ -4,11 +4,14 @@ namespace Tests.Lib;
 
 /// <summary>
 /// Server pool for tests that build a matchmaking queue of their own: it only answers whether a server is available.
-/// Has none until the test sets <see cref="Available"/>.
+/// Has none until the test sets <see cref="Available"/>. <see cref="FailNextCheck"/> makes the next check throw.
 /// </summary>
 public class FakeServerPool : IServerPool
 {
     public bool Available { get; set; }
+
+    /// <summary>When set, the next availability check throws, as a broken server pool would, and clears it.</summary>
+    public bool FailNextCheck { get; set; }
 
     public event Action<BridgeServerProtocol>? OnServerReconnected
     {
@@ -16,7 +19,15 @@ public class FakeServerPool : IServerPool
         remove => throw new NotSupportedException();
     }
 
-    public bool IsAnyServerAvailable() => Available;
+    public bool IsAnyServerAvailable()
+    {
+        if (FailNextCheck)
+        {
+            FailNextCheck = false;
+            throw new InvalidOperationException("The server pool failed (test)");
+        }
+        return Available;
+    }
 
     public void AddServer(BridgeServerProtocol gameServer) => throw new NotSupportedException();
 

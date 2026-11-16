@@ -130,8 +130,21 @@ namespace CentralServer.LobbyServer.Matchmaking
             {
                 foreach (var queue in _queues.Values)
                 {
-                    queue.Update();
+                    UpdateQueue(queue);
                 }
+            }
+        }
+
+        // One queue failing must not stop matchmaking in the others
+        private static void UpdateQueue(MatchmakingQueue queue)
+        {
+            try
+            {
+                queue.Update();
+            }
+            catch (Exception e)
+            {
+                log.Error($"Failed to update {queue.GameType} queue", e);
             }
         }
 

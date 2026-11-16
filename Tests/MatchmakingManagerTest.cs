@@ -1,6 +1,7 @@
 using CentralServer.BridgeServer;
 using CentralServer.LobbyServer.Group;
 using CentralServer.LobbyServer.Matchmaking;
+using EvoS.Framework.DataAccess;
 using EvoS.Framework.DataAccess.Daos;
 using EvoS.Framework.Network.NetworkMessages;
 using EvoS.Framework.Network.Static;
@@ -35,13 +36,15 @@ public class MatchmakingManagerTest : EvosTest
     private readonly Mock<IQueuePenaltyManager> _penalties = new();
     private readonly IGroupRegistry _groups;
     private readonly IMatchmakingManager _matchmaking;
+    private readonly FakeServerPool _servers = new();
+    private readonly AccountDao _accounts = DB.CreateInMemory().AccountDao;
 
     public MatchmakingManagerTest(ITestOutputHelper output) : base(output)
     {
-        AccountDao accounts = Mock.Of<AccountDao>();
+        AccountDao accounts = _accounts;
         _groups = new GroupManager(_sessions, _notifier, accounts, _time);
         _matchmaking = new MatchmakingManager(_sessions, _groups, _penalties.Object, new QueuePriorityManager(_time),
-            Mock.Of<IGameRegistry>(), new FakeServerPool(), _notifier, accounts, Mock.Of<MatchHistoryDao>(), _time);
+            Mock.Of<IGameRegistry>(), _servers, _notifier, accounts, Mock.Of<MatchHistoryDao>(), _time);
     }
 
     // A group of online players led by the first one, the others joining in order. Forgets the notifications this
@@ -79,6 +82,32 @@ public class MatchmakingManagerTest : EvosTest
             .Select(sent => sent.Message)
             .OfType<T>()
             .ToList();
+    }
+
+    // ---- Update ----
+
+    // The matchmaking tick goes on to the next queue when one fails: the first queue updated throws (its server
+    // availability check fails), the other still tells its players their queue status
+    [Fact]
+    public void Update_OneQueueFails_TheOtherIsStillUpdated()
+    {
+        // The queues read the players' accounts when they update
+        _accounts.CreateAccount(TestAccountHelper.MakeAccount(A, "coop", 1500, 0, "elo"));
+        _accounts.CreateAccount(TestAccountHelper.MakeAccount(B, "pvp", 1500, 0, "elo"));
+        GroupInfo coop = MakeGroup(A);
+        GroupInfo pvp = MakeGroup(B);
+        Assert.True(_groups.SetGameType(A, GameType.Coop));
+        Assert.True(_groups.SetGameType(B, GameType.PvP));
+        Assert.True(_matchmaking.AddGroupToQueue(coop));
+        Assert.True(_matchmaking.AddGroupToQueue(pvp));
+        _notifier.ClearRecorded();
+        _servers.FailNextCheck = true;
+
+        using LogCapture logs = new();
+        _matchmaking.Update();
+
+        Assert.Single(new[] { A, B }, member => SentTo<MatchmakingQueueStatusNotification>(member).Count > 0);
+        Assert.Contains(logs.Errors(), e => e.ExceptionObject?.Message == "The server pool failed (test)");
     }
 
     // ---- AddGroupToQueue ----

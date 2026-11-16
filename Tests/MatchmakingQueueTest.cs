@@ -1,3 +1,4 @@
+using System.Reflection;
 using CentralServer.LobbyServer.Group;
 using CentralServer.LobbyServer.Matchmaking;
 using EvoS.Framework.Constants.Enums;
@@ -342,6 +343,29 @@ public class MatchmakingQueueTest : EvosTest
         Assert.True(queue.IsQueued(group.GroupId));
         Assert.Empty(_host.StartedGames);
         Assert.Empty(_host.GroupsLeftQueue);
+    }
+
+    // A sub type added to the files while the server runs has no matchmaker (they are built when the queue is): it is
+    // skipped with one error, however many ticks, and the other sub types still match
+    [Fact]
+    public void Update_SubTypeWithoutMatchmaker_SkippedAndOthersStillMatch()
+    {
+        MatchmakingQueue queue = CoopQueue();
+        string orphan = queue.MatchmakingQueueInfo.GameConfig.SubTypes
+            .Select(subType => subType.LocalizedName)
+            .First(name => name != SingleGroupVsBots);
+        var matchmakers = (Dictionary<string, Matchmaker>)typeof(MatchmakingQueue)
+            .GetField("Matchmakers", BindingFlags.NonPublic | BindingFlags.Instance)!
+            .GetValue(queue)!;
+        Assert.True(matchmakers.Remove(orphan));
+        Enqueue(queue, MakeGroup(Mask(queue, SingleGroupVsBots), A));
+
+        using LogCapture logs = new();
+        queue.Update();
+        queue.Update();
+
+        Assert.Single(_host.StartedGames);
+        Assert.Single(logs.Errors(), e => e.RenderedMessage.Contains(orphan));
     }
 
     // ---- FilterSubTypeMask ----
