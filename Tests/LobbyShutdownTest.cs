@@ -89,6 +89,36 @@ public class LobbyShutdownTest : EvosTest, IDisposable
         Assert.Equal(PendingShutdownType.Now, _shutdown.Pending);
     }
 
+    // A step that fails is logged, and the stop goes on: nothing would retry it, the state being Now
+    [Fact]
+    public void Now_WhenStoppingTheGamesThrows_StillNotifiesAndStopsTheApp()
+    {
+        var failure = new InvalidOperationException("games");
+        _games.Setup(games => games.StopAllGames()).Throws(failure);
+        using LogCapture logs = new();
+
+        _shutdown.Request(PendingShutdownType.Now);
+
+        Assert.Equal(["directory server", "app, after 1 shutdown notification(s)"], _stops);
+        Assert.Equal(PendingShutdownType.Now, _shutdown.Pending);
+        Assert.Single(logs.Errors(), e => e.ExceptionObject == failure);
+    }
+
+    [Fact]
+    public void Now_WhenStoppingTheDirectoryServerThrows_StillStopsTheRest()
+    {
+        var failure = new InvalidOperationException("directory server");
+        _shutdown.SetHost(
+            () => throw failure,
+            () => _stops.Add($"app, after {_sessions.ServerShutdownNotifications} shutdown notification(s)"));
+        using LogCapture logs = new();
+
+        _shutdown.Request(PendingShutdownType.Now);
+
+        Assert.Equal(["games", "app, after 1 shutdown notification(s)"], _stops);
+        Assert.Single(logs.Errors(), e => e.ExceptionObject == failure);
+    }
+
     // The session ends under the session lock, so the stop runs on the thread pool
     [Fact]
     public void WaitForPlayersToLeave_StopsWhenTheLastSessionEnds()

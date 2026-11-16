@@ -99,12 +99,26 @@ public class LobbyShutdown : ILobbyShutdown
         }
     }
 
+    // A step that fails does not keep the next ones from running: the state is Now already, so nothing would retry
+    // them, and what matters is that the app stops
     private void Stop()
     {
-        _stopDirectoryServer();
-        _games.StopAllGames();
-        _sessions.NotifyServerShutdown();
-        _stopApp();
+        Step("stop the directory server", _stopDirectoryServer);
+        Step("stop the games", _games.StopAllGames);
+        Step("notify the players", _sessions.NotifyServerShutdown);
+        Step("stop the lobby app", _stopApp);
+    }
+
+    private static void Step(string what, Action action)
+    {
+        try
+        {
+            action();
+        }
+        catch (Exception e)
+        {
+            log.Error($"Shutdown: failed to {what}", e);
+        }
     }
 
     // Raised under the session lock, where stopping the server would send to every connection and stop the app:
