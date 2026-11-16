@@ -35,13 +35,7 @@ public class QueuePenaltyIssueTest : EvosTest
             {
                 Mods = draft ? [GameSubType.SubTypeMods.RankedFreelancerSelection] : []
             };
-            GameInfo = new LobbyGameInfo
-            {
-                GameConfig = new LobbyGameConfig { GameType = GameType.PvP },
-                GameServerProcessCode = $"test-{Guid.NewGuid()}",
-                GameStatus = status,
-                GameResult = GameResult.NoResult,
-            };
+            GameInfo = TestGames.PvpGameInfo(status);
             TeamInfo = new LobbyServerTeamInfo
             {
                 TeamPlayerInfo = accountIds.Select(id => new LobbyServerPlayerInfo { AccountId = id }).ToList()
@@ -57,7 +51,8 @@ public class QueuePenaltyIssueTest : EvosTest
         // Mirrors the game server reporting a status change
         public void ReportStatus(GameStatus status) => OnStatusUpdate(null, status);
 
-        // Mirrors Game.OnGameEnded; a null result means the game server was lost and sent no summary
+        // Mirrors Game.OnGameEnded; a null result means the game server was lost and sent no summary.
+        // A copy, so it can drift from the real method (doc 11); calling that needs doc 12, 3d.
         public void End(GameResult? result)
         {
             GameSummary = result is null ? null : new LobbyGameSummary { GameResult = result.Value };
@@ -67,20 +62,9 @@ public class QueuePenaltyIssueTest : EvosTest
             Lobby.Penalties.OnGameEnded(this);
         }
 
-        // Mirrors Game.AddBot: characters a player controls besides their own (ControlAllBots, asymmetric games)
-        public void AddProxies(int index, int count)
-        {
-            for (int i = 0; i < count; i++)
-            {
-                TeamInfo.TeamPlayerInfo.Add(new LobbyServerPlayerInfo
-                {
-                    AccountId = Player(index).AccountId,
-                    ControllingPlayerInfo = Player(index),
-                });
-            }
-        }
+        public void AddProxies(int index, int count) => TestGames.AddProxies(TeamInfo, Player(index), count);
 
-        public void AddNpcBot() => TeamInfo.TeamPlayerInfo.Add(new LobbyServerPlayerInfo { IsNPCBot = true });
+        public void AddNpcBot() => TestGames.AddNpcBot(TeamInfo);
 
         // Mirrors PvpGame.StartGameAsync, which sets Started itself right after launching the game.
         public void SetLobbyStatus(GameStatus status) => GameInfo.GameStatus = status;

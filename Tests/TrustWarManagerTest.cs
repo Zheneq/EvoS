@@ -26,11 +26,7 @@ public class TrustWarManagerTest(ITestOutputHelper output) : EvosTest(output)
     {
         public TestGame() : base(null)
         {
-            GameInfo = new LobbyGameInfo
-            {
-                GameConfig = new LobbyGameConfig { GameType = GameType.PvP },
-                GameServerProcessCode = $"test-{Guid.NewGuid()}",
-            };
+            GameInfo = TestGames.PvpGameInfo();
             TeamInfo = new LobbyServerTeamInfo { TeamPlayerInfo = [] };
         }
 
@@ -41,22 +37,10 @@ public class TrustWarManagerTest(ITestOutputHelper output) : EvosTest(output)
             return player;
         }
 
-        // Mirrors Game.AddBot: characters a player controls besides their own (ControlAllBots, asymmetric games)
-        public void AddProxies(LobbyServerPlayerInfo controllingPlayer, int count)
-        {
-            for (int i = 0; i < count; i++)
-            {
-                TeamInfo.TeamPlayerInfo.Add(new LobbyServerPlayerInfo
-                {
-                    AccountId = controllingPlayer.AccountId,
-                    TeamId = controllingPlayer.TeamId,
-                    ControllingPlayerInfo = controllingPlayer,
-                });
-            }
-        }
+        public void AddProxies(LobbyServerPlayerInfo controllingPlayer, int count) =>
+            TestGames.AddProxies(TeamInfo, controllingPlayer, count);
 
-        public void AddNpcBot(Team team) =>
-            TeamInfo.TeamPlayerInfo.Add(new LobbyServerPlayerInfo { IsNPCBot = true, TeamId = team });
+        public void AddNpcBot(Team team) => TestGames.AddNpcBot(TeamInfo, team);
     }
 
     private static long MakeAccount()

@@ -16,12 +16,7 @@ public class CharacterSelectionTest(ITestOutputHelper output) : EvosTest(output)
 
         public TestGame(GameStatus status) : base(null)
         {
-            GameInfo = new LobbyGameInfo
-            {
-                GameConfig = new LobbyGameConfig { GameType = GameType.PvP },
-                GameServerProcessCode = $"test-{Guid.NewGuid()}",
-                GameStatus = status,
-            };
+            GameInfo = TestGames.PvpGameInfo(status);
             TeamInfo = new LobbyServerTeamInfo
             {
                 TeamPlayerInfo =

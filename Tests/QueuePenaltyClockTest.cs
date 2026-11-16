@@ -50,12 +50,7 @@ public class QueuePenaltyClockTest : EvosTest
     {
         public LeftMatch() : base(null)
         {
-            GameInfo = new LobbyGameInfo
-            {
-                GameConfig = new LobbyGameConfig { GameType = GameType.PvP },
-                GameServerProcessCode = $"test-{Guid.NewGuid()}",
-                GameStatus = GameStatus.Launched,
-            };
+            GameInfo = TestGames.PvpGameInfo(GameStatus.Launched);
             TeamInfo = new LobbyServerTeamInfo
             {
                 TeamPlayerInfo =
