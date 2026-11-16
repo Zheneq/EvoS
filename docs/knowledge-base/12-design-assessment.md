@@ -25,7 +25,7 @@ design is described in docs 03–06.
 | 5 – Hygiene | `PatchAccountData` and the temp-account fallback done | Everything else |
 | 6 – Scenario tests | Not started | Everything; after 3f |
 
-Tests: 698 cases, all passing (run of 2026-11-16, after plan 28). New features mostly
+Tests: 706 cases, all passing (run of 2026-11-16, after plan 28a). New features mostly
 came with tests, and the tests show where the seams are still missing: character
 selection and penalty tests subclass `PvpGame(null)` to reach protected members
 (`CharacterSelectionTest`, `QueuePenaltyIssueTest`), and only group changes are run
@@ -275,6 +275,12 @@ reproduced; nothing was run with a live client or game server.
   sent after the lock from snapshots, so when two members leave a group of three at once,
   one of them, already solo, can get "A left your group", and "group disbanded" can come
   from an old snapshot. The next refresh corrects the state.
+- **The last player relogging under "wait for players to leave" stops the server**
+  (minor; on master too). A login in progress is not a session, so when the relogin kills
+  the old session the lobby counts as empty; requesting the wait while the only player is
+  between login and websocket connect does the same. Fix: a count of logins in progress
+  on `ISessionRegistry` (it can only answer `HasActiveSession` for one account), which
+  "nobody online" also checks.
 - **The sub type mask can differ from what the client shows** after a game type change
   the player did not make (kicked or leaving into a solo group, becoming the leader): the
   server uses mask 1 when the player selected nothing for that game type this session,
@@ -363,17 +369,38 @@ reproduced; nothing was run with a live client or game server.
   for games to end" and requested "now" again, nested: the directory server and the app
   stopped twice, every client got the shutdown notification twice. `LobbyShutdown` sets
   the state first and ignores requests during a stop.
+- **A shutdown step that threw left the server stuck** (regression of plan 26; found by
+  the review of plans 20–28, fixed 2026-11-16, plan 28a). With the state set first, a
+  throwing step (stopping the directory server or the games) skipped the steps after it:
+  the clients were not told, the app kept running, and every later request, `None`
+  included, was ignored. Each step is now caught and logged, and the next ones run; the
+  state stays `Now`.
+- **A shutdown called off after the last player left could still stop the server**
+  (regression of plan 26; same review; fixed 2026-11-16, plan 28a). The last session's
+  end queues the stop on the thread pool, and the queued stop ran whatever happened in
+  between: `None`, or a player logging in. It now checks the state and "nobody online"
+  again under the shutdown's lock; `OnGameUnregistered` checks and stops the same way.
+- **A wait whose condition already held never stopped the server** (on master too, where
+  any socket close or game unregistration re-ran the check; changed 2026-11-16, plan
+  28a): "wait for players to leave" with nobody online, or "wait for games to end" with
+  no game running, only set the state. Both now stop at once (for games, after pausing
+  the queue and custom games); `Pending` reads `Now` afterwards.
 - **A reconnect into a live game could end the new session** (major; on master too;
   fixed 2026-11-16, plan 24; not checked with a real client). `OnPlayerDisconnect` told an
   old connection from the current one by session token, and a login with `hasLiveGame`
   keeps the token, so a half-open old socket closing after the reconnect ended the new
   session (the client connected but unregistered, out of its group). It compares the
   connection itself now.
-- **The old socket's `HandleClose` acted for an account whose new session was alive**
-  (fixed 2026-11-16, plan 24): it told the current game the player had left the lobby
-  (which cancels a match in draft or character select) and cleared custom game invites.
-  Both are skipped now when another connection holds the session; with no connection
-  holding it (right after a `KillSession`) the close acts as before.
+- **Not a defect: the old socket's `HandleClose` acts for an account whose new session
+  is alive** (decided 2026-11-16; plan 24 skipped it, plan 28a took that back). The rule:
+  a closing socket is a disconnected player. The old connection's state is cleaned up
+  when it closes, whatever happened since: the game that connection was in is told the
+  player left the lobby (a match before launch is cancelled and the dodge penalized, as
+  it cannot be rejoined; a game past launch ignores it), and the account's custom game
+  invites are dropped. The new session is guarded where the cleanup can tell old from new
+  (the session ends only for the connection that holds it, plan 24; the group is left
+  once, when the session ends, plan 17). The invites cannot: a late close drops the new
+  session's too. Accepted for now; dropping a session's invites when it ends would fix it.
 - **Players were not told they left the queue when their match started** (regression of
   the Group ↔ Matchmaking cut, commit `2afb735`; fixed 2026-11-16; not yet checked with a
   real client). `StartMatch` removed the matched groups from the queue directly, past the
@@ -538,12 +565,15 @@ Shims and hosts:
 - Done (plan 24, 2026-11-16): `SessionManager` takes an `AccountDao`, a `TimeProvider` and
   an `AccountPenaltyExpiry`, a class below sessions and admin that clears bans and mutes
   that have run out (moved out of `AdminManager`, which uses it too). The Session ↔ Admin
-  cycle is cut. Two reconnect defects fixed on the way (B9).
+  cycle is cut. One reconnect defect fixed on the way (B9); a second change, a replaced
+  connection's close leaving the game and invites alone, was taken back by plan 28a.
 - Done (plan 26, 2026-11-16): `LobbyShutdown` owns the pending shutdown state and
   listens to the session and game registries (`OnSessionEnded`, the new
   `OnGameUnregistered`); `CentralServer.PendingShutdown` forwards to it for
   `AdminController`. A session ended by `KillSession` now counts for "wait for players to
-  leave". Two defects fixed on the way (B9).
+  leave". Two defects fixed on the way (B9). Plan 28a, after the review of plans 20–28,
+  fixed two regressions in it (B9) and made a wait whose condition already holds stop at
+  once.
 - Done (plan 25, 2026-11-16): the API servers' and the directory server's containers hand
   out the lobby's singletons (`LobbyServices.AddLobbyServicesFrom`); `StatusController`'s
   handlers, `UserApiServer`'s and the directory server take them as parameters

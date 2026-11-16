@@ -68,12 +68,15 @@ The source code for both client and server is available in a sibling repo `hc`.
    `WaitForGamesToEnd` pauses matchmaking and custom games and stops the server when the
    last running game is unregistered (`IGameRegistry.OnGameUnregistered`);
    `WaitForPlayersToLeave` stops it when the last session ends (`OnSessionEnded`, which a
-   disconnect and `KillSession` both raise; the stop runs on the thread pool, out of the
-   session lock); `Now` stops the directory server, the games, notifies the sessions
-   (`ISessionRegistry.NotifyServerShutdown`) and stops the app, once: the state is set
-   before anything is done, and requests during a stop are ignored; `None` calls a pending
-   shutdown off (and resumes the queue if it was waiting for games). The managers know
-   nothing of it.
+   disconnect and `KillSession` both raise; the stop is queued on the thread pool, out of
+   the session lock, and checks again there that the state is unchanged and nobody is
+   online, so a shutdown called off or a player logged in meanwhile wins). A wait whose
+   condition already holds when it is requested (no game running, after the pause; nobody
+   online) stops the server at once. `Now` stops the directory server, the games, notifies
+   the sessions (`ISessionRegistry.NotifyServerShutdown`) and stops the app, once: the
+   state is set before anything is done, and requests during a stop are ignored; a step
+   that throws is logged and the next ones still run. `None` calls a pending shutdown off
+   (and resumes the queue if it was waiting for games). The managers know nothing of it.
 
 `Program.OnExecute` returns `Task<int>` and logs any startup/run failure as FATAL (exit code 1);
 an `AppDomain.UnhandledException` handler logs exceptions escaping other threads (e.g. the

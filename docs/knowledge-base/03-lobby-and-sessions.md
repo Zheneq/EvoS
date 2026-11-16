@@ -40,9 +40,12 @@ draft interactions, error/feedback reporting.
    the token); session parked in `DisconnectedSessionInfos`, `OnSessionEnded` raised (the
    group manager takes the player out of their group), `LastLogout` persisted (the shutdown
    service listens to `OnSessionEnded`, doc 01). A close of a connection that no longer holds the session
-   ends nothing, and `HandleClose` then also leaves the player's game and custom game
-   invites alone (when no connection holds the session, as right after a `KillSession`, it
-   still tells the game and drops the invites).
+   ends nothing. The rest of `HandleClose` runs for every close, a replaced connection's
+   included: a closing socket is a disconnected player. It tells the game that connection
+   was in (`OnPlayerDisconnectedFromLobby`; a game past launch ignores it, so a player who
+   has rejoined a running game is not disturbed, and a client restarted during the draft
+   has left it) and drops the account's custom game invites, which by account cannot tell
+   the old client's from the new session's (accepted for now; doc 12, B9).
 4. **KillSession** (a new login through `CreateSession`, and the user API): removes the
    session under the session lock, raises `OnSessionEnded`, then closes the connection.
 5. **Reconnection**: DirectoryServer validates both tokens against the parked session;
@@ -95,7 +98,10 @@ broadcast by iterating `SessionManager` connections.
   through `IClientConnection` (31 members; doc 12, B4).
 - `HandleClose` cleans up for three subsystems inline (game, custom game invites, session;
   the group follows from the session's end). The game and invite cleanup runs even when the
-  closing socket is an old one whose session a newer connection has taken over (doc 12, B9).
+  closing socket is an old one whose session a newer connection has taken over, on
+  purpose: the old connection's state is cleaned up when it closes (doc 12, B9). The
+  invites are dropped by account, so a late close also drops the new session's; dropping
+  a session's invites when the session ends would fix that.
 - Cross-links are pervasive: `LobbyServerProtocol` and the managers call each other in both
   directions. The connection and its modules reach the session, group, game and matchmaking
   managers through injected interfaces (`CustomGameManager` and the other managers that are
