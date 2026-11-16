@@ -19,7 +19,7 @@ design is described in docs 03–06.
 |-------|-------|--------------|
 | 1 – Handler modules | Done | `LobbyServerProtocol` registers no handlers; the draft ones moved to `DraftModule` |
 | 2 – `IClientNotifier` | Done | Nothing; the notifier no longer needs the concrete connection type |
-| 0 – Cheap wins and test foundation | Started: the forwarders nothing called are deleted (plan 20); ratchet tests enforce the rules of section F (plan 21) | Everything else (section E) |
+| 0 – Cheap wins and test foundation | Started: the forwarders nothing called are deleted (plan 20); ratchet tests enforce the rules of section F (plan 21); one id source and shared helpers in the tests (plan 22) | Everything else (section E) |
 | 3 – De-static the managers | 3a and 3b done; 3c done through the matchmaking manager (items 1–4): one composition root (`LobbyServices`), no cycles between the converted managers, modules and `LobbyServerProtocol` use injected interfaces only for them, nothing outside `LobbyServer/Session` has `LobbyServerProtocol` in a signature | 115 call sites of the converted managers' static forwarders and `ClientNotifier.Get()` (36 of them in the `Game` family); the leftovers inside converted classes (B1); 3c items 5–8; 3d–3f |
 | 4 – Split `Game` | 4a done: the draft is a `DraftController` (state, phase loop, requests, one lock) that reaches the game through `IDraftHost` and waits on an injected `TimeProvider` | 4b–4d, with a changed component list; `Game.cs` is 1,419 lines (was 1,997) |
 | 5 – Hygiene | `PatchAccountData` and the temp-account fallback done | Everything else |
@@ -546,11 +546,12 @@ Test foundation (details in doc 11):
   an account not read for a while disappears, and no test can read a saved match back.
   With a way to build a fresh DAO set (`DB` can only build the process-wide one), these
   are what a per-test graph needs.
-- One account id source for tests (a counter over a reserved range). The per-class
-  offsets do not separate anything: the random part spans 31 bits.
-- Shared fakes instead of copies: `CapturingRegistry` (10 copies), the dictionary-backed
-  `AccountDao` mock (4), the login helper (3), the `GameInfo`/proxy setup of the `Game`
-  test subclasses (4).
+- Done (plan 22, 2026-11-16): one account id source for tests (`TestIds`, a counter
+  above `int.MaxValue`; `SessionManagerTest`'s fixed ids too, which the plan missed), and
+  shared helpers instead of copies: `CapturingRegistry` (10 copies), `TestLobby.LogIn`
+  (3), `TestGames` for the `GameInfo`/proxy/bot setup of the `PvpGame` test subclasses
+  (4; `DraftModuleTest`'s game sets only a status and keeps its own). The dictionary-backed
+  `AccountDao` mock (4 copies) goes with plan 23.
 - Done (plan 21, 2026-11-16): ratchet tests for the rules in F, in `Tests/Architecture/`
   (doc 11), each with today's violations as a list that may only shrink. Where they
   differ from the plan:
