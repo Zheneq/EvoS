@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using CentralServer.LobbyServer.Session;
 using CentralServer.LobbyServer.Utils;
+using EvoS.Framework.DataAccess;
+using EvoS.Framework.DataAccess.Daos;
 using EvoS.Framework.Network.NetworkMessages;
 using EvoS.Framework.Network.WebSocket;
 using LobbyGameClientMessages;
@@ -48,13 +50,11 @@ public class TelemetryModuleTest : EvosTest
     // --- ClientFeedbackReport ---
 
     [Fact]
-    public void ClientFeedbackReport_NoCurrentGame_DoesNotThrow()
+    public void ClientFeedbackReport_NoCurrentGame_SavesFeedback()
     {
         // CurrentGame defaults to null on RecordingClientConnection.
         // DiscordManager.SendPlayerFeedback early-returns when no Discord channel is configured
         // — safe in tests.
-        // NOTE: UserFeedbackMockDao.Save is a no-op and Get always returns empty, so we can
-        // only assert no-throw here; the DB write path is exercised in integration tests.
         long accountId = TestIds.Next();
         var (_, conn, registry) = MakeModule(accountId);
 
@@ -69,6 +69,10 @@ public class TelemetryModuleTest : EvosTest
         // Must not throw.
         var exception = Record.Exception(() => registry.Dispatch(message));
         Assert.Null(exception);
+
+        UserFeedbackDao.UserFeedback saved = Assert.Single(DB.Get().UserFeedbackDao.Get(accountId));
+        Assert.Equal("test feedback", saved.message);
+        Assert.Equal(ClientFeedbackReport.FeedbackReason.Bug, saved.reason);
     }
 
     // --- ClientErrorReport and ClientErrorSummary ---

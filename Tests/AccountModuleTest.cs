@@ -265,7 +265,7 @@ public class AccountModuleTest : EvosTest
     public void PlayerMatchData_SendsResponseWithMatchingResponseId()
     {
         long accountId = TestIds.Next();
-        // no need to create an account; MatchHistoryMockDao returns empty list for any id
+        // no need to create an account; an account without matches has an empty history
 
         var (_, conn, registry) = MakeModule(accountId);
 
