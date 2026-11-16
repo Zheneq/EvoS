@@ -13,7 +13,8 @@ namespace Tests;
 /// <summary>
 /// Tests for <see cref="LobbyShutdown"/>, each on an instance of its own over a <see cref="FakeSessionRegistry"/>, a
 /// Moq game registry (the test lists its games and raises <see cref="IGameRegistry.OnGameUnregistered"/>) and a Moq
-/// matchmaking manager, with host callbacks that record the steps of a stop.
+/// matchmaking manager, with host callbacks that record the steps of a stop. A test can hold back the stop that
+/// <see cref="LobbyShutdown"/> queues for the thread pool, and run it when it chooses.
 /// Joined to [Collection("ClientNotifierSeam")] because it switches the process-wide
 /// <see cref="CustomGameManager.Enabled"/>, which the classes there that create custom games read.
 /// </summary>
@@ -28,6 +29,7 @@ public class LobbyShutdownTest : EvosTest, IDisposable
     private readonly Mock<IMatchmakingManager> _matchmaking = new();
     private readonly List<Game> _listedGames = [];
     private readonly List<string> _stops = [];
+    private readonly List<Action> _queuedWork = [];
     private readonly TaskCompletionSource _appStopped = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly LobbyShutdown _shutdown;
 
@@ -136,6 +138,44 @@ public class LobbyShutdownTest : EvosTest, IDisposable
         Assert.Equal(OneStop, _stops);
     }
 
+    // The stop queued when the last session ended finds the shutdown called off by the time it runs
+    [Fact]
+    public void WaitForPlayersToLeave_CalledOffBeforeTheStopRuns_DoesNotStop()
+    {
+        HoldQueuedWork();
+        long player = TestIds.Next();
+        _sessions.StartSession(player);
+        _shutdown.Request(PendingShutdownType.WaitForPlayersToLeave);
+        _sessions.EndSession(player);
+
+        _shutdown.Request(PendingShutdownType.None);
+        RunQueuedWork();
+
+        Assert.Empty(_stops);
+        Assert.Equal(PendingShutdownType.None, _shutdown.Pending);
+    }
+
+    // The stop queued when the last session ended finds a player online by the time it runs, and the server stops
+    // when that player leaves
+    [Fact]
+    public void WaitForPlayersToLeave_PlayerBackBeforeTheStopRuns_DoesNotStop()
+    {
+        HoldQueuedWork();
+        long[] players = TestIds.Next(2);
+        _sessions.StartSession(players[0]);
+        _shutdown.Request(PendingShutdownType.WaitForPlayersToLeave);
+        _sessions.EndSession(players[0]);
+
+        _sessions.StartSession(players[1]);
+        RunQueuedWork();
+        Assert.Empty(_stops);
+        Assert.Equal(PendingShutdownType.WaitForPlayersToLeave, _shutdown.Pending);
+
+        _sessions.EndSession(players[1]);
+        RunQueuedWork();
+        Assert.Equal(OneStop, _stops);
+    }
+
     [Fact]
     public void WaitForGamesToEnd_StopsWhenTheLastRunningGameEnds()
     {
@@ -184,6 +224,24 @@ public class LobbyShutdownTest : EvosTest, IDisposable
         _shutdown.Request(PendingShutdownType.Now);
 
         Assert.Equal(OneStop, _stops);
+    }
+
+    // Keeps what the shutdown queues for the thread pool until RunQueuedWork
+    private void HoldQueuedWork() =>
+        _shutdown.RunLater = action =>
+        {
+            _queuedWork.Add(action);
+            return Task.CompletedTask;
+        };
+
+    private void RunQueuedWork()
+    {
+        Action[] queued = [.. _queuedWork];
+        _queuedWork.Clear();
+        foreach (Action action in queued)
+        {
+            action();
+        }
     }
 
     private static Game GameIn(GameStatus status) => new StatusGame(status);

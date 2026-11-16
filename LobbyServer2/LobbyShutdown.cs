@@ -76,6 +76,12 @@ public class LobbyShutdown : ILobbyShutdown
             _pending = type;
         }
 
+        if (type == PendingShutdownType.Now)
+        {
+            Stop();
+            return;
+        }
+
         log.Info($"Pending shutdown state is now {type}");
         switch (type)
         {
@@ -87,9 +93,6 @@ public class LobbyShutdown : ILobbyShutdown
                 }
 
                 break;
-            case PendingShutdownType.Now:
-                Stop();
-                break;
             case PendingShutdownType.WaitForGamesToEnd:
                 _matchmaking.Enabled = false;
                 CustomGameManager.Enabled = false;
@@ -99,10 +102,34 @@ public class LobbyShutdown : ILobbyShutdown
         }
     }
 
-    // A step that fails does not keep the next ones from running: the state is Now already, so nothing would retry
-    // them, and what matters is that the app stops
+    // Stops the server if the state is still the one the caller saw and its condition still holds. Both are checked
+    // under the lock, so that a request made since (None, another kind of shutdown) wins. The condition runs under the
+    // lock: it must not take a lock that is held while raising the events this class listens to.
+    private void StopIfStill(PendingShutdownType expected, Func<bool> condition)
+    {
+        lock (_lock)
+        {
+            if (_pending != expected || !condition())
+            {
+                return;
+            }
+            _pending = PendingShutdownType.Now;
+        }
+        Stop();
+    }
+
+    private bool NobodyOnline() => !_sessions.GetOnlinePlayers().Any();
+
+    // A custom game still in its lobby, or one already stopped, does not hold the server up
+    private bool NoGameRunning() =>
+        !_games.GetGames().Any(g => g.GameStatus is > GameStatus.Assembling and < GameStatus.Stopped);
+
+    // Runs once, after the state became Now, outside the lock: stopping the games raises OnGameUnregistered back into
+    // this class. A step that fails does not keep the next ones from running: the state is Now already, so nothing
+    // would retry them, and what matters is that the app stops.
     private void Stop()
     {
+        log.Info($"Pending shutdown state is now {PendingShutdownType.Now}");
         Step("stop the directory server", _stopDirectoryServer);
         Step("stop the games", _games.StopAllGames);
         Step("notify the players", _sessions.NotifyServerShutdown);
@@ -121,17 +148,22 @@ public class LobbyShutdown : ILobbyShutdown
         }
     }
 
-    // Raised under the session lock, where stopping the server would send to every connection and stop the app:
-    // decide here, stop on the thread pool
+    // Where OnSessionEnded queues its stop: the thread pool, unless a test holds the work back
+    internal Func<Action, Task> RunLater { get; set; } = Task.Run;
+
+    // Raised under the session lock, where stopping the server would send to every connection and stop the app: look
+    // here, stop on the thread pool. The queued stop decides again, since the shutdown may have been called off or a
+    // player may have logged in by the time it runs.
     private void OnSessionEnded(long accountId)
     {
-        if (_pending == PendingShutdownType.WaitForPlayersToLeave && !_sessions.GetOnlinePlayers().Any())
+        // A first look without the lock, so that an ordinary disconnect queues nothing
+        if (_pending == PendingShutdownType.WaitForPlayersToLeave && NobodyOnline())
         {
-            _ = Task.Run(() =>
+            _ = RunLater(() =>
             {
                 try
                 {
-                    Request(PendingShutdownType.Now);
+                    StopIfStill(PendingShutdownType.WaitForPlayersToLeave, NobodyOnline);
                 }
                 catch (Exception e)
                 {
@@ -143,10 +175,6 @@ public class LobbyShutdown : ILobbyShutdown
 
     private void OnGameUnregistered()
     {
-        if (_pending == PendingShutdownType.WaitForGamesToEnd
-            && !_games.GetGames().Any(g => g.GameStatus is > GameStatus.Assembling and < GameStatus.Stopped))
-        {
-            Request(PendingShutdownType.Now);
-        }
+        StopIfStill(PendingShutdownType.WaitForGamesToEnd, NoGameRunning);
     }
 }
