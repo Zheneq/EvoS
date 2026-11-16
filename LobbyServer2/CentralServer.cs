@@ -5,6 +5,7 @@ using System.Threading.Tasks;
 using CentralServer.ApiServer;
 using CentralServer.BridgeServer;
 using CentralServer.LobbyServer;
+using CentralServer.LobbyServer.Admin;
 using CentralServer.LobbyServer.Chat;
 using CentralServer.LobbyServer.CustomGames;
 using CentralServer.LobbyServer.Discord;
@@ -99,7 +100,7 @@ namespace CentralServer
             ChatManager.Get(); // TODO Dependency injection
             await DiscordManager.Get().Start(_app.Services.GetRequiredService<IQueuePenaltyManager>());
             StatsApi.Get();
-            AdminManager.Get().Start();
+            AdminManager.Get().Start(_app.Services.GetRequiredService<AccountPenaltyExpiry>());
 
             FriendsTask friendsTask = new FriendsTask(CancellationToken.None);
             _ = Task.Run(friendsTask.Run, CancellationToken.None);

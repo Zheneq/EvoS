@@ -3,6 +3,7 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
 using System.Net;
+using CentralServer.LobbyServer.Admin;
 using EvoS.Framework;
 using EvoS.Framework.Constants.Enums;
 using EvoS.Framework.DataAccess;
@@ -20,7 +21,15 @@ namespace CentralServer.LobbyServer.Session
     {
         private static readonly ILog log = LogManager.GetLogger(typeof(SessionManager));
 
-        public static SessionManager Instance { get; internal set; } = new SessionManager();
+        public static SessionManager Instance { get; internal set; } =
+            new SessionManager(new AccountPenaltyExpiry(DB.Get().AccountDao, TimeProvider.System));
+
+        private readonly AccountPenaltyExpiry _penaltyExpiry;
+
+        public SessionManager(AccountPenaltyExpiry penaltyExpiry)
+        {
+            _penaltyExpiry = penaltyExpiry;
+        }
 
         private class SessionInfo
         {
@@ -214,7 +223,7 @@ namespace CentralServer.LobbyServer.Session
 
                 PersistedAccountData account = DB.Get().AccountDao.GetAccount(accountId);
 
-                AdminManager.Get().UpdatePenalties(accountId);
+                _penaltyExpiry.Refresh(accountId);
                 if (account.AdminComponent.Locked)
                 {
                     throw new RegisterGameException("This account is temporarily banned. Please, try again later.");

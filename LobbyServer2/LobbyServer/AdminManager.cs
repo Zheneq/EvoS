@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Threading;
 using System.Threading.Tasks;
+using CentralServer.LobbyServer.Admin;
 using CentralServer.LobbyServer.Chat;
 using CentralServer.LobbyServer.Session;
 using EvoS.Framework.DataAccess;
@@ -17,6 +18,7 @@ namespace CentralServer.LobbyServer
         public event Action<long, long, string> OnAdminMessage = delegate {};
         
         private readonly CancellationTokenSource cancelTokenSource = new CancellationTokenSource();
+        private AccountPenaltyExpiry _penaltyExpiry;
 
         private static AdminManager _instance;
 
@@ -25,15 +27,11 @@ namespace CentralServer.LobbyServer
             return _instance ??= new AdminManager();
         }
         
-        public void Start()
+        // The container's instance, from CentralServer.Init
+        public void Start(AccountPenaltyExpiry penaltyExpiry)
         {
+            _penaltyExpiry = penaltyExpiry;
             _ = UpdateMutedLoop(cancelTokenSource.Token);
-        }
-
-        public void UpdatePenalties(long accountId)
-        {
-            UpdateBanned(accountId);
-            UpdateMuted(accountId);
         }
 
         private async Task UpdateMutedLoop(CancellationToken cancelToken)
@@ -50,24 +48,7 @@ namespace CentralServer.LobbyServer
         {
             foreach (long accountId in SessionManager.GetOnlinePlayers())
             {
-                UpdateMuted(accountId);
-            }
-        }
-
-        private static void UpdateMuted(long accountId)
-        {
-            PersistedAccountData account = DB.Get().AccountDao.GetAccount(accountId);
-            if (account == null)
-            {
-                log.Warn($"Cannot update muted status: account {accountId} not found");
-                return;
-            }
-
-            if (account.AdminComponent.Muted && account.AdminComponent.MutedUntil <= DateTime.UtcNow)
-            {
-                log.Info($"UNMUTE {account.Handle}: time out");
-                account.AdminComponent.Muted = false;
-                DB.Get().AccountDao.UpdateAdminComponent(account);
+                _penaltyExpiry.RefreshMute(accountId);
             }
         }
 
@@ -103,23 +84,6 @@ namespace CentralServer.LobbyServer
             return true;
         }
 
-        private static void UpdateBanned(long accountId)
-        {
-            PersistedAccountData account = DB.Get().AccountDao.GetAccount(accountId);
-            if (account == null)
-            {
-                log.Warn($"Cannot update banned status: account {accountId} not found");
-                return;
-            }
-            
-            if (account.AdminComponent.Locked && account.AdminComponent.LockedUntil <= DateTime.UtcNow)
-            {
-                log.Info($"UNBAN {account.Handle}: time out");
-                account.AdminComponent.Locked = false;
-                DB.Get().AccountDao.UpdateAdminComponent(account);
-            }
-        }
-        
         public bool Ban(long accountId, TimeSpan duration, string adminUsername, string description)
         {
             PersistedAccountData account = DB.Get().AccountDao.GetAccount(accountId);

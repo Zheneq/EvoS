@@ -3,6 +3,7 @@ using System.Linq;
 using System.Runtime.CompilerServices;
 using CentralServer.BridgeServer;
 using CentralServer.LobbyServer;
+using CentralServer.LobbyServer.Admin;
 using CentralServer.LobbyServer.Group;
 using CentralServer.LobbyServer.Matchmaking;
 using CentralServer.LobbyServer.Session;
@@ -19,6 +20,7 @@ public static class LobbyServices
         int first = services.Count;
         services.AddDaos(db);
         services.AddSingleton(TimeProvider.System);
+        services.AddSingleton<AccountPenaltyExpiry>();
         services.AddSingleton<ISessionRegistry, SessionManager>();
         services.AddSingleton<IGroupRegistry, GroupManager>();
         services.AddSingleton<IQueuePenaltyManager, QueuePenaltyManager>();

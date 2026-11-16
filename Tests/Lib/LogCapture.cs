@@ -23,9 +23,14 @@ public sealed class LogCapture : IDisposable
     /// The events at error level or above that mention any of the accounts (by id, which a handle made by
     /// <see cref="TestAccountHelper.MakeAccount"/> contains)
     /// </summary>
-    public List<LoggingEvent> ErrorsAbout(params long[] accountIds) =>
+    public List<LoggingEvent> ErrorsAbout(params long[] accountIds) => About(Level.Error, accountIds);
+
+    /// <summary>As <see cref="ErrorsAbout"/>, from warning level up.</summary>
+    public List<LoggingEvent> WarningsAbout(params long[] accountIds) => About(Level.Warn, accountIds);
+
+    private List<LoggingEvent> About(Level minimum, long[] accountIds) =>
         _appender.GetEvents()
-            .Where(e => e.Level >= Level.Error && accountIds.Any(id => e.RenderedMessage.Contains(id.ToString())))
+            .Where(e => e.Level >= minimum && accountIds.Any(id => e.RenderedMessage.Contains(id.ToString())))
             .ToList();
 
     public void Dispose()

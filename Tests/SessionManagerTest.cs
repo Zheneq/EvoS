@@ -1,4 +1,5 @@
 using System.Net;
+using CentralServer.LobbyServer.Admin;
 using CentralServer.LobbyServer.Group;
 using CentralServer.LobbyServer.Session;
 using EvoS.Framework.DataAccess;
@@ -24,7 +25,7 @@ namespace Tests;
 [Collection("ClientNotifierSeam")]
 public class SessionManagerTest(ITestOutputHelper output) : EvosTest(output)
 {
-    private readonly SessionManager _sessions = new();
+    private readonly SessionManager _sessions = new(new AccountPenaltyExpiry(DB.Get().AccountDao, TimeProvider.System));
     private readonly TestLobby _lobby = new();
 
     private static long MakeAccount()
