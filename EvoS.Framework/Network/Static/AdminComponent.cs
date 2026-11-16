@@ -61,9 +61,8 @@ namespace EvoS.Framework.Network.Static
 
         [NonSerialized] public Dictionary<string, LoginStats> LoginHistory;
 
-        public void RecordLogin(IPAddress ipAddress)
+        public void RecordLogin(IPAddress ipAddress, DateTime time)
         {
-            DateTime time = DateTime.UtcNow;
             LastLogin = time;
             LoginHistory ??= new Dictionary<string, LoginStats>();
 

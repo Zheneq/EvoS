@@ -25,7 +25,8 @@ namespace Tests;
 [Collection("ClientNotifierSeam")]
 public class SessionManagerTest(ITestOutputHelper output) : EvosTest(output)
 {
-    private readonly SessionManager _sessions = new(new AccountPenaltyExpiry(DB.Get().AccountDao, TimeProvider.System));
+    private readonly SessionManager _sessions = new(
+        DB.Get().AccountDao, TimeProvider.System, new AccountPenaltyExpiry(DB.Get().AccountDao, TimeProvider.System));
     private readonly TestLobby _lobby = new();
 
     private static long MakeAccount()

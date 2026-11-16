@@ -7,6 +7,7 @@ using CentralServer.LobbyServer.Admin;
 using EvoS.Framework;
 using EvoS.Framework.Constants.Enums;
 using EvoS.Framework.DataAccess;
+using EvoS.Framework.DataAccess.Daos;
 using EvoS.Framework.Exceptions;
 using EvoS.Framework.Network;
 using EvoS.Framework.Network.NetworkMessages;
@@ -22,12 +23,19 @@ namespace CentralServer.LobbyServer.Session
         private static readonly ILog log = LogManager.GetLogger(typeof(SessionManager));
 
         public static SessionManager Instance { get; internal set; } =
-            new SessionManager(new AccountPenaltyExpiry(DB.Get().AccountDao, TimeProvider.System));
+            new SessionManager(
+                DB.Get().AccountDao,
+                TimeProvider.System,
+                new AccountPenaltyExpiry(DB.Get().AccountDao, TimeProvider.System));
 
+        private readonly AccountDao _accounts;
+        private readonly TimeProvider _time;
         private readonly AccountPenaltyExpiry _penaltyExpiry;
 
-        public SessionManager(AccountPenaltyExpiry penaltyExpiry)
+        public SessionManager(AccountDao accounts, TimeProvider time, AccountPenaltyExpiry penaltyExpiry)
         {
+            _accounts = accounts;
+            _time = time;
             _penaltyExpiry = penaltyExpiry;
         }
 
@@ -40,19 +48,19 @@ namespace CentralServer.LobbyServer.Session
         private class DisconnectedSessionInfo
         {
             public readonly LobbySessionInfo sessionInfo;
-            public readonly DateTime disconnectedAt;
+            public readonly DateTimeOffset disconnectedAt;
 
-            public DisconnectedSessionInfo(LobbySessionInfo sessionInfo, DateTime disconnectedAt)
+            public DisconnectedSessionInfo(LobbySessionInfo sessionInfo, DateTimeOffset disconnectedAt)
             {
                 this.sessionInfo = sessionInfo;
                 this.disconnectedAt = disconnectedAt;
             }
         }
 
-        private class ConnectingSessionInfo(LobbySessionInfo sessionInfo, DateTime createdAt)
+        private class ConnectingSessionInfo(LobbySessionInfo sessionInfo, DateTimeOffset createdAt)
         {
             public readonly LobbySessionInfo sessionInfo = sessionInfo;
-            public readonly DateTime createdAt = createdAt;
+            public readonly DateTimeOffset createdAt = createdAt;
         }
 
         private static readonly TimeSpan SessionExpiry = new TimeSpan(0, 10, 0);
@@ -221,7 +229,7 @@ namespace CentralServer.LobbyServer.Session
 
                 long accountId = sessionInfo.AccountId;
 
-                PersistedAccountData account = DB.Get().AccountDao.GetAccount(accountId);
+                PersistedAccountData account = _accounts.GetAccount(accountId);
 
                 _penaltyExpiry.Refresh(accountId);
                 if (account.AdminComponent.Locked)
@@ -254,16 +262,16 @@ namespace CentralServer.LobbyServer.Session
                 {
                     if (SessionInfos.TryRemove(client.AccountId, out SessionInfo disconnectedSession))
                     {
-                        DisconnectedSessionInfos.TryAdd(client.AccountId, new DisconnectedSessionInfo(disconnectedSession.session, DateTime.Now));
+                        DisconnectedSessionInfos.TryAdd(client.AccountId, new DisconnectedSessionInfo(disconnectedSession.session, _time.GetUtcNow()));
                         RaiseSessionEnded(client.AccountId);
                         // TODO: this sends to every player even if its in game and the disconnected player is not
                         //client.Broadcast(new ChatNotification() { Text = $"{client.UserName} disconnected", ConsoleMessageType = ConsoleMessageType.SystemMessage });
                     }
 
-                    PersistedAccountData account = DB.Get().AccountDao.GetAccount(client.AccountId);
-                    account.AdminComponent.LastLogout = DateTime.UtcNow;
+                    PersistedAccountData account = _accounts.GetAccount(client.AccountId);
+                    account.AdminComponent.LastLogout = _time.GetUtcNow().UtcDateTime;
                     account.AdminComponent.LastLogoutSessionToken = $"{sessionInfo.session.SessionToken}";
-                    DB.Get().AccountDao.UpdateAdminComponent(account);
+                    _accounts.UpdateAdminComponent(account);
                 }
             }
 
@@ -336,7 +344,7 @@ namespace CentralServer.LobbyServer.Session
                 }
                 DisconnectedSessionInfos.TryRemove(accountId, out _);
 
-                account = DB.Get().AccountDao.GetAccount(accountId);
+                account = _accounts.GetAccount(accountId);
                 sessionInfo = new LobbySessionInfo
                 {
                     AccountId = accountId,
@@ -355,11 +363,11 @@ namespace CentralServer.LobbyServer.Session
                 };
 
                 KillSessionCore(accountId);
-                ConnectingSessions[accountId] = new ConnectingSessionInfo(sessionInfo, DateTime.UtcNow);
+                ConnectingSessions[accountId] = new ConnectingSessionInfo(sessionInfo, _time.GetUtcNow());
             }
 
-            account.AdminComponent.RecordLogin(ipAddress);
-            DB.Get().AccountDao.UpdateAdminComponent(account);
+            account.AdminComponent.RecordLogin(ipAddress, _time.GetUtcNow().UtcDateTime);
+            _accounts.UpdateAdminComponent(account);
             return sessionInfo;
         }
 
@@ -371,7 +379,7 @@ namespace CentralServer.LobbyServer.Session
         private bool IsLoggingIn(long accountId)
         {
             return ConnectingSessions.TryGetValue(accountId, out ConnectingSessionInfo connecting)
-                   && DateTime.UtcNow - connecting.createdAt < ConnectingSessionExpiry;
+                   && _time.GetUtcNow() - connecting.createdAt < ConnectingSessionExpiry;
         }
 
         private LobbySessionInfo GetDisconnectedSessionInfoCore(long accountId)
@@ -380,7 +388,7 @@ namespace CentralServer.LobbyServer.Session
             {
                 return null;
             }
-            if (DateTime.Now - session.disconnectedAt > SessionExpiry)
+            if (_time.GetUtcNow() - session.disconnectedAt > SessionExpiry)
             {
                 log.Warn($"Attempted to access an expired session for {accountId}");
                 DisconnectedSessionInfos.TryRemove(accountId, out _);
