@@ -74,6 +74,7 @@ public class LobbyShutdownTest : EvosTest, IDisposable
     public void None_AfterWaitForPlayersToLeave_LeavesMatchmakingAlone()
     {
         _matchmaking.Object.Enabled = false;
+        _sessions.StartSession(TestIds.Next());
 
         _shutdown.Request(PendingShutdownType.WaitForPlayersToLeave);
         _shutdown.Request(PendingShutdownType.None);
@@ -197,10 +198,50 @@ public class LobbyShutdownTest : EvosTest, IDisposable
     [Fact]
     public void WaitForGamesToEnd_GamesNotRunning_DoNotCount()
     {
-        _listedGames.AddRange([GameIn(GameStatus.Assembling), GameIn(GameStatus.Stopped)]);
+        Game running = GameIn(GameStatus.Started);
+        _listedGames.AddRange([running, GameIn(GameStatus.Assembling), GameIn(GameStatus.Stopped)]);
+        _shutdown.Request(PendingShutdownType.WaitForGamesToEnd);
+        Assert.Empty(_stops);
+
+        _listedGames.Remove(running);
+        _games.Raise(games => games.OnGameUnregistered += null);
+
+        Assert.Equal(OneStop, _stops);
+    }
+
+    // An operator asking to wait for what is already true means "stop"
+    [Fact]
+    public void WaitForPlayersToLeave_NobodyOnline_StopsAtOnce()
+    {
+        _shutdown.Request(PendingShutdownType.WaitForPlayersToLeave);
+
+        Assert.Equal(OneStop, _stops);
+        Assert.Equal(PendingShutdownType.Now, _shutdown.Pending);
+    }
+
+    [Fact]
+    public void WaitForGamesToEnd_NoGameRunning_StopsAtOnce()
+    {
+        bool? pausedWhenChecked = null;
+        _games.Setup(games => games.GetGames()).Returns(() =>
+        {
+            pausedWhenChecked ??= !_matchmaking.Object.Enabled && !CustomGameManager.Enabled;
+            return _listedGames.ToList();
+        });
+
         _shutdown.Request(PendingShutdownType.WaitForGamesToEnd);
 
-        _games.Raise(games => games.OnGameUnregistered += null);
+        Assert.Equal(OneStop, _stops);
+        Assert.Equal(PendingShutdownType.Now, _shutdown.Pending);
+        Assert.True(pausedWhenChecked);
+    }
+
+    [Fact]
+    public void WaitForGamesToEnd_OnlyGamesNotRunning_StopsAtOnce()
+    {
+        _listedGames.AddRange([GameIn(GameStatus.Assembling), GameIn(GameStatus.Stopped)]);
+
+        _shutdown.Request(PendingShutdownType.WaitForGamesToEnd);
 
         Assert.Equal(OneStop, _stops);
     }

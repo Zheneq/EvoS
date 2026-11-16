@@ -20,7 +20,8 @@ public interface ILobbyShutdown
     /// <see cref="PendingShutdownType.WaitForGamesToEnd"/> pauses matchmaking and custom games until the last running
     /// game ends, <see cref="PendingShutdownType.WaitForPlayersToLeave"/> waits for the last session to end,
     /// <see cref="PendingShutdownType.Now"/> stops the server, <see cref="PendingShutdownType.None"/> calls a pending
-    /// shutdown off.
+    /// shutdown off. A wait with nothing to wait for (no game running, nobody online) stops the server at once, and
+    /// <see cref="Pending"/> is <see cref="PendingShutdownType.Now"/> afterwards.
     /// </summary>
     void Request(PendingShutdownType type);
 }
@@ -93,11 +94,15 @@ public class LobbyShutdown : ILobbyShutdown
                 }
 
                 break;
+            // A wait whose condition already holds stops at once: nothing might end later to trigger it
             case PendingShutdownType.WaitForGamesToEnd:
+                // Paused before the check, so that no game starts through matchmaking in between
                 _matchmaking.Enabled = false;
                 CustomGameManager.Enabled = false;
+                StopIfStill(type, NoGameRunning);
                 break;
             case PendingShutdownType.WaitForPlayersToLeave:
+                StopIfStill(type, NobodyOnline);
                 break;
         }
     }
