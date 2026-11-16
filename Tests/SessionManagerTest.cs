@@ -367,4 +367,30 @@ public class SessionManagerTest : EvosTest
         Assert.Same(conn, Sessions.GetClientConnection(accountId));
         Assert.False(account.AdminComponent.Locked);
     }
+
+    // A reconnect into a live game keeps the session token, so only the connection tells the old socket from the
+    // new one: the old socket closing late must not end the new session
+    [Fact]
+    public void ReconnectIntoLiveGame_OldSocketClosing_KeepsNewSession()
+    {
+        long accountId = MakeOwnAccount();
+        RecordingClientConnection oldConn = _lobby.LogIn(_sessions, accountId);
+        List<long> ended = RecordSessionsEnded();
+
+        LobbySessionInfo session = Sessions.CreateSession(accountId, null, IPAddress.Loopback, hasLiveGame: true);
+        Assert.Equal(oldConn.SessionToken, session.SessionToken);
+        RecordingClientConnection newConn = _lobby.Connect(accountId);
+        Sessions.OnPlayerConnect(newConn, new RegisterGameClientRequest
+        {
+            SessionInfo = new LobbySessionInfo { AccountId = accountId, SessionToken = session.SessionToken }
+        });
+        DateTime lastLogout = _accounts.GetAccount(accountId).AdminComponent.LastLogout;
+        _time.Advance(TimeSpan.FromMinutes(1));
+
+        Sessions.OnPlayerDisconnect(oldConn);
+
+        Assert.Same(newConn, Sessions.GetClientConnection(accountId));
+        Assert.Equal([accountId], ended); // once, when the reconnect replaced the old session
+        Assert.Equal(lastLogout, _accounts.GetAccount(accountId).AdminComponent.LastLogout);
+    }
 }

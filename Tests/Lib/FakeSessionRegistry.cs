@@ -75,7 +75,7 @@ public class FakeSessionRegistry : ISessionRegistry
     public void OnPlayerConnect(IClientConnection client, RegisterGameClientRequest registerRequest) =>
         throw new NotSupportedException();
 
-    // Ends the session only if the connection still holds it, where the session manager compares session tokens
+    // Ends the session only if the connection still holds it, as the session manager does
     public void OnPlayerDisconnect(IClientConnection client)
     {
         if (_connections.GetValueOrDefault(client.AccountId) == client)

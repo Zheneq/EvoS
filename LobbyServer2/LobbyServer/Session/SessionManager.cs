@@ -256,9 +256,10 @@ namespace CentralServer.LobbyServer.Session
             lock (SessionInfos)
             {
                 SessionInfos.TryGetValue(client.AccountId, out SessionInfo sessionInfo);
-                // Sometimes on reconnections we first have the new connection and then we receive the previous disconnection
-                // To avoid deleting the new connection, we check if the session token is the same
-                if (sessionInfo != null && sessionInfo.session.SessionToken == client.SessionToken)
+                // Sometimes on reconnections we first have the new connection and then we receive the previous disconnection.
+                // To avoid deleting the new connection, we check that this connection holds the session. Not by session
+                // token: a reconnect into a live game keeps it.
+                if (sessionInfo != null && ReferenceEquals(sessionInfo.conn, client))
                 {
                     if (SessionInfos.TryRemove(client.AccountId, out SessionInfo disconnectedSession))
                     {
