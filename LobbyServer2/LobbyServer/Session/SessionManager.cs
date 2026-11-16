@@ -198,6 +198,9 @@ namespace CentralServer.LobbyServer.Session
         void ISessionRegistry.OnPlayerDisconnect(IClientConnection client)
             => OnPlayerDisconnectCore(client);
 
+        bool ISessionRegistry.HasActiveSession(long accountId)
+            => HasActiveSessionCore(accountId);
+
         LobbySessionInfo? ISessionRegistry.GetDisconnectedSessionInfo(long accountId)
             => GetDisconnectedSessionInfoCore(accountId);
 

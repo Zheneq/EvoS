@@ -79,6 +79,9 @@ public class FakeSessionRegistry : ISessionRegistry
             .FirstOrDefault(conn => conn.Handle == handleOrUsername || conn.UserName == handleOrUsername)
             ?.AccountId;
 
+    // Online counts; the fake has no logins in progress
+    public bool HasActiveSession(long accountId) => _connections.ContainsKey(accountId);
+
     public LobbySessionInfo CreateSession(long accountId, LobbySessionInfo connectingSessionInfo,
         IPAddress ipAddress, bool hasLiveGame, bool rejectIfActive = false) => throw new NotSupportedException();
 

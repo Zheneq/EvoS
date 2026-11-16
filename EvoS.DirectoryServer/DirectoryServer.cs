@@ -18,6 +18,7 @@ using EvoS.Framework;
 using EvoS.Framework.Auth;
 using EvoS.Framework.Constants.Enums;
 using EvoS.Framework.DataAccess;
+using EvoS.Framework.DataAccess.Daos;
 using EvoS.Framework.GameData;
 using EvoS.Framework.Misc;
 using EvoS.Framework.Network;
@@ -79,8 +80,17 @@ namespace EvoS.DirectoryServer
         private static readonly ILog log = LogManager.GetLogger(typeof(DirectoryServer));
         private static readonly TimeSpan PreviousSessionPollInterval = TimeSpan.FromMilliseconds(250);
 
-        public void Configure(IApplicationBuilder app)
+        private ISessionRegistry _sessions;
+        private IGameRegistry _games;
+        private AccountDao _accounts;
+
+        // The service parameters come from the directory server's container, which hands out the lobby's services
+        public void Configure(IApplicationBuilder app, ISessionRegistry sessions, IGameRegistry games, AccountDao accounts)
         {
+            _sessions = sessions;
+            _games = games;
+            _accounts = accounts;
+
             var serverAddressesFeature = app.ServerFeatures.Get<IServerAddressesFeature>();
             log.Info($"Started DirectoryServer on '0.0.0.0:{EvosConfiguration.GetDirectoryServerPort()}'");
 
@@ -118,7 +128,7 @@ namespace EvoS.DirectoryServer
             });
         }
 
-        private static async Task<AssignGameClientResponse> ProcessRequest(AssignGameClientRequest request, HttpContext context)
+        private async Task<AssignGameClientResponse> ProcessRequest(AssignGameClientRequest request, HttpContext context)
         {
             if (!ProtocolVersion.SUPPORTED_PROTO_VERSIONS.Contains(request.SessionInfo.ProtocolVersion))
             {
@@ -159,7 +169,7 @@ namespace EvoS.DirectoryServer
             return await HandleConnectionWithPassword(username, password, request, context);
         }
 
-        private static async Task<AssignGameClientResponse> HandleConnectionWithToken(long accountId, string token, AssignGameClientRequest request, HttpContext context)
+        private async Task<AssignGameClientResponse> HandleConnectionWithToken(long accountId, string token, AssignGameClientRequest request, HttpContext context)
         {
             if (token == null)
             {
@@ -212,7 +222,7 @@ namespace EvoS.DirectoryServer
             return await HandleConnection(tokenData.AccountId, request, context);
         }
 
-        private static async Task<AssignGameClientResponse> HandleConnectionWithPassword(string username, string password, AssignGameClientRequest request, HttpContext context)
+        private async Task<AssignGameClientResponse> HandleConnectionWithPassword(string username, string password, AssignGameClientRequest request, HttpContext context)
         {
             if (username == null || password == null)
             {
@@ -238,7 +248,7 @@ namespace EvoS.DirectoryServer
             return await HandleConnection(accountId, request, context);
         }
 
-        private static async Task<AssignGameClientResponse> HandleConnection(long accountId, AssignGameClientRequest request, HttpContext context)
+        private async Task<AssignGameClientResponse> HandleConnection(long accountId, AssignGameClientRequest request, HttpContext context)
         {
             AssignGameClientResponse response = new AssignGameClientResponse
             {
@@ -254,7 +264,7 @@ namespace EvoS.DirectoryServer
                 return Fail(request, "This account is already logged in");
             }
 
-            PersistedAccountData account = DB.Get().AccountDao.GetAccount(accountId);
+            PersistedAccountData account = _accounts.GetAccount(accountId);
             if (account == null)
             {
                 log.Error($"Player {accountId} does not exist");
@@ -269,16 +279,16 @@ namespace EvoS.DirectoryServer
             // Someday we'll make a db migration tool but not today
             if (PatchAccountData(account))
             {
-                DB.Get().AccountDao.UpdateAccount(account);
+                _accounts.UpdateAccount(account);
             }
 
             try
             {
-                response.SessionInfo = SessionManager.CreateSession(
+                response.SessionInfo = _sessions.CreateSession(
                     accountId,
                     request.SessionInfo,
                     LobbyServerUtils.GetActualClientIpAddress(context),
-                    hasLiveGame: GameManager.GetGameWithPlayer(accountId) != null,
+                    hasLiveGame: _games.GetGameWithPlayer(accountId) != null,
                     rejectIfActive: true);
             }
             catch (ConflictException)
@@ -308,9 +318,9 @@ namespace EvoS.DirectoryServer
         /// login as a second instance of the game. Gives up if the client abandons the request.
         /// Returns whether the account is free.
         /// </summary>
-        private static async Task<bool> WaitForPreviousSessionToEnd(long accountId, CancellationToken cancellationToken)
+        private async Task<bool> WaitForPreviousSessionToEnd(long accountId, CancellationToken cancellationToken)
         {
-            if (!SessionManager.HasActiveSession(accountId))
+            if (!_sessions.HasActiveSession(accountId))
             {
                 return true;
             }
@@ -320,7 +330,7 @@ namespace EvoS.DirectoryServer
             DateTime deadline = DateTime.UtcNow + waitPeriod;
             try
             {
-                while (SessionManager.HasActiveSession(accountId))
+                while (_sessions.HasActiveSession(accountId))
                 {
                     TimeSpan remaining = deadline - DateTime.UtcNow;
                     if (remaining <= TimeSpan.Zero)
@@ -354,10 +364,10 @@ namespace EvoS.DirectoryServer
             return EvosConfiguration.GetLobbyServerAddress();
         }
 
-        private static AssignGameClientResponse HandleReconnection(AssignGameClientRequest request, HttpContext context)
+        private AssignGameClientResponse HandleReconnection(AssignGameClientRequest request, HttpContext context)
         {
-            LobbySessionInfo session = SessionManager.GetDisconnectedSessionInfo(request.SessionInfo.AccountId)
-                                       ?? SessionManager.GetSessionInfo(request.SessionInfo.AccountId);
+            LobbySessionInfo session = _sessions.GetDisconnectedSessionInfo(request.SessionInfo.AccountId)
+                                       ?? _sessions.GetSessionInfo(request.SessionInfo.AccountId);
 
             if (session == null)
             {
@@ -377,11 +387,11 @@ namespace EvoS.DirectoryServer
             // TODO extra security? Reconnect tokens are possible to hijack
 
             // SessionManager.CleanSessionAfterReconnect(request.SessionInfo.AccountId);
-            session = SessionManager.CreateSession(
+            session = _sessions.CreateSession(
                 request.SessionInfo.AccountId,
                 request.SessionInfo,
                 LobbyServerUtils.GetActualClientIpAddress(context),
-                hasLiveGame: GameManager.GetGameWithPlayer(request.SessionInfo.AccountId) != null);
+                hasLiveGame: _games.GetGameWithPlayer(request.SessionInfo.AccountId) != null);
 
             return new AssignGameClientResponse
             {

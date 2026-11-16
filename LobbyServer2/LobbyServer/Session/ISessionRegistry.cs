@@ -33,6 +33,12 @@ public interface ISessionRegistry
         IPAddress ipAddress, bool hasLiveGame, bool rejectIfActive = false);
 
     /// <summary>
+    /// Whether the account has an established session or a login still waiting for its websocket connect,
+    /// i.e. whether <see cref="CreateSession"/> with rejectIfActive would reject a fresh login right now.
+    /// </summary>
+    bool HasActiveSession(long accountId);
+
+    /// <summary>
     /// A client registered on its websocket: checks it against the session <see cref="CreateSession"/> made,
     /// initializes the connection and registers it. Throws <c>RegisterGameException</c> if the session is
     /// missing or stale or the account is banned.
