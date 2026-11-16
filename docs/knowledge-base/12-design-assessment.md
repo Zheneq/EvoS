@@ -24,8 +24,9 @@ design is described in docs 03–06.
 | 4 – Split `Game` | 4a done: the draft is a `DraftController` (state, phase loop, requests, one lock) that reaches the game through `IDraftHost` and waits on an injected `TimeProvider` | 4b–4d, with a changed component list; `Game.cs` is 1,419 lines (was 1,997) |
 | 5 – Hygiene | `PatchAccountData` and the temp-account fallback done | Everything else |
 | 6 – Scenario tests | Not started | Everything; after 3f |
+| `tournaments` (decision 8) | A separate branch. Its plumbing is on this branch (plan 29, part 1, 2026-11-16): `MatchParameters` and the team shuffle in the queue, `Game.OnGameFinished` and `SkipEloUpdate`, the characters a match is started with, `ISessionRegistry.OnSessionStarted`, three small hooks, the per-player blocks service and the handlers that ask it. Nothing on this branch uses them | Rebuild the branch on top (part 2), then delete the five forwarders kept for it; convert its managers on the branch (part 3) |
 
-Tests: 728 cases, all passing (run of 2026-11-22, after the rebase on master). New features mostly
+Tests: 790 cases, all passing (run of 2026-11-24, after plan 29 part 1 and the rebase on master). New features mostly
 came with tests, and the tests show where the seams are still missing: character
 selection and penalty tests subclass `PvpGame(null)` to reach protected members
 (`CharacterSelectionTest`, `QueuePenaltyIssueTest`), and only group changes are run
@@ -39,7 +40,10 @@ join/leave defect in B9 ("Joining or leaving a group threw") got through.
 Seven managers are instance classes behind interfaces, registered in DI and built from
 constructor parameters: `SessionManager`, `GroupManager`, `ServerManager`, `GameManager`,
 `MatchmakingManager`, `QueuePenaltyManager`, `QueuePriorityManager`, plus the client
-notifier. Modules and `LobbyServerProtocol` reach them through injected interfaces. Each
+notifier. `GameTypeAvailabilityManager`, which came from `tournaments` as a static class, is
+an instance class in the container from the start (plan 29, no interface and no `Instance`);
+the other `tournaments` managers (events, the chat bots) are not on this branch and are
+converted on theirs (plan 29, part 3). Modules and `LobbyServerProtocol` reach them through injected interfaces. Each
 still keeps a static `Instance` and static forwarders for the callers that are not
 converted. Call sites outside the tests, counted on 2026-11-16 (after plan 28): 40
 `SessionManager.X`, 7 `GroupManager`, 5 `GameManager`, 3 `ServerManager`, 8
@@ -85,7 +89,8 @@ declared four times (interface, static forwarder, explicit implementation, `*Cor
 moment at startup (the pre-initialized `Instance` and the container's). Of the 27 static
 forwarders left (51 before plan 20, 40 before plan 25), 5 have no caller on this branch:
 `GroupManager.GetGroup`, `PromoteMember`, `CreateGroup`, `JoinGroup` and `GetGroupID`
-stay for `tournaments`, which calls them, until its managers are converted (plan 29).
+stay for `tournaments` until it is rebuilt on this branch with its managers handed their
+dependencies (plan 29, part 2); they are deleted right after.
 
 Four containers run in the process: the lobby's (the only one with `AddLobbyServices`),
 one per API server (`AdminApiServer`, `UserApiServer`) and the directory server's. Since
@@ -517,22 +522,20 @@ Decisions taken on 2026-11-13:
    scripts); shared behavior moves into components that only the subclasses that need them
    create.
 
-Order (revised 2026-11-16): 4a (draft) → 3a–3c items 1–4 (DI foundation and managers) —
-done so far — → 0 (cheap wins, test foundation) → 3c items 5–8 (leaves first) → 3d (game
-factory) → 4b–4d (rest of `Game`) → 3e (hosts) → rebase `tournaments` → 3f (delete shims)
-→ 6 (scenario tests) → 5. Every step is one reviewable change with no behavior change
+Order (revised 2026-11-16): 4a (draft) → 3a–3c items 1–4 (DI foundation and managers) →
+0 (cheap wins, test foundation) → 3c item 5 → `tournaments`' plumbing lands here and the
+branch is rebuilt on top (plan 29) — done so far — → 3c items 6–8 (leaves first) → 3d (game
+factory) → 4b–4d (rest of `Game`) → 3e (hosts) → 3f (delete shims) → 6 (scenario tests) → 5.
+`tournaments` is rebased after each step (or a few) and its managers are converted on it in
+parallel (plan 29, part 3). Every step is one reviewable change with no behavior change
 unless stated.
 
-Plans 01–19 (Stage 4a, Stage 3a, 3b and 3c through the matchmaking manager, and the fixes
-for B9) have been carried out and removed; they are in the git history of `docs/plans/`.
-Plan 20 (Stage 0, the forwarders nothing called) has been carried out too. Open plans:
-21–29 in [`docs/plans/`](../plans/README.md), the next nine steps: Stage 0 (21–27),
-3c item 5 (28) and the rebase of `tournaments` (29). They propose doing the
-rebase earlier than the order above and decision 8 say — after plan 28, before 3d, Stage 4
-and 3e, because those move the code in the files `tournaments` changes most
-(`AdminController`, `Game`, `GroupModule`), and because `tournaments` brings the game-end
-event 3d needs. Not yet confirmed; if it is, the order becomes: 0 → 3c item 5 → rebase
-`tournaments` and convert its managers → 3c items 6–8 → 3d → 4b–4d → 3e → 3f → 6 → 5.
+Plans 01–29 (Stage 4a, Stage 3a, 3b and 3c through item 5, Stage 0, the fixes for B9 and
+`tournaments`' plumbing) have been carried out; they are in the git history of
+`docs/plans/`. Plan 29 moved the work on `tournaments` earlier than the first version of
+decision 8: after plan 28, before 3d, Stage 4 and 3e, because those move the code in the
+files `tournaments` changes most (`AdminController`, `Game`, `GroupModule`), and because
+`tournaments` brings the game-end event 3d needs.
 
 Decisions taken on 2026-11-14 and 2026-11-15:
 
@@ -551,18 +554,24 @@ Decisions taken on 2026-11-14 and 2026-11-15:
 
 Decisions taken on 2026-11-16:
 
-8. **The refactoring lands before the `tournaments` branch**, up to but not including 3f.
-   `tournaments` (44 commits, about 5,200 lines, not on master; reviewed in
+8. **`tournaments` stays a separate branch** (changed on 2026-11-16; the first version
+   had the refactoring land first and `tournaments` rebased onto it as the base of the
+   rest). `tournaments` (44 commits, about 5,200 lines, not on master; reviewed in
    `docs/tournaments-branch-review.md`) adds static managers (`MatchEventManager`,
-   `GameTypeAvailabilityManager`, the chat bot managers) that call the static forwarders,
-   and touches 14 files this work touches too (`Game`, `PvpGame`, `MatchmakingManager`,
-   `MatchmakingQueue`, `LobbyServerProtocol`, ...). It is rebased onto the refactored
-   code with its managers rewritten as injected instance classes, and its known defects
-   fixed and tested there; the forwarders are deleted after that. Its defect D2 (a late
-   disconnect of the old connection raises `OnPlayerDisconnected` for the new session)
-   has the same root as the open stale-socket items in B9; fix them together. Its
-   in-memory static dictionaries of events and blocks (L2) become state of the new
-   instance classes.
+   `GameTypeAvailabilityManager`, the chat bot managers) and touches many files this work
+   touches too. Unfinished tournament features must not reach prod with the refactoring,
+   so: what it added to shared files as plumbing landed on the refactoring branch, each
+   piece doing nothing until something calls it (plan 29, part 1: `MatchParameters`,
+   `Game.OnGameFinished`, the characters a match is started with, `OnSessionStarted`,
+   three hooks, and `GameTypeAvailabilityManager` as a service with the module checks that
+   ask it, without a way to set a block); the branch is rebuilt on top with its managers
+   handed their dependencies (part 2), rebased after each later step, and its managers
+   converted to instance classes with tests there (part 3). The five forwarders kept for
+   it are deleted once it no longer calls them (after part 2). Its defect D2 (a late
+   disconnect of the old connection ending the new session's bots) is fixed by its base:
+   `OnSessionEnded` is not raised for a connection that no longer holds the session
+   (plan 24). L7 (the blocks race) is gone by construction. Its other defects are fixed on
+   the branch.
 9. **Testability target: every class can be built alone with fakes now; scenario tests
    after 3f** (Stage 6). No end-to-end harness is built over the shared `X.Instance`s.
 10. **Games get narrow constructor parameters from a factory**, not a `GameServices`
@@ -771,7 +780,8 @@ periodic work becomes hosted services with a cancellation token tied to shutdown
 (the other three in Stage 0). The API apps are kept and stopped at shutdown (today they
 are started and forgotten).
 
-**3f. Delete the shims.** After `tournaments` is rebased (decision 8). Remove static
+**3f. Delete the shims.** Independent of `tournaments`, which uses none of them once it is
+rebuilt (decision 8). Remove static
 forwarders, `Instance` and
 `BindStaticInstances`, rename `*Core` back, drop the explicit interface implementations;
 `ClientNotifier.Ambient`, `Get`/`Set`/`Reset` and `ClientNotifierScope` go with them.

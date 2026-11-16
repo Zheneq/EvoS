@@ -40,9 +40,16 @@ state, handle disconnect/reconnect/dodge, and finalize results (stats, Elo, Disc
 ## Match lifecycle (PvP)
 
 1. `MatchmakingManager.StartGameAsync` → `GameManager.CreatePvpGame` (reserves a server) →
-   `PvpGame.StartGameAsync`.
+   `PvpGame.StartGameAsync`, with optional `MatchParameters` (preselected map, no Elo
+   update; doc 05).
 2. `FillTeam`: converts `MatchPlayerData` into `LobbyServerPlayerInfo`s, adds bots where
-   configured, validates connectivity; `CheckDuplicatedAndFill` resolves duplicate/unavailable
+   configured, validates connectivity. Each player plays `SelectedCharacters[0]` and each
+   of their proxies `SelectedCharacters[i+1]` when that is a playable character
+   (`CharacterRules.IsPlayable`); otherwise, as for every queue match until plan 29, the
+   account's last character, and for a proxy its last remote character in that slot or a
+   picked one. The queue's list is the account's characters at match time
+   (`AccountComponent.GetLastCharacters`), padded with `PendingWillFill`, which is why
+   placeholders do not count. `CheckDuplicatedAndFill` resolves duplicate/unavailable
    characters (forced randoms); optional ranked draft (`Game.RunDraft` → `DraftController.RunAsync` — a
    multi-sub-phase async state machine with timers, trades, bans). The phase order comes from
    `DraftController.GetDraftPhases`: a double pick whose two slots belong to one account (proxies) is split
@@ -55,7 +62,11 @@ state, handle disconnect/reconnect/dodge, and finalize results (stats, Elo, Disc
    via `QueuePenaltyManager` — see doc 05, queue-priority grants to innocents when a match is
    cancelled).
 5. End: `ServerGameSummaryNotification` → `OnGameEnded` → `FinalizeGame`: persists match
-   history, updates Elo (`MatchmakingManager.OnGameEnded` → queue → `Elo`), pardons leavers
+   history, updates Elo (`MatchmakingManager.OnGameEnded` → queue → `Elo`; skipped when
+   `SkipEloUpdate` is set), raises `Game.OnGameFinished` (after the summary is set and Elo
+   is updated, before the status becomes `Stopped`; a throwing handler is logged and the
+   rest of the end still runs; nothing subscribes on the refactoring branch, the game
+   factory step is meant to move the Elo update onto it, doc 12, 3d), pardons leavers
    when there's no result, they came back, or the match was won right after they left
    (`QueuePenaltyManager.OnGameEnded`), Trust War
    contributions, accolades/badges, Discord game log; clients get unassigned;

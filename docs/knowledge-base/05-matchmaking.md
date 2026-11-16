@@ -44,7 +44,9 @@ Elo, and apply queue penalties (dodging, leaving) and priorities.
    - each sub-type's `Matchmaker` scores candidate matches,
    - `StartBestMatch` picks the globally best `ScoredMatchWithSubType`, removes the groups,
      and asks its host, the manager, to start the game (`IQueueHost.StartGameAsync`; checks
-     `IServerPool` availability first).
+     `IServerPool` availability first). `StartMatch` shuffles each team first: the
+     matchmaker's order says nothing about who plays which slot, and the manager keeps the
+     order it is given.
 3. Leaving the queue: every removal goes through `MatchmakingQueue.RemoveGroup`, which tells
    its host when the group was queued (`IQueueHost.OnGroupLeftQueue`). The manager handles it
    in `NotifyGroupLeftQueue`: it re-filters the group's sub types, sends every member
@@ -127,6 +129,39 @@ offense no longer counts, and the block is cut to 15 s. Reasons (`PardonReason`)
   game server config), so for them the window effectively reaches back that much further.
 
 A pardon can't restore the parole window that the pardoned offense refreshed.
+
+## Matches started outside the queue
+
+`IMatchmakingManager.StartGameAsync` is public: the queue calls it through `IQueueHost` with
+shuffled teams, and another caller (the tournament events of the `tournaments` branch) can
+start a match directly. A direct call keeps the order of the teams it gives, and the
+characters in each `MatchPlayerData.SelectedCharacters` are played (doc 04). The optional
+`MatchParameters` say how such a match differs: `SkipEloUpdate` (the result changes no one's
+Elo, doc 04) and `PreselectedMap` (played instead of a map from the sub type's pool; the
+caller validates it, `PvpGame` only warns when it is not in the pool). `IQueueHost` has no
+parameters: a queue match always uses the defaults. `MatchmakingQueue.FindAsymmetricDescriptor`
+finds the asymmetric sub type for a base sub type and a character count, for a caller that
+assigns asymmetric sub types itself. Nothing on the refactoring branch starts a match
+directly (plan 29).
+
+## Per-player blocks
+
+`GameTypeAvailabilityManager` (`LobbyServer/GameMode`, a container singleton on an
+`IClientNotifier`) keeps blocks per player: each from a source (a tournament event, an admin)
+with a reason shown to the player and `DisableFlags`: `Queue` (joining the queue, readying up
+outside a game; in the queue status every game type but Custom and Tutorial), `CustomGames`
+(creating or joining a game outside the queue; the Custom game type) and `GroupManagement`.
+A player is blocked from something while any of their blocks covers it; one lock guards the
+blocks, and the queue status a block or unblock changes is sent after it is released, to an
+online player only. Blocks are in memory only.
+
+Who asks: `MatchmakingModule` (join queue: a failed response with `GameModeUnavailable@Global`
+and a system message; ready up outside a game: the ready state is reset), `GameLifecycleModule`
+(join game and create game, every game type including Practice and Tutorial — open, tournaments
+review L6), `GroupModule` (promote, kick, invite, join, accepting an invite or request, leave;
+rejecting is allowed), and `LoginModule` (the queue status at login, `GetQueueStatus`). The
+queue check looks at the requester only, not the other members of their group. Nothing on the
+refactoring branch sets a block; the `tournaments` branch does (events, admin endpoints).
 
 ## Observations
 

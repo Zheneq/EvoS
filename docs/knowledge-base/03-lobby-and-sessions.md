@@ -54,10 +54,15 @@ draft interactions, error/feedback reporting.
 The session events are `OnSessionStarting` (before the session is registered) and
 `OnSessionEnded` (once it is removed, so the player is already offline), both raised under
 the session lock; a listener that takes its own lock nests it inside the session lock. The
-group manager listens to both. A listener of `OnSessionEnded` that throws is logged and does
-not stop the teardown (the other listeners, `LastLogout`, closing a killed session's
-connection, the login that killed it): the session is gone by then. A listener of
-`OnSessionStarting` that throws fails the registration. `SessionManager` calls no other manager:
+group manager listens to both. A third, `OnSessionStarted(IClientConnection)`, is raised
+once the session is registered and the lock released, so a handler may call back into the
+registry; it is not raised for a rejected connection. Nothing on the refactoring branch
+listens to it; it is where master raised `SessionManager.OnPlayerConnected`, which the
+`tournaments` branch's managers use (plan 29). A listener of `OnSessionEnded` that throws
+is logged and does not stop the teardown (the other listeners, `LastLogout`, closing a
+killed session's connection, the login that killed it): the session is gone by then. A
+listener of `OnSessionStarting` that throws fails the registration. `SessionManager` calls
+no other manager:
 `LobbyShutdown` stops the games before `NotifyServerShutdown` tells the sessions.
 
 Token generation is weak by design (`GenerateToken` = GUID string hashcode); tokens are
