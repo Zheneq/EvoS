@@ -5,6 +5,7 @@ using System.Linq;
 using System.Net;
 using System.Threading;
 using System.Threading.Tasks;
+using CentralServer;
 using CentralServer.ApiServer;
 using CentralServer.BridgeServer;
 using CentralServer.LobbyServer.Character;
@@ -38,13 +39,15 @@ namespace EvoS.DirectoryServer
     {
         private static IWebHost host;
 
-        public static void Main(string[] args = null)
+        // lobby: the lobby's container, whose services the directory server takes
+        public static void Main(IServiceProvider lobby)
         {
             EvosConfiguration.ValidateConfiguration();
             LoginManager.ValidateConfiguration();
             host = WebHost.CreateDefaultBuilder()
                 .SuppressStatusMessages(true)
                 .UseKestrel(koptions => koptions.Listen(IPAddress.Parse("0.0.0.0"), EvosConfiguration.GetDirectoryServerPort()))
+                .ConfigureServices(services => services.AddLobbyServicesFrom(lobby))
                 .UseStartup<DirectoryServer>()
                 .ConfigureLogging((hostingContext, logging) =>
                 {

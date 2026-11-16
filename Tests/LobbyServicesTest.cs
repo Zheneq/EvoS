@@ -1,5 +1,6 @@
 using System.Reflection;
 using CentralServer;
+using CentralServer.BridgeServer;
 using CentralServer.LobbyServer;
 using CentralServer.LobbyServer.Group;
 using CentralServer.LobbyServer.Matchmaking;
@@ -49,6 +50,20 @@ public class LobbyServicesTest(ITestOutputHelper output) : EvosTest(output)
         services.GetRequiredService<AccountDao>()
             .CreateAccount(TestAccountHelper.MakeAccount(accountId, $"services{accountId}", 1500, 0, "elo"));
         Assert.Null(DB.Get().AccountDao.GetAccount(accountId));
+    }
+
+    // An API server's or the directory server's container hands out the lobby's instances, not a second generation
+    [Fact]
+    public void ServicesFrom_HandsOutTheLobbysInstances()
+    {
+        using ServiceProvider lobby = new ServiceCollection().AddLobbyServices(DB.CreateInMemory()).BuildServiceProvider();
+        using ServiceProvider api = new ServiceCollection().AddLobbyServicesFrom(lobby).BuildServiceProvider();
+
+        Assert.Same(lobby.GetRequiredService<ISessionRegistry>(), api.GetRequiredService<ISessionRegistry>());
+        Assert.Same(lobby.GetRequiredService<IGroupRegistry>(), api.GetRequiredService<IGroupRegistry>());
+        Assert.Same(lobby.GetRequiredService<IGameRegistry>(), api.GetRequiredService<IGameRegistry>());
+        Assert.Same(lobby.GetRequiredService<IMatchmakingManager>(), api.GetRequiredService<IMatchmakingManager>());
+        Assert.Same(lobby.GetRequiredService<AccountDao>(), api.GetRequiredService<AccountDao>());
     }
 
     // The pre-initialized GroupManager listens to the pre-initialized SessionManager, the container's to the

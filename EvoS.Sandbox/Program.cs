@@ -34,10 +34,10 @@ namespace EvoS.Sandbox
                 DB.Get();
 
                 // Start Central Server
-                await CentralServer.CentralServer.Init(new string[] { }, StopDirServer);
+                IServiceProvider lobby = await CentralServer.CentralServer.Init(new string[] { }, StopDirServer);
 
                 // Start Directory Server
-                Thread thread = new Thread(StartDirServer);
+                Thread thread = new Thread(() => StartDirServer(lobby));
                 thread.Start();
 
                 CentralServer.CentralServer.MainLoop();
@@ -57,9 +57,9 @@ namespace EvoS.Sandbox
         /// Starts the directory server, which is like an authenticator server/lobby load balancer
         /// but in our case it is in charge of giving the ip to the lobby server
         /// </summary>
-        static void StartDirServer()
+        static void StartDirServer(IServiceProvider lobby)
         {
-            DirectoryServer.Program.Main();
+            DirectoryServer.Program.Main(lobby);
         }
         
         public static void StopDirServer()

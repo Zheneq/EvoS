@@ -42,7 +42,8 @@ public abstract class ApiServer
         this.authContext = authContext;
     }
 
-    public WebApplication Init()
+    // lobby: the lobby's container, whose services the handlers can take as parameters
+    public WebApplication Init(IServiceProvider lobby)
     {
         if (CollectionUtilities.IsNullOrEmpty(apiKey))
         {
@@ -71,6 +72,7 @@ public abstract class ApiServer
                 o.SecurityTokenValidators.Clear();
                 o.SecurityTokenValidators.Add(new EvosSecurityTokenValidator(authContext));
             });
+        builder.Services.AddLobbyServicesFrom(lobby);
         ConfigureBuilder(builder);
         WebApplication app = builder.Build();
         

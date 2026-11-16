@@ -60,6 +60,19 @@ public static class LobbyServices
         services.AddSingleton(_ => Daos().GameServerKeyDao);
     }
 
+    // Makes the lobby's singletons resolvable in another container of the same process (an API server, the directory
+    // server), as the lobby's own instances. Never call AddLobbyServices there: it would build a second generation of
+    // managers. A container disposes the IDisposable singletons its factories return; none of these is, and one that
+    // becomes so must be registered here as an instance, which a container does not dispose.
+    public static IServiceCollection AddLobbyServicesFrom(this IServiceCollection services, IServiceProvider lobby)
+    {
+        foreach (Type type in lobby.GetRequiredService<LobbySingletons>().ServiceTypes)
+        {
+            services.AddSingleton(type, _ => lobby.GetRequiredService(type));
+        }
+        return services;
+    }
+
     // Creates every singleton AddLobbyServices registers. Some of them subscribe to other services' events in their
     // constructors, and the container creates a singleton on its first resolve, so one that nothing has resolved yet
     // misses every event raised until then: a session started before the group registry exists gets no solo group.

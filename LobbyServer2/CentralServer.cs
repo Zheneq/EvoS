@@ -65,7 +65,8 @@ namespace CentralServer
             }
         }
 
-        public static async Task Init(string[] args, Action stopDirectoryServer)
+        // Returns the lobby's container, for the directory server
+        public static async Task<IServiceProvider> Init(string[] args, Action stopDirectoryServer)
         {
             EvosConfiguration.ValidateConfiguration();
             EvoS.DirectoryServer.Account.LoginManager.ValidateConfiguration();
@@ -117,8 +118,8 @@ namespace CentralServer
             _appRunTask = _app.RunAsync($"http://0.0.0.0:{port}");
             log.Info($"Started lobby server on port {port}");
 
-            var adminApi = new AdminApiServer().Init();
-            var userApi = new UserApiServer().Init();
+            var adminApi = new AdminApiServer().Init(_app.Services);
+            var userApi = new UserApiServer().Init(_app.Services);
 
             if (EvosConfiguration.GetGameServerExecutable().IsNullOrEmpty())
             {
@@ -130,6 +131,8 @@ namespace CentralServer
             {
                 log.Warn("Dev mode is enabled. Proceed with caution.");
             }
+
+            return _app.Services;
         }
 
         public static void MainLoop()
