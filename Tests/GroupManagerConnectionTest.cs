@@ -1,5 +1,6 @@
 using CentralServer.BridgeServer;
 using CentralServer.LobbyServer;
+using CentralServer.LobbyServer.CustomGames;
 using CentralServer.LobbyServer.Group;
 using CentralServer.LobbyServer.Matchmaking;
 using CentralServer.LobbyServer.Session;
@@ -259,5 +260,35 @@ public class GroupManagerConnectionTest : EvosTest, IAsyncLifetime
 
         Assert.Same(newConn, _sessions.GetClientConnection(B));
         Assert.Equal(new[] { A, B }, group.Members);
+    }
+
+    // The same, for what the old connection's close does besides ending the session: it neither tells the player's
+    // game that they left the lobby (which cancels a match in draft) nor drops their custom game invites
+    [Fact]
+    public void Disconnect_ReplacedConnection_LeavesGameAndInvitesAlone()
+    {
+        LobbyServerProtocol oldConn = Connect(B);
+        LobbyLeaveRecordingGame game = new();
+        oldConn.JoinGame(game);
+        LobbyServerProtocol newConn = Connect(B);
+        CustomGameInvite invite = CustomGameManager.Invites.Create(A, B, game.ProcessCode, 1);
+
+        Change(() => Close(oldConn));
+
+        Assert.Same(newConn, _sessions.GetClientConnection(B));
+        Assert.Empty(game.LeftLobby);
+        Assert.NotNull(CustomGameManager.Invites.Take(invite.InviteId, B));
+    }
+
+    private sealed class LobbyLeaveRecordingGame : PvpGame
+    {
+        public readonly List<long> LeftLobby = [];
+
+        public LobbyLeaveRecordingGame() : base(null)
+        {
+            GameInfo = TestGames.PvpGameInfo();
+        }
+
+        public override void OnPlayerDisconnectedFromLobby(long accountId) => LeftLobby.Add(accountId);
     }
 }
