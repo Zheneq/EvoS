@@ -10,7 +10,6 @@ using EvoS.Framework.DataAccess.Daos;
 using EvoS.Framework.Network.NetworkMessages;
 using EvoS.Framework.Network.Static;
 using log4net;
-using static MoreLinq.Extensions.ShuffleExtension;
 
 namespace CentralServer.LobbyServer.Matchmaking
 {
@@ -252,7 +251,8 @@ namespace CentralServer.LobbyServer.Matchmaking
             GameType gameType,
             List<GameSubType> gameSubTypes,
             int subTypeIndex,
-            Dictionary<long, DateTime> queueEntryTimes = null)
+            Dictionary<long, DateTime> queueEntryTimes = null,
+            MatchParameters parameters = null)
         {
             log.Info($"Starting {gameType} game...");
             PvpGame game = _games.CreatePvpGame();
@@ -261,7 +261,18 @@ namespace CentralServer.LobbyServer.Matchmaking
                 log.Info($"Failed to create {gameType} game");
                 return;
             }
-            await game.StartGameAsync(teamA.Shuffle().ToList(), teamB.Shuffle().ToList(), gameType, gameSubTypes, subTypeIndex, queueEntryTimes);
+            await game.StartGameAsync(teamA, teamB, gameType, gameSubTypes, subTypeIndex, queueEntryTimes, parameters);
+        }
+
+        Task IQueueHost.StartGameAsync(
+            List<MatchPlayerData> teamA,
+            List<MatchPlayerData> teamB,
+            GameType gameType,
+            List<GameSubType> gameSubTypes,
+            int subTypeIndex,
+            Dictionary<long, DateTime> queueEntryTimes)
+        {
+            return StartGameAsync(teamA, teamB, gameType, gameSubTypes, subTypeIndex, queueEntryTimes, null);
         }
 
         private void OnGameEndedCore(LobbyGameInfo gameInfo, LobbyGameSummary gameSummary, GameSubType gameSubType, List<MatchPlayerData> players)

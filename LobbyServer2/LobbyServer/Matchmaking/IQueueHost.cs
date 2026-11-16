@@ -16,6 +16,10 @@ internal interface IQueueHost
     /// </summary>
     bool Enabled { get; }
 
+    /// <summary>
+    /// Starts a queue match, with the teams in the order given (the queue shuffles them) and the default
+    /// <see cref="MatchParameters"/>.
+    /// </summary>
     Task StartGameAsync(List<MatchPlayerData> teamA, List<MatchPlayerData> teamB, GameType gameType,
         List<GameSubType> gameSubTypes, int subTypeIndex, Dictionary<long, DateTime> queueEntryTimes);
 

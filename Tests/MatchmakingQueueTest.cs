@@ -292,6 +292,29 @@ public class MatchmakingQueueTest : EvosTest
         Assert.Equal(new[] { first.GroupId }, _host.GroupsLeftQueue);
     }
 
+    // The queue shuffles each team before handing it to the host, which keeps the order it is given
+    // (MatchmakingManager.StartGameAsync). One order 30 times in a row would be a 1 in 2^29 chance.
+    [Fact]
+    public void Update_HandsTeamsShuffled()
+    {
+        MatchmakingQueue queue = CoopQueue();
+        GroupInfo group = MakeGroup(Mask(queue, SingleGroupVsBots), A, B);
+        HashSet<string> orders = [];
+
+        for (int i = 0; i < 30 && orders.Count < 2; i++)
+        {
+            Enqueue(queue, group);
+            queue.Update();
+
+            RecordingQueueHost.StartedGame game = _host.StartedGames[^1];
+            Assert.Equal(new[] { A, B }, game.TeamA.Select(player => player.AccountId).Order());
+            Assert.Empty(game.TeamB);
+            orders.Add(string.Join(",", game.TeamA.Select(player => player.AccountId)));
+        }
+
+        Assert.Equal(2, orders.Count);
+    }
+
     // No game server executable is configured for tests, so the queue does not try to launch one either
     [Fact]
     public void Update_NoServerAvailable_StartsNothing()

@@ -49,8 +49,10 @@ public class PvpGame: Game
         GameType gameType,
         List<GameSubType> gameSubTypes,
         int subTypeIndex,
-        Dictionary<long, DateTime> queueEntryTimes = null)
+        Dictionary<long, DateTime> queueEntryTimes = null,
+        MatchParameters parameters = null)
     {
+        parameters ??= MatchParameters.Default;
         GameSubType = gameSubTypes[subTypeIndex];
         QueueEntryTimes = queueEntryTimes ?? new Dictionary<long, DateTime>();
 
@@ -60,7 +62,14 @@ public class PvpGame: Game
             return;
         }
 
-        Map = MatchmakingQueue.SelectMap(gameSubTypes[subTypeIndex]);
+        // The caller validates a preselected map; one outside the pool is played anyway
+        if (parameters.PreselectedMap is not null
+            && GameSubType.GameMapConfigs.All(conf => conf.Map != parameters.PreselectedMap))
+        {
+            log.Warn($"Preselected map {parameters.PreselectedMap} is not found in the {GameSubType.LocalizedName} pool");
+        }
+
+        Map = parameters.PreselectedMap ?? MatchmakingQueue.SelectMap(GameSubType);
         GameInfo = BuildGameInfo(gameType, gameSubTypes, subTypeIndex, GameStatus.Assembling);
 
         // Assign Current Server

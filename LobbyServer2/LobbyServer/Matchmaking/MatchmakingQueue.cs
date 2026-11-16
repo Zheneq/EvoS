@@ -17,6 +17,7 @@ using EvoS.Framework.Network.Static;
 using log4net;
 using Newtonsoft.Json;
 using Prometheus;
+using static MoreLinq.Extensions.ShuffleExtension;
 using StreamReader = System.IO.StreamReader;
 
 namespace CentralServer.LobbyServer.Matchmaking
@@ -622,9 +623,10 @@ namespace CentralServer.LobbyServer.Matchmaking
                 subTypeIndex = descriptor.BaseSubTypeIndex;
             }
             
+            // The matchmaker's order says nothing about who plays which slot, so it is not kept
             _ = _host.StartGameAsync(
-                match.Match.TeamA.MatchPlayerDataList,
-                match.Match.TeamB.MatchPlayerDataList,
+                match.Match.TeamA.MatchPlayerDataList.Shuffle().ToList(),
+                match.Match.TeamB.MatchPlayerDataList.Shuffle().ToList(),
                 GameType,
                 MatchmakingQueueInfo.GameConfig.SubTypes.Select(st => st.Clone()).ToList(),
                 subTypeIndex,

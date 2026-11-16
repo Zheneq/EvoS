@@ -20,9 +20,14 @@ public interface IMatchmakingManager
     bool AddGroupToQueue(GroupInfo group);
     bool RemoveGroupFromQueue(GroupInfo group, bool suppressWarnings = false);
     bool IsQueued(GroupInfo group);
+
+    /// <summary>
+    /// Starts a game with the teams in the order given: the first player of a team is its first player in the game.
+    /// The queue shuffles its teams before calling this.
+    /// </summary>
     Task StartGameAsync(List<MatchPlayerData> teamA, List<MatchPlayerData> teamB,
         GameType gameType, List<GameSubType> gameSubTypes, int subTypeIndex,
-        Dictionary<long, DateTime> queueEntryTimes = null);
+        Dictionary<long, DateTime> queueEntryTimes = null, MatchParameters parameters = null);
     void OnGameEnded(LobbyGameInfo gameInfo, LobbyGameSummary gameSummary,
         GameSubType gameSubType, List<MatchPlayerData> players);
 
