@@ -5,6 +5,7 @@ using EvoS.Framework.Network.WebSocket;
 
 namespace EvoS.Framework.Network.NetworkMessages;
 
+[EvosMessage(294)]
 [Serializable]
 public class PurchaseTitleResponse : WebSocketResponseMessage
 {
