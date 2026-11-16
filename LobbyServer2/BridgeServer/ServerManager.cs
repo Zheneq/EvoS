@@ -24,7 +24,6 @@ namespace CentralServer.BridgeServer
         public static void AddServer(BridgeServerProtocol gameServer) => Instance.AddServerCore(gameServer);
         public static void RemoveServer(string processCode) => Instance.RemoveServerCore(processCode);
         public static BridgeServerProtocol GetServer(bool custom = false) => Instance.GetServerCore(custom);
-        public static List<BridgeServerProtocol> GetServers() => Instance.GetServersCore();
         public static BridgeServerProtocol FindServerByAddress(string address) => Instance.FindServerByAddressCore(address);
         public static bool HasOtherServerWithFingerprint(string fingerprint, string processCode) => Instance.HasOtherServerWithFingerprintCore(fingerprint, processCode);
         public static void DisconnectByFingerprint(string fingerprint) => Instance.DisconnectByFingerprintCore(fingerprint);
@@ -34,7 +33,6 @@ namespace CentralServer.BridgeServer
         void IServerPool.AddServer(BridgeServerProtocol gameServer) => AddServerCore(gameServer);
         void IServerPool.RemoveServer(string processCode) => RemoveServerCore(processCode);
         BridgeServerProtocol IServerPool.GetServer(bool custom) => GetServerCore(custom);
-        List<BridgeServerProtocol> IServerPool.GetServers() => GetServersCore();
         BridgeServerProtocol IServerPool.FindServerByAddress(string address) => FindServerByAddressCore(address);
         bool IServerPool.HasOtherServerWithFingerprint(string fingerprint, string processCode) => HasOtherServerWithFingerprintCore(fingerprint, processCode);
         void IServerPool.DisconnectByFingerprint(string fingerprint) => DisconnectByFingerprintCore(fingerprint);
@@ -150,7 +148,7 @@ namespace CentralServer.BridgeServer
             }
         }
 
-        private List<BridgeServerProtocol> GetServersCore()
+        public List<BridgeServerProtocol> GetServers()
         {
             return _serverPool.Values.ToList();
         }

@@ -145,31 +145,6 @@ namespace CentralServer.LobbyServer.Session
         public static HashSet<long> GetOnlinePlayers()
             => new HashSet<long>(Instance.GetOnlinePlayersCore());
 
-        /// <summary>
-        /// Creates a (connecting) session for an account. When <paramref name="rejectIfActive"/> is set (the
-        /// fresh-login path), the "already logged in" check covers both established sessions and logins still
-        /// waiting for their websocket connect, and it happens under the same lock as
-        /// OnPlayerConnect/OnPlayerDisconnect, so two concurrent logins cannot both pass the check.
-        /// The reconnection path leaves it false, since reconnecting to an existing session is expected.
-        /// When <paramref name="hasLiveGame"/> is set, the previous session's token is kept so that the player
-        /// can reconnect to their game.
-        /// </summary>
-        public static LobbySessionInfo CreateSession(long accountId, LobbySessionInfo connectingSessionInfo, IPAddress ipAddress, bool hasLiveGame, bool rejectIfActive = false)
-            => Instance.CreateSessionCore(accountId, connectingSessionInfo, ipAddress, hasLiveGame, rejectIfActive);
-
-        /// <summary>
-        /// Whether the account has an established session or a login still waiting for its websocket connect,
-        /// i.e. whether <see cref="CreateSession"/> with rejectIfActive would reject a fresh login right now.
-        /// </summary>
-        public static bool HasActiveSession(long accountId)
-            => Instance.HasActiveSessionCore(accountId);
-
-        public static LobbySessionInfo GetDisconnectedSessionInfo(long accountId)
-            => Instance.GetDisconnectedSessionInfoCore(accountId);
-
-        public static LobbySessionInfo KillSession(long accountId)
-            => Instance.KillSessionCore(accountId);
-
         public static void Broadcast(WebSocketMessage message)
             => Instance.BroadcastCore(message);
 
@@ -189,23 +164,11 @@ namespace CentralServer.LobbyServer.Session
         long? ISessionRegistry.GetOnlinePlayerByHandleOrUsername(string handleOrUsername)
             => GetOnlinePlayerByHandleOrUsernameCore(handleOrUsername);
 
-        LobbySessionInfo ISessionRegistry.CreateSession(long accountId, LobbySessionInfo connectingSessionInfo, IPAddress ipAddress, bool hasLiveGame, bool rejectIfActive)
-            => CreateSessionCore(accountId, connectingSessionInfo, ipAddress, hasLiveGame, rejectIfActive);
-
         void ISessionRegistry.OnPlayerConnect(IClientConnection client, RegisterGameClientRequest registerRequest)
             => OnPlayerConnectCore(client, registerRequest);
 
         void ISessionRegistry.OnPlayerDisconnect(IClientConnection client)
             => OnPlayerDisconnectCore(client);
-
-        bool ISessionRegistry.HasActiveSession(long accountId)
-            => HasActiveSessionCore(accountId);
-
-        LobbySessionInfo? ISessionRegistry.GetDisconnectedSessionInfo(long accountId)
-            => GetDisconnectedSessionInfoCore(accountId);
-
-        LobbySessionInfo? ISessionRegistry.KillSession(long accountId)
-            => KillSessionCore(accountId);
 
         void ISessionRegistry.Broadcast(WebSocketMessage message)
             => BroadcastCore(message);
@@ -315,7 +278,7 @@ namespace CentralServer.LobbyServer.Session
             return SessionInfos.Keys;
         }
 
-        private LobbySessionInfo CreateSessionCore(long accountId, LobbySessionInfo connectingSessionInfo, IPAddress ipAddress, bool hasLiveGame, bool rejectIfActive = false)
+        public LobbySessionInfo CreateSession(long accountId, LobbySessionInfo connectingSessionInfo, IPAddress ipAddress, bool hasLiveGame, bool rejectIfActive = false)
         {
             PersistedAccountData account;
             LobbySessionInfo sessionInfo;
@@ -336,10 +299,10 @@ namespace CentralServer.LobbyServer.Session
                 LobbySessionInfo oldSession = null;
                 if (hasLiveGame)
                 {
-                    oldSession = GetDisconnectedSessionInfoCore(accountId);
+                    oldSession = GetDisconnectedSessionInfo(accountId);
                     if (oldSession == null)
                     {
-                        oldSession = KillSessionCore(accountId);
+                        oldSession = KillSession(accountId);
                         if (oldSession != null)
                         {
                             log.Warn($"Account {accountId} reconnected before disconnecting previous session");
@@ -366,7 +329,7 @@ namespace CentralServer.LobbyServer.Session
                     Region = connectingSessionInfo?.Region ?? Region.EU,
                 };
 
-                KillSessionCore(accountId);
+                KillSession(accountId);
                 ConnectingSessions[accountId] = new ConnectingSessionInfo(sessionInfo, _time.GetUtcNow());
             }
 
@@ -375,7 +338,7 @@ namespace CentralServer.LobbyServer.Session
             return sessionInfo;
         }
 
-        internal bool HasActiveSessionCore(long accountId)
+        public bool HasActiveSession(long accountId)
         {
             return SessionInfos.ContainsKey(accountId) || IsLoggingIn(accountId);
         }
@@ -386,7 +349,7 @@ namespace CentralServer.LobbyServer.Session
                    && _time.GetUtcNow() - connecting.createdAt < ConnectingSessionExpiry;
         }
 
-        private LobbySessionInfo GetDisconnectedSessionInfoCore(long accountId)
+        public LobbySessionInfo GetDisconnectedSessionInfo(long accountId)
         {
             if (!DisconnectedSessionInfos.TryGetValue(accountId, out DisconnectedSessionInfo session))
             {
@@ -401,7 +364,7 @@ namespace CentralServer.LobbyServer.Session
             return session.sessionInfo;
         }
 
-        private LobbySessionInfo KillSessionCore(long accountId)
+        public LobbySessionInfo KillSession(long accountId)
         {
             SessionInfo sessionInfo;
             // As in OnPlayerDisconnectCore, so that the session ends once

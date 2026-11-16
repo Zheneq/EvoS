@@ -79,7 +79,6 @@ namespace CentralServer.LobbyServer.Matchmaking
         // --- Static forwarders, for callers that are not converted yet: Game, GameModeManager, DiscordBotWrapper,
         // StatusController, AdminController, CentralServer, MatchmakingTask ---
 
-        public static List<MatchmakingQueue> GetQueues() => Instance.GetQueuesCore();
         public static MatchmakingQueue GetQueue(GameType gameType) => Instance.GetQueueCore(gameType);
 
         public static bool Enabled
@@ -100,7 +99,6 @@ namespace CentralServer.LobbyServer.Matchmaking
 
         // --- Explicit implementations of the forwarded members ---
 
-        List<MatchmakingQueue> IMatchmakingManager.GetQueues() => GetQueuesCore();
         MatchmakingQueue IMatchmakingManager.GetQueue(GameType gameType) => GetQueueCore(gameType);
         bool IMatchmakingManager.Enabled
         {
@@ -120,7 +118,7 @@ namespace CentralServer.LobbyServer.Matchmaking
 
         // --- Instance methods ---
 
-        private List<MatchmakingQueue> GetQueuesCore() => _queues.Values.ToList();
+        public List<MatchmakingQueue> GetQueues() => _queues.Values.ToList();
 
         // null for game types that aren't queued, e.g. Practice
         private MatchmakingQueue GetQueueCore(GameType gameType) => _queues.GetValueOrDefault(gameType);

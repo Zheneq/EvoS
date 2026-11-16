@@ -29,6 +29,15 @@ public interface ISessionRegistry
     IEnumerable<long> GetOnlinePlayers();
     long? GetOnlinePlayerByHandle(string handle);
     long? GetOnlinePlayerByHandleOrUsername(string handleOrUsername);
+    /// <summary>
+    /// Creates a (connecting) session for an account. When <paramref name="rejectIfActive"/> is set (the
+    /// fresh-login path), the "already logged in" check covers both established sessions and logins still
+    /// waiting for their websocket connect, and it happens under the same lock as
+    /// OnPlayerConnect/OnPlayerDisconnect, so two concurrent logins cannot both pass the check.
+    /// The reconnection path leaves it false, since reconnecting to an existing session is expected.
+    /// When <paramref name="hasLiveGame"/> is set, the previous session's token is kept so that the player
+    /// can reconnect to their game.
+    /// </summary>
     LobbySessionInfo CreateSession(long accountId, LobbySessionInfo connectingSessionInfo,
         IPAddress ipAddress, bool hasLiveGame, bool rejectIfActive = false);
 

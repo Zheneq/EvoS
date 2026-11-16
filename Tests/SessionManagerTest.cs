@@ -67,7 +67,7 @@ public class SessionManagerTest : EvosTest
     [Fact]
     public void HasActiveSession_NoSession_False()
     {
-        Assert.False(_sessions.HasActiveSessionCore(TestIds.Next()));
+        Assert.False(_sessions.HasActiveSession(TestIds.Next()));
     }
 
     [Fact]
@@ -76,7 +76,7 @@ public class SessionManagerTest : EvosTest
         long accountId = MakeOwnAccount();
         ((ISessionRegistry)_sessions).CreateSession(accountId, null, IPAddress.Loopback, hasLiveGame: false);
 
-        Assert.True(_sessions.HasActiveSessionCore(accountId));
+        Assert.True(_sessions.HasActiveSession(accountId));
     }
 
     [Fact]
@@ -327,12 +327,12 @@ public class SessionManagerTest : EvosTest
         Sessions.CreateSession(accountId, null, IPAddress.Loopback, hasLiveGame: false);
 
         _time.Advance(TimeSpan.FromSeconds(30) - TimeSpan.FromTicks(1));
-        Assert.True(_sessions.HasActiveSessionCore(accountId));
+        Assert.True(_sessions.HasActiveSession(accountId));
         Assert.Throws<ConflictException>(() =>
             Sessions.CreateSession(accountId, null, IPAddress.Loopback, hasLiveGame: false, rejectIfActive: true));
 
         _time.Advance(TimeSpan.FromTicks(1));
-        Assert.False(_sessions.HasActiveSessionCore(accountId));
+        Assert.False(_sessions.HasActiveSession(accountId));
         Assert.NotNull(
             Sessions.CreateSession(accountId, null, IPAddress.Loopback, hasLiveGame: false, rejectIfActive: true));
     }

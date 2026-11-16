@@ -59,7 +59,6 @@ namespace CentralServer.LobbyServer.Group
 
         public static List<long> GetGroupMembers(long groupId) => Instance.GetGroupMembersCore(groupId);
 
-        public static List<GroupInfo> GetGroups() => Instance.GetGroupsCore();
 
         public static GroupInfo GetPlayerGroup(long accountId) => Instance.GetPlayerGroupCore(accountId);
 
@@ -81,7 +80,6 @@ namespace CentralServer.LobbyServer.Group
         object IGroupRegistry.Lock => _lock;
         GroupInfo IGroupRegistry.GetGroup(long groupId) => GetGroupCore(groupId);
         List<long> IGroupRegistry.GetGroupMembers(long groupId) => GetGroupMembersCore(groupId);
-        List<GroupInfo> IGroupRegistry.GetGroups() => GetGroupsCore();
         GroupInfo IGroupRegistry.GetPlayerGroup(long accountId) => GetPlayerGroupCore(accountId);
         void IGroupRegistry.PingGroupRequests() => PingGroupRequestsCore();
         void IGroupRegistry.CreateGroup(long leader) => CreateGroupCore(leader);
@@ -181,7 +179,7 @@ namespace CentralServer.LobbyServer.Group
             return groupInfo is null ? new List<long>() : groupInfo.Members.ToList();
         }
 
-        private List<GroupInfo> GetGroupsCore()
+        public List<GroupInfo> GetGroups()
         {
             return ActiveGroups.Values.ToList();
         }
