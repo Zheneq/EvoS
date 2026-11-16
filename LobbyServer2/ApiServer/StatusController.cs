@@ -10,6 +10,7 @@ using CentralServer.LobbyServer.TrustWar;
 using EvoS.Framework;
 using EvoS.Framework.Constants.Enums;
 using EvoS.Framework.DataAccess;
+using EvoS.Framework.DataAccess.Daos;
 using EvoS.Framework.Network.Static;
 using log4net;
 using Microsoft.AspNetCore.Http;
@@ -24,26 +25,31 @@ namespace CentralServer.ApiServer
 
         private static readonly string MAP_UNKNOWN = "UNKNOWN";
 
-        public static IResult GetStatus()
+        // The parameters come from the API server's container, which hands out the lobby's services
+        public static IResult GetStatus(
+            IServerPool serverPool,
+            IGameRegistry gameRegistry,
+            ISessionRegistry sessions,
+            IGroupRegistry groupRegistry,
+            IMatchmakingManager matchmaking,
+            AccountDao accounts)
         {
-            List<BridgeServerProtocol> servers = ServerManager.GetServers();
-            List<BridgeServer.Game> games = GameManager.GetGames();
+            List<BridgeServerProtocol> servers = serverPool.GetServers();
+            List<BridgeServer.Game> games = gameRegistry.GetGames();
             Status status = new Status
             {
-                players = SessionManager.GetOnlinePlayers()
+                players = sessions.GetOnlinePlayers()
                     .Concat(games.SelectMany(g => g.GetPlayers()))
                     .Distinct()
-                    .Select(id =>
-                    {
-                        PersistedAccountData acc = DB.Get().AccountDao.GetAccount(id);
-                        LobbySessionInfo session = SessionManager.GetSessionInfo(id);
-                        return Player.Of(acc, session);
-                    })
+                    .Select(id => Player.Of(
+                        accounts.GetAccount(id),
+                        sessions.GetSessionInfo(id),
+                        sessions.GetClientConnection(id)))
                     .ToList(),
-                groups = GroupManager.GetGroups()
+                groups = groupRegistry.GetGroups()
                     .Select(Group.Of)
                     .ToList(),
-                queues = MatchmakingManager.GetQueues()
+                queues = matchmaking.GetQueues()
                     .SelectMany(Queue.Of)
                     .ToList(),
                 servers = servers
@@ -59,11 +65,16 @@ namespace CentralServer.ApiServer
             return Results.Json(status);
         }
 
-        public static IResult GetSimpleStatus()
+        public static IResult GetSimpleStatus(
+            IServerPool serverPool,
+            IGameRegistry gameRegistry,
+            ISessionRegistry sessions,
+            IMatchmakingManager matchmaking,
+            AccountDao accounts)
         {
-            List<BridgeServerProtocol> servers = ServerManager.GetServers();
-            List<BridgeServer.Game> games = GameManager.GetGames();
-            HashSet<long> players = SessionManager.GetOnlinePlayers();
+            List<BridgeServerProtocol> servers = serverPool.GetServers();
+            List<BridgeServer.Game> games = gameRegistry.GetGames();
+            HashSet<long> players = sessions.GetOnlinePlayers().ToHashSet();
             long[] factionsData = Array.Empty<long>();
             if (LobbyConfiguration.IsTrustWarEnabled())
             {
@@ -75,13 +86,12 @@ namespace CentralServer.ApiServer
                 players = players
                     .Concat(games.SelectMany(g => g.GetPlayers()))
                     .Distinct()
-                    .Select(id => DB.Get().AccountDao.GetAccount(id))
-                    .Select(Player.Of)
+                    .Select(id => Player.Of(accounts.GetAccount(id), null, sessions.GetClientConnection(id)))
                     .ToList(),
                 groups = players
                     .Select(Group.OfPlayer)
                     .ToList(),
-                queues = MatchmakingManager.GetQueues()
+                queues = matchmaking.GetQueues()
                     .SelectMany(Queue.OfPlayers)
                     .ToList(),
                 servers = servers
@@ -131,12 +141,20 @@ namespace CentralServer.ApiServer
                 status = FriendManager.Status_InGame,
             };
 
+            // Used by AdminController and UserApiServer until they are converted
             public static Player Of(PersistedAccountData acc)
             {
                 return Of(acc, null);
             }
 
+            // Used by AdminController until it is converted
             public static Player Of(PersistedAccountData acc, LobbySessionInfo session)
+            {
+                return Of(acc, session, acc is null ? null : SessionManager.GetClientConnection(acc.AccountId));
+            }
+
+            // conn: the player's lobby connection, if online
+            public static Player Of(PersistedAccountData acc, LobbySessionInfo session, IClientConnection conn)
             {
                 if (acc is null)
                 {
@@ -150,7 +168,7 @@ namespace CentralServer.ApiServer
                     bannerBg = acc.AccountComponent.SelectedBackgroundBannerID == -1 ? 95 : acc.AccountComponent.SelectedBackgroundBannerID, // if no Banner is set default to 95
                     bannerFg = acc.AccountComponent.SelectedForegroundBannerID == -1 ? 65 : acc.AccountComponent.SelectedForegroundBannerID, // if no Foreground Banner is set default to 65
                     titleId = acc.AccountComponent.SelectedTitleID,
-                    status = FriendManager.GetStatusString(SessionManager.GetClientConnection(acc.AccountId)),
+                    status = FriendManager.GetStatusString(conn),
                     factionData = TrustWarManager.PlayerTrustWarDetails.Of(acc),
                 };
                 if (session is not null)
