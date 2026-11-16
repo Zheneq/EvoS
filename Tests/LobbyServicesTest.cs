@@ -1,12 +1,9 @@
-using System.Net;
 using CentralServer;
 using CentralServer.LobbyServer;
 using CentralServer.LobbyServer.Group;
 using CentralServer.LobbyServer.Matchmaking;
 using CentralServer.LobbyServer.Session;
 using EvoS.Framework.DataAccess;
-using EvoS.Framework.Network.NetworkMessages;
-using EvoS.Framework.Network.Static;
 using Microsoft.Extensions.DependencyInjection;
 using Tests.Lib;
 using Xunit.Abstractions;
@@ -80,11 +77,6 @@ public class LobbyServicesTest(ITestOutputHelper output) : EvosTest(output)
     private static void LogIn(IServiceProvider services, long accountId)
     {
         DB.Get().AccountDao.CreateAccount(TestAccountHelper.MakeAccount(accountId, $"services{accountId}", 1500, 0, "elo"));
-        var sessions = services.GetRequiredService<ISessionRegistry>();
-        LobbySessionInfo session = sessions.CreateSession(accountId, null, IPAddress.Loopback, hasLiveGame: false);
-        sessions.OnPlayerConnect(new RecordingClientConnection { AccountId = accountId }, new RegisterGameClientRequest
-        {
-            SessionInfo = new LobbySessionInfo { AccountId = accountId, SessionToken = session.SessionToken }
-        });
+        new TestLobby().LogIn(services.GetRequiredService<ISessionRegistry>(), accountId);
     }
 }

@@ -1,3 +1,4 @@
+using System.Net;
 using CentralServer.BridgeServer;
 using CentralServer.LobbyServer;
 using CentralServer.LobbyServer.Account;
@@ -12,6 +13,8 @@ using CentralServer.LobbyServer.Matchmaking;
 using CentralServer.LobbyServer.Session;
 using CentralServer.LobbyServer.Store;
 using CentralServer.LobbyServer.Utils;
+using EvoS.Framework.Network.NetworkMessages;
+using EvoS.Framework.Network.Static;
 
 namespace Tests.Lib;
 
@@ -44,6 +47,31 @@ public sealed class TestLobby
         {
             conn.UserName = userName;
         }
+        return conn;
+    }
+
+    /// <summary>
+    /// Logs in the way the directory server (<c>CreateSession</c>) and <c>LoginModule</c> (<c>OnPlayerConnect</c>)
+    /// do, and returns the player's connection. The account must exist.
+    /// </summary>
+    public RecordingClientConnection LogIn(long accountId, string? buildVersion = null)
+    {
+        return LogIn(Sessions, accountId, buildVersion);
+    }
+
+    /// <summary>As <see cref="LogIn(long, string?)"/>, through another session registry (a test's own).</summary>
+    public RecordingClientConnection LogIn(ISessionRegistry sessions, long accountId, string? buildVersion = null)
+    {
+        LobbySessionInfo session = sessions.CreateSession(
+            accountId,
+            buildVersion is null ? null : new LobbySessionInfo { BuildVersion = buildVersion },
+            IPAddress.Loopback,
+            hasLiveGame: false);
+        RecordingClientConnection conn = Connect(accountId);
+        sessions.OnPlayerConnect(conn, new RegisterGameClientRequest
+        {
+            SessionInfo = new LobbySessionInfo { AccountId = accountId, SessionToken = session.SessionToken }
+        });
         return conn;
     }
 

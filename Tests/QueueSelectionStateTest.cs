@@ -1,4 +1,3 @@
-using System.Net;
 using CentralServer.LobbyServer.Group;
 using CentralServer.LobbyServer.Session;
 using EvoS.Framework.Constants.Enums;
@@ -37,18 +36,6 @@ public class QueueSelectionStateTest(ITestOutputHelper output) : EvosTest(output
         return accountId;
     }
 
-    // Logs in the way the directory server (CreateSession) and LoginModule (OnPlayerConnect) do
-    private RecordingClientConnection Login(long accountId)
-    {
-        LobbySessionInfo session = _lobby.Sessions.CreateSession(accountId, null, IPAddress.Loopback, hasLiveGame: false);
-        RecordingClientConnection conn = _lobby.Connect(accountId);
-        _lobby.Sessions.OnPlayerConnect(conn, new RegisterGameClientRequest
-        {
-            SessionInfo = new LobbySessionInfo { AccountId = accountId, SessionToken = session.SessionToken }
-        });
-        return conn;
-    }
-
     private GroupInfo FormGroup(long leader, long member)
     {
         long groupId = _lobby.Groups.GetGroupID(leader);
@@ -77,8 +64,8 @@ public class QueueSelectionStateTest(ITestOutputHelper output) : EvosTest(output
     {
         long leader = MakeAccount();
         long member = MakeAccount();
-        RecordingClientConnection leaderConn = Login(leader);
-        RecordingClientConnection memberConn = Login(member);
+        RecordingClientConnection leaderConn = _lobby.LogIn(leader);
+        RecordingClientConnection memberConn = _lobby.LogIn(member);
         // Practice has no queue to filter the masks by, so the group's mask is exactly the requested one
         _lobby.Groups.SetGameType(leader, GameType.Practice);
         _lobby.Groups.SetGameType(member, GameType.Practice);
@@ -104,8 +91,8 @@ public class QueueSelectionStateTest(ITestOutputHelper output) : EvosTest(output
     {
         long leader = MakeAccount();
         long member = MakeAccount();
-        RecordingClientConnection leaderConn = Login(leader);
-        RecordingClientConnection memberConn = Login(member);
+        RecordingClientConnection leaderConn = _lobby.LogIn(leader);
+        RecordingClientConnection memberConn = _lobby.LogIn(member);
         // Practice and Custom have no queue to filter the masks by
         _lobby.Groups.SetGameType(leader, GameType.Practice);
         SelectSubTypes(leaderConn, GameType.Practice, 3);
@@ -127,8 +114,8 @@ public class QueueSelectionStateTest(ITestOutputHelper output) : EvosTest(output
     {
         long leader = MakeAccount();
         long member = MakeAccount();
-        RecordingClientConnection leaderConn = Login(leader);
-        Login(member);
+        RecordingClientConnection leaderConn = _lobby.LogIn(leader);
+        _lobby.LogIn(member);
         // Practice and Custom have no queue to filter the masks by
         _lobby.Groups.SetGameType(leader, GameType.Practice);
         SelectSubTypes(leaderConn, GameType.Practice, 6);
@@ -154,8 +141,8 @@ public class QueueSelectionStateTest(ITestOutputHelper output) : EvosTest(output
     {
         long leader = MakeAccount();
         long member = MakeAccount();
-        RecordingClientConnection leaderConn = Login(leader);
-        Login(member);
+        RecordingClientConnection leaderConn = _lobby.LogIn(leader);
+        _lobby.LogIn(member);
         // Practice and Custom have no queue to filter the masks by
         _lobby.Groups.SetGameType(leader, GameType.Practice);
         GroupInfo group = FormGroup(leader, member);
@@ -205,8 +192,8 @@ public class QueueSelectionStateTest(ITestOutputHelper output) : EvosTest(output
     {
         long leader = MakeAccount();
         long member = MakeAccount();
-        RecordingClientConnection leaderConn = Login(leader);
-        RecordingClientConnection memberConn = Login(member);
+        RecordingClientConnection leaderConn = _lobby.LogIn(leader);
+        RecordingClientConnection memberConn = _lobby.LogIn(member);
         _lobby.Groups.SetGameType(leader, GameType.Practice);
         SelectSubTypes(leaderConn, GameType.Practice, 3);
         GroupInfo group = FormGroup(leader, member);
@@ -330,12 +317,12 @@ public class QueueSelectionStateTest(ITestOutputHelper output) : EvosTest(output
     public void Login_StartsWithDefaultSelection()
     {
         long accountId = MakeAccount();
-        Login(accountId);
+        _lobby.LogIn(accountId);
         Assert.Equal(GameType.PvP, _lobby.Groups.GetPlayerGroup(accountId).SelectedGameType);
         _lobby.Groups.SetGameType(accountId, GameType.Coop);
         _lobby.Groups.SetRequestedSubTypeMask(accountId, GameType.Coop, 5);
 
-        Login(accountId);
+        _lobby.LogIn(accountId);
 
         Assert.Equal(GameType.PvP, _lobby.Groups.GetPlayerGroup(accountId).SelectedGameType);
         Assert.Equal(1, _lobby.Groups.GetRequestedSubTypeMask(accountId, GameType.Coop));
@@ -346,12 +333,12 @@ public class QueueSelectionStateTest(ITestOutputHelper output) : EvosTest(output
     {
         long leader = MakeAccount();
         long member = MakeAccount();
-        Login(leader);
-        Login(member);
+        _lobby.LogIn(leader);
+        _lobby.LogIn(member);
         FormGroup(leader, member);
         _lobby.Groups.SetGameType(leader, GameType.Coop);
 
-        Login(member);
+        _lobby.LogIn(member);
 
         Assert.Equal(GameType.PvP, _lobby.Groups.GetPlayerGroup(member).SelectedGameType);
     }
@@ -361,8 +348,8 @@ public class QueueSelectionStateTest(ITestOutputHelper output) : EvosTest(output
     {
         long leader = MakeAccount();
         long member = MakeAccount();
-        RecordingClientConnection leaderConn = Login(leader);
-        RecordingClientConnection memberConn = Login(member);
+        RecordingClientConnection leaderConn = _lobby.LogIn(leader);
+        RecordingClientConnection memberConn = _lobby.LogIn(member);
         GroupInfo group = FormGroup(leader, member);
         try
         {
@@ -399,7 +386,7 @@ public class QueueSelectionStateTest(ITestOutputHelper output) : EvosTest(output
     public void JoinQueueRequest_ForAnotherGameType_GroupTakesIt()
     {
         long accountId = MakeAccount();
-        RecordingClientConnection conn = Login(accountId);
+        RecordingClientConnection conn = _lobby.LogIn(accountId);
         GroupInfo group = _lobby.Groups.GetPlayerGroup(accountId);
         Assert.Equal(GameType.PvP, group.SelectedGameType);
         ushort vsBots = 1 << 1; // SingleGroupVsBots, the second Coop sub type
@@ -424,7 +411,7 @@ public class QueueSelectionStateTest(ITestOutputHelper output) : EvosTest(output
     public void JoinQueueRequest_GameTypeWithoutQueue_RejectedAndGameTypeKept()
     {
         long accountId = MakeAccount();
-        RecordingClientConnection conn = Login(accountId);
+        RecordingClientConnection conn = _lobby.LogIn(accountId);
         GroupInfo group = _lobby.Groups.GetPlayerGroup(accountId);
 
         Assert.False(JoinQueue(conn, GameType.Ranked).Success);
@@ -442,7 +429,7 @@ public class QueueSelectionStateTest(ITestOutputHelper output) : EvosTest(output
     public void PracticeReadyUp_ReadyAndNotQueued()
     {
         long accountId = MakeAccount();
-        RecordingClientConnection conn = Login(accountId);
+        RecordingClientConnection conn = _lobby.LogIn(accountId);
         GroupInfo group = _lobby.Groups.GetPlayerGroup(accountId);
         CapturingRegistry registry = new();
         _lobby.CharacterModule(conn).Register(registry);
@@ -482,8 +469,8 @@ public class QueueSelectionStateTest(ITestOutputHelper output) : EvosTest(output
     {
         long leader = MakeAccount();
         long member = MakeAccount();
-        Login(leader);
-        RecordingClientConnection memberConn = Login(member);
+        _lobby.LogIn(leader);
+        RecordingClientConnection memberConn = _lobby.LogIn(member);
         GroupInfo group = FormGroup(leader, member);
         SetReady(memberConn, true);
         Assert.True(group.IsReady(member));
@@ -493,7 +480,7 @@ public class QueueSelectionStateTest(ITestOutputHelper output) : EvosTest(output
         Assert.Equal(new[] { leader }, group.Members);
         Assert.False(group.IsReady(member));
         Assert.False(_lobby.Groups.IsReady(member));
-        Login(member);
+        _lobby.LogIn(member);
         Assert.False(_lobby.Groups.IsReady(member));
     }
 
@@ -535,8 +522,8 @@ public class QueueSelectionStateTest(ITestOutputHelper output) : EvosTest(output
     {
         long leader = MakeAccount();
         long member = MakeAccount();
-        Login(leader);
-        Login(member);
+        _lobby.LogIn(leader);
+        _lobby.LogIn(member);
         _lobby.Groups.SetReady(member, true);
         Assert.True(_lobby.Groups.IsReady(member));
 
