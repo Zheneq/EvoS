@@ -832,7 +832,7 @@ public abstract class Game : IDraftHost
                 return false;
             }
             int Playerid = TeamInfo.TeamPlayerInfo.Count + 1;
-            LobbyServerPlayerInfo playerInfo = LobbyServerPlayerInfo.Of(account);
+            LobbyServerPlayerInfo playerInfo = LobbyServerPlayerInfo.Of(account, GivenCharacter(playerData, 0));
             playerInfo.ReadyState = ReadyState.Ready;
             playerInfo.TeamId = team;
             playerInfo.PlayerId = Playerid;
@@ -841,7 +841,7 @@ public abstract class Game : IDraftHost
             
             for (int i = 0; i < playerData.NumControlledCharacters - 1; i++)
             {
-                LobbyServerPlayerInfo proxy = AddBot(team, playerInfo, i);
+                LobbyServerPlayerInfo proxy = AddBot(team, playerInfo, i, GivenCharacter(playerData, i + 1));
                 log.Info($"Adding asymmetric proxy {proxy.CharacterType} for {client.UserName} to {team}");
                 botNum--;
             }
@@ -859,9 +859,26 @@ public abstract class Game : IDraftHost
         return true;
     }
 
-    protected LobbyServerPlayerInfo AddBot(Team team, LobbyServerPlayerInfo controllingPlayer, int botNr)
+    // The character the match was started with for one of the player's slots (0: their own, then the characters they
+    // control besides it), or None for the account's. Placeholders are not characters to play: the queue pads a short
+    // list of remote characters with PendingWillFill (AccountComponent.GetLastCharacters).
+    private static CharacterType GivenCharacter(MatchPlayerData playerData, int slot)
     {
-        CharacterType characterType = PickCharacter(team, true);
+        CharacterType characterType = playerData.SelectedCharacters.ElementAtOrDefault(slot);
+        return CharacterRules.IsPlayable(characterType) ? characterType : CharacterType.None;
+    }
+
+    // characterOverride: the character to play; None picks one, or takes the controlling player's last remote
+    // character in that slot
+    protected LobbyServerPlayerInfo AddBot(
+        Team team,
+        LobbyServerPlayerInfo controllingPlayer,
+        int botNr,
+        CharacterType characterOverride = CharacterType.None)
+    {
+        CharacterType characterType = characterOverride == CharacterType.None
+            ? PickCharacter(team, true)
+            : characterOverride;
         LobbyCharacterInfo lobbyCharacterInfo = InitializeDefaultCharacterInfo(characterType);
 
         if (controllingPlayer != null)
@@ -869,7 +886,8 @@ public abstract class Game : IDraftHost
             PersistedAccountData account = DB.Get().AccountDao.GetAccount(controllingPlayer.AccountId);
             if (account != null)
             {
-                if (account.AccountComponent?.LastRemoteCharacters != null
+                if (characterOverride == CharacterType.None
+                    && account.AccountComponent?.LastRemoteCharacters != null
                     && botNr >= 0
                     && botNr < account.AccountComponent.LastRemoteCharacters.Count
                     && account.AccountComponent.LastRemoteCharacters[botNr] != CharacterType.None)

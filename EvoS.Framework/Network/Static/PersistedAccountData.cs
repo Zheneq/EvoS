@@ -168,9 +168,15 @@ namespace EvoS.Framework.Network.Static
             return string.Format("[{0}] {1}", AccountId, Handle);
         }
 
-        public LobbyCharacterInfo GetCharacterInfo()
+        // characterType: None for the last character
+        public LobbyCharacterInfo GetCharacterInfo(CharacterType characterType = CharacterType.None)
         {
-            if (CharacterData.TryGetValue(AccountComponent.LastCharacter, out PersistedCharacterData data))
+            if (characterType == CharacterType.None)
+            {
+                characterType = AccountComponent.LastCharacter;
+            }
+
+            if (CharacterData.TryGetValue(characterType, out PersistedCharacterData data))
             {
                 return LobbyCharacterInfo.Of(data);
             }
