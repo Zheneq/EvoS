@@ -2,37 +2,57 @@ using System.Net;
 using CentralServer.LobbyServer.Admin;
 using CentralServer.LobbyServer.Group;
 using CentralServer.LobbyServer.Session;
+using EvoS.Framework;
 using EvoS.Framework.DataAccess;
+using EvoS.Framework.DataAccess.Daos;
+using EvoS.Framework.Exceptions;
 using EvoS.Framework.Network.NetworkMessages;
 using EvoS.Framework.Network.Static;
 using log4net;
 using log4net.Appender;
 using log4net.Core;
 using log4net.Repository.Hierarchy;
+using Microsoft.Extensions.Time.Testing;
 using Tests.Lib;
 using Xunit.Abstractions;
 
 namespace Tests;
 
 /// <summary>
-/// Tests for <see cref="SessionManager"/>: <see cref="SessionManager.HasActiveSession"/>, which a fresh login polls
-/// while waiting out the session of a crashed client (on its own instance, leaving the global one empty), and
-/// starting sessions, which goes through the global instance because the global <see cref="GroupManager"/>
-/// listens to its <see cref="ISessionRegistry.OnSessionStarting"/>.
+/// Tests for <see cref="SessionManager"/>. Most run on an instance of the class's own, with an in-memory account
+/// store and a fake clock (expiry, bans, session ends, metrics). Starting sessions goes through the global instance,
+/// because the global <see cref="GroupManager"/> listens to its <see cref="ISessionRegistry.OnSessionStarting"/>.
 /// Joined to [Collection("ClientNotifierSeam")] because starting a session creates a group in the
 /// process-global <see cref="GroupManager"/>.
 /// </summary>
 [Collection("ClientNotifierSeam")]
-public class SessionManagerTest(ITestOutputHelper output) : EvosTest(output)
+public class SessionManagerTest : EvosTest
 {
-    private readonly SessionManager _sessions = new(
-        DB.Get().AccountDao, TimeProvider.System, new AccountPenaltyExpiry(DB.Get().AccountDao, TimeProvider.System));
+    private readonly FakeTimeProvider _time = new(new DateTimeOffset(2026, 1, 1, 12, 0, 0, TimeSpan.Zero));
+    private readonly AccountDao _accounts = DB.CreateInMemory().AccountDao;
+    private readonly SessionManager _sessions;
     private readonly TestLobby _lobby = new();
 
+    public SessionManagerTest(ITestOutputHelper output) : base(output)
+    {
+        _sessions = new SessionManager(_accounts, _time, new AccountPenaltyExpiry(_accounts, _time));
+    }
+
+    private ISessionRegistry Sessions => _sessions;
+
+    // An account in the global DB, for logins through the global session manager
     private static long MakeAccount()
     {
         long accountId = TestIds.Next();
         DB.Get().AccountDao.CreateAccount(TestAccountHelper.MakeAccount(accountId, $"session{accountId}", 1500, 0, "elo"));
+        return accountId;
+    }
+
+    // An account in this class's own store, for logins through _sessions
+    private long MakeOwnAccount()
+    {
+        long accountId = TestIds.Next();
+        _accounts.CreateAccount(TestAccountHelper.MakeAccount(accountId, $"session{accountId}", 1500, 0, "elo"));
         return accountId;
     }
 
@@ -53,7 +73,7 @@ public class SessionManagerTest(ITestOutputHelper output) : EvosTest(output)
     [Fact]
     public void HasActiveSession_LoginInProgress_True()
     {
-        long accountId = MakeAccount();
+        long accountId = MakeOwnAccount();
         ((ISessionRegistry)_sessions).CreateSession(accountId, null, IPAddress.Loopback, hasLiveGame: false);
 
         Assert.True(_sessions.HasActiveSessionCore(accountId));
@@ -172,7 +192,7 @@ public class SessionManagerTest(ITestOutputHelper output) : EvosTest(output)
     [Fact]
     public void Disconnect_EndsSession()
     {
-        long accountId = MakeAccount();
+        long accountId = MakeOwnAccount();
         RecordingClientConnection conn = _lobby.LogIn(_sessions, accountId);
         List<long> ended = RecordSessionsEnded();
 
@@ -186,7 +206,7 @@ public class SessionManagerTest(ITestOutputHelper output) : EvosTest(output)
     [Fact]
     public void Relogin_EndsPreviousSessionOnce()
     {
-        long accountId = MakeAccount();
+        long accountId = MakeOwnAccount();
         RecordingClientConnection oldConn = _lobby.LogIn(_sessions, accountId);
         List<long> ended = RecordSessionsEnded();
 
@@ -201,7 +221,7 @@ public class SessionManagerTest(ITestOutputHelper output) : EvosTest(output)
     [Fact]
     public void KillSession_EndsSessionOnce()
     {
-        long accountId = MakeAccount();
+        long accountId = MakeOwnAccount();
         RecordingClientConnection conn = _lobby.LogIn(_sessions, accountId);
         List<long> ended = RecordSessionsEnded();
 
@@ -224,7 +244,7 @@ public class SessionManagerTest(ITestOutputHelper output) : EvosTest(output)
     [Fact]
     public void Disconnect_HandlerThrows_StillEndsSessionAndRecordsLogout()
     {
-        long accountId = MakeAccount();
+        long accountId = MakeOwnAccount();
         RecordingClientConnection conn = _lobby.LogIn(_sessions, accountId);
         long sessionToken = ((ISessionRegistry)_sessions).GetSessionInfo(accountId)!.SessionToken;
         List<long> ended = RecordSessionsEndedAfterFailingHandler();
@@ -234,14 +254,14 @@ public class SessionManagerTest(ITestOutputHelper output) : EvosTest(output)
 
         Assert.Equal(new[] { accountId }, ended);
         Assert.Null(((ISessionRegistry)_sessions).GetClientConnection(accountId));
-        Assert.Equal($"{sessionToken}", DB.Get().AccountDao.GetAccount(accountId).AdminComponent.LastLogoutSessionToken);
+        Assert.Equal($"{sessionToken}", _accounts.GetAccount(accountId).AdminComponent.LastLogoutSessionToken);
         Assert.Single(log.ErrorsAbout(accountId));
     }
 
     [Fact]
     public void Relogin_HandlerThrows_StillClosesPreviousConnectionAndLogsIn()
     {
-        long accountId = MakeAccount();
+        long accountId = MakeOwnAccount();
         RecordingClientConnection oldConn = _lobby.LogIn(_sessions, accountId);
         List<long> ended = RecordSessionsEndedAfterFailingHandler();
 
@@ -255,7 +275,7 @@ public class SessionManagerTest(ITestOutputHelper output) : EvosTest(output)
     [Fact]
     public void KillSession_HandlerThrows_StillClosesConnection()
     {
-        long accountId = MakeAccount();
+        long accountId = MakeOwnAccount();
         RecordingClientConnection conn = _lobby.LogIn(_sessions, accountId);
         List<long> ended = RecordSessionsEndedAfterFailingHandler();
 
@@ -271,11 +291,11 @@ public class SessionManagerTest(ITestOutputHelper output) : EvosTest(output)
     public void CollectMetrics_CountsConnectedPlayersPerClientBranch()
     {
         SessionManager.ClientVersions.WithLabels("gone").Set(1); // nobody online uses it any more
-        _lobby.LogIn(_sessions, MakeAccount(), "AtlasReactor-1-2_1.2.3-beta");
-        _lobby.LogIn(_sessions, MakeAccount(), "AtlasReactor-1-2_1.2.3-beta");
-        _lobby.LogIn(_sessions, MakeAccount(), "AtlasReactor-1-2");
+        _lobby.LogIn(_sessions, MakeOwnAccount(), "AtlasReactor-1-2_1.2.3-beta");
+        _lobby.LogIn(_sessions, MakeOwnAccount(), "AtlasReactor-1-2_1.2.3-beta");
+        _lobby.LogIn(_sessions, MakeOwnAccount(), "AtlasReactor-1-2");
         // Still logging in: not online yet
-        ((ISessionRegistry)_sessions).CreateSession(MakeAccount(), null, IPAddress.Loopback, hasLiveGame: false);
+        ((ISessionRegistry)_sessions).CreateSession(MakeOwnAccount(), null, IPAddress.Loopback, hasLiveGame: false);
 
         _sessions.CollectMetrics();
 
@@ -283,5 +303,68 @@ public class SessionManagerTest(ITestOutputHelper output) : EvosTest(output)
         Assert.Equal(2, SessionManager.ClientVersions.WithLabels("beta").Value);
         Assert.Equal(1, SessionManager.ClientVersions.WithLabels("vanilla").Value);
         Assert.Equal(0, SessionManager.ClientVersions.WithLabels("gone").Value);
+    }
+
+    [Fact]
+    public void DisconnectedSession_KeptForTenMinutes()
+    {
+        long accountId = MakeOwnAccount();
+        RecordingClientConnection conn = _lobby.LogIn(_sessions, accountId);
+        Sessions.OnPlayerDisconnect(conn);
+
+        _time.Advance(TimeSpan.FromMinutes(10));
+        Assert.NotNull(Sessions.GetDisconnectedSessionInfo(accountId));
+
+        _time.Advance(TimeSpan.FromTicks(1));
+        Assert.Null(Sessions.GetDisconnectedSessionInfo(accountId));
+    }
+
+    // An abandoned login must not lock the account out
+    [Fact]
+    public void LoginThatNeverConnects_StopsCountingAsActiveAfter30Seconds()
+    {
+        long accountId = MakeOwnAccount();
+        Sessions.CreateSession(accountId, null, IPAddress.Loopback, hasLiveGame: false);
+
+        _time.Advance(TimeSpan.FromSeconds(30) - TimeSpan.FromTicks(1));
+        Assert.True(_sessions.HasActiveSessionCore(accountId));
+        Assert.Throws<ConflictException>(() =>
+            Sessions.CreateSession(accountId, null, IPAddress.Loopback, hasLiveGame: false, rejectIfActive: true));
+
+        _time.Advance(TimeSpan.FromTicks(1));
+        Assert.False(_sessions.HasActiveSessionCore(accountId));
+        Assert.NotNull(
+            Sessions.CreateSession(accountId, null, IPAddress.Loopback, hasLiveGame: false, rejectIfActive: true));
+    }
+
+    [Fact]
+    public void Disconnect_RecordsLastLogoutAtTheClocksTime()
+    {
+        long accountId = MakeOwnAccount();
+        RecordingClientConnection conn = _lobby.LogIn(_sessions, accountId);
+        _time.Advance(TimeSpan.FromMinutes(5));
+
+        Sessions.OnPlayerDisconnect(conn);
+
+        Assert.Equal(_time.GetUtcNow().UtcDateTime, _accounts.GetAccount(accountId).AdminComponent.LastLogout);
+    }
+
+    [Fact]
+    public void Login_BannedUntilLater_RejectedUntilTheBanRunsOut()
+    {
+        long accountId = MakeOwnAccount();
+        PersistedAccountData account = _accounts.GetAccount(accountId);
+        account.AdminComponent.Locked = true;
+        account.AdminComponent.LockedUntil = _time.GetUtcNow().UtcDateTime.AddMinutes(1);
+
+        var rejected = Assert.Throws<RegisterGameException>(() => _lobby.LogIn(_sessions, accountId));
+        Assert.Equal("This account is temporarily banned. Please, try again later.", rejected.Message);
+        Assert.Null(Sessions.GetClientConnection(accountId));
+
+        _time.Advance(TimeSpan.FromMinutes(1));
+        RecordingClientConnection conn = _lobby.LogIn(_sessions, accountId);
+
+        Assert.Same(conn, Sessions.GetClientConnection(accountId));
+        Assert.False(account.AdminComponent.Locked);
     }
 }
