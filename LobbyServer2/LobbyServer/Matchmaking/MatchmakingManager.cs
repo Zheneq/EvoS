@@ -94,7 +94,6 @@ namespace CentralServer.LobbyServer.Matchmaking
             }
         }
 
-        public static void Update() => Instance.UpdateCore();
         public static void OnGameEnded(LobbyGameInfo gameInfo, LobbyGameSummary gameSummary, GameSubType gameSubType, List<MatchPlayerData> players) => Instance.OnGameEndedCore(gameInfo, gameSummary, gameSubType, players);
 
         // --- Explicit implementations of the forwarded members ---
@@ -113,7 +112,6 @@ namespace CentralServer.LobbyServer.Matchmaking
             }
         }
         bool IQueueHost.Enabled => _enabled;
-        void IMatchmakingManager.Update() => UpdateCore();
         void IMatchmakingManager.OnGameEnded(LobbyGameInfo gameInfo, LobbyGameSummary gameSummary, GameSubType gameSubType, List<MatchPlayerData> players) => OnGameEndedCore(gameInfo, gameSummary, gameSubType, players);
 
         // --- Instance methods ---
@@ -126,7 +124,7 @@ namespace CentralServer.LobbyServer.Matchmaking
         /// <summary>
         /// Updates all the queues
         /// </summary>
-        private void UpdateCore()
+        public void Update()
         {
             lock (_queueUpdateRunning)
             {

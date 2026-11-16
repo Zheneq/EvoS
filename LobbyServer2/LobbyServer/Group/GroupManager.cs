@@ -62,7 +62,6 @@ namespace CentralServer.LobbyServer.Group
 
         public static GroupInfo GetPlayerGroup(long accountId) => Instance.GetPlayerGroupCore(accountId);
 
-        public static void PingGroupRequests() => Instance.PingGroupRequestsCore();
 
         public static void CreateGroup(long leader) => Instance.CreateGroupCore(leader);
 
@@ -81,7 +80,6 @@ namespace CentralServer.LobbyServer.Group
         GroupInfo IGroupRegistry.GetGroup(long groupId) => GetGroupCore(groupId);
         List<long> IGroupRegistry.GetGroupMembers(long groupId) => GetGroupMembersCore(groupId);
         GroupInfo IGroupRegistry.GetPlayerGroup(long accountId) => GetPlayerGroupCore(accountId);
-        void IGroupRegistry.PingGroupRequests() => PingGroupRequestsCore();
         void IGroupRegistry.CreateGroup(long leader) => CreateGroupCore(leader);
         bool IGroupRegistry.KickMember(long groupId, long accountId) => KickMemberCore(groupId, accountId);
         void IGroupRegistry.JoinGroup(long groupId, long accountId) => JoinGroupCore(groupId, accountId);
@@ -257,7 +255,7 @@ namespace CentralServer.LobbyServer.Group
             }
         }
 
-        private void PingGroupRequestsCore()
+        public void PingGroupRequests()
         {
             List<GroupRequestInfo> expired;
             lock (_lock)

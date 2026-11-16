@@ -459,6 +459,21 @@ public class GroupManagerTest : EvosTest
         Assert.Equal("JoinGroupOfferExpired", message.Term);
     }
 
+    // The hosted service that runs PingGroupRequests every few seconds
+    [Fact]
+    public async Task ExpiryService_ExpiredInvitation_TellsInviter()
+    {
+        GroupInfo group = MakeGroup(A);
+        _groups.CreateGroupRequest(A, B, group.GroupId, GroupConfirmationRequest.JoinType.InviteToFormGroup, Timeout);
+        ExpireRequests();
+
+        await new GroupRequestExpiryService(_groups, _time).RunOnceAsync();
+
+        var (accountId, message) = Assert.Single(_notifier.SystemMessages);
+        Assert.Equal(A, accountId);
+        Assert.Equal("JoinGroupOfferExpired", message.Term);
+    }
+
     [Fact]
     public void PingGroupRequests_ExpiredRequestToOfflineLeader_TellsRequesterLeaderLoggedOff()
     {

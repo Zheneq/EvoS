@@ -81,7 +81,6 @@ public class StaticStateRatchetTest
         "CentralServer.LobbyServer.Matchmaking.Elo.EloLock",
         "CentralServer.LobbyServer.Matchmaking.MatchmakingManager.Instance",
         "CentralServer.LobbyServer.Matchmaking.MatchmakingQueue.LabelNames",
-        "CentralServer.LobbyServer.Matchmaking.MatchmakingTask.queueUpdateRunning",
         "CentralServer.LobbyServer.Matchmaking.QueuePenaltyManager.Instance",
         "CentralServer.LobbyServer.Matchmaking.QueuePriorityManager.Instance",
         "CentralServer.LobbyServer.Practice.PracticeGame.SubTypes",

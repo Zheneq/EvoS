@@ -54,6 +54,7 @@ namespace CentralServer
                 LogLevelTranslator = new ApiServer.ApiServer.CustomLogLevelTranslator(),
             });
             builder.Services.AddLobbyServices();
+            builder.Services.AddLobbyBackgroundServices();
             _app = builder.Build();
             LobbyServices.Activate(_app.Services);
             LobbyMetrics.Register(_app.Services);
@@ -80,15 +81,6 @@ namespace CentralServer
 
             FriendsTask friendsTask = new FriendsTask(CancellationToken.None);
             _ = Task.Run(friendsTask.Run, CancellationToken.None);
-
-            GroupsTask groupsTask = new GroupsTask(CancellationToken.None);
-            _ = Task.Run(groupsTask.Run, CancellationToken.None);
-
-            MatchmakingTask matchmakingTask = new MatchmakingTask(CancellationToken.None);
-            _ = Task.Run(matchmakingTask.Run, CancellationToken.None);
-
-            ServerStatisticsTask serverStatisticsTask = new ServerStatisticsTask(CancellationToken.None);
-            _ = Task.Run(serverStatisticsTask.Run, CancellationToken.None);
 
             _appRunTask = _app.RunAsync($"http://0.0.0.0:{port}");
             log.Info($"Started lobby server on port {port}");

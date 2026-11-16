@@ -62,6 +62,17 @@ public static class LobbyServices
         services.AddSingleton(_ => Daos().GameServerKeyDao);
     }
 
+    // The lobby's background work, as hosted services the app starts and stops. Only the host calls this: a test's
+    // container or an API server's must not run it, and AddLobbyServicesFrom must not forward it, so it is not part of
+    // AddLobbyServices.
+    public static IServiceCollection AddLobbyBackgroundServices(this IServiceCollection services)
+    {
+        services.AddHostedService<GroupRequestExpiryService>();
+        services.AddHostedService<MatchmakingService>();
+        services.AddHostedService<ServerStatisticsService>();
+        return services;
+    }
+
     // Makes the lobby's singletons resolvable in another container of the same process (an API server, the directory
     // server), as the lobby's own instances. Never call AddLobbyServices there: it would build a second generation of
     // managers. A container disposes the IDisposable singletons its factories return; none of these is, and one that
