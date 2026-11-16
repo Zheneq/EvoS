@@ -78,13 +78,13 @@ public static class LobbyServices
 
     // Makes the lobby's singletons resolvable in another container of the same process (an API server, the directory
     // server), as the lobby's own instances. Never call AddLobbyServices there: it would build a second generation of
-    // managers. A container disposes the IDisposable singletons its factories return; none of these is, and one that
-    // becomes so must be registered here as an instance, which a container does not dispose.
+    // managers. Resolves every lobby singleton now, so call it after LobbyServices.Activate, which has created them
+    // all. Registered as instances, which a container does not dispose: the lobby's container owns them.
     public static IServiceCollection AddLobbyServicesFrom(this IServiceCollection services, IServiceProvider lobby)
     {
         foreach (Type type in lobby.GetRequiredService<LobbySingletons>().ServiceTypes)
         {
-            services.AddSingleton(type, _ => lobby.GetRequiredService(type));
+            services.AddSingleton(type, lobby.GetRequiredService(type));
         }
         return services;
     }

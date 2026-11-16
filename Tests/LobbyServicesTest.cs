@@ -58,13 +58,38 @@ public class LobbyServicesTest(ITestOutputHelper output) : EvosTest(output)
     public void ServicesFrom_HandsOutTheLobbysInstances()
     {
         using ServiceProvider lobby = new ServiceCollection().AddLobbyServices(DB.CreateInMemory()).BuildServiceProvider();
-        using ServiceProvider api = new ServiceCollection().AddLobbyServicesFrom(lobby).BuildServiceProvider();
+        LobbyServices.Activate(lobby);
+        using (ServiceProvider api = new ServiceCollection().AddLobbyServicesFrom(lobby).BuildServiceProvider())
+        {
+            Assert.Same(lobby.GetRequiredService<ISessionRegistry>(), api.GetRequiredService<ISessionRegistry>());
+            Assert.Same(lobby.GetRequiredService<IGroupRegistry>(), api.GetRequiredService<IGroupRegistry>());
+            Assert.Same(lobby.GetRequiredService<IGameRegistry>(), api.GetRequiredService<IGameRegistry>());
+            Assert.Same(lobby.GetRequiredService<IMatchmakingManager>(), api.GetRequiredService<IMatchmakingManager>());
+            Assert.Same(lobby.GetRequiredService<AccountDao>(), api.GetRequiredService<AccountDao>());
+        }
 
-        Assert.Same(lobby.GetRequiredService<ISessionRegistry>(), api.GetRequiredService<ISessionRegistry>());
-        Assert.Same(lobby.GetRequiredService<IGroupRegistry>(), api.GetRequiredService<IGroupRegistry>());
-        Assert.Same(lobby.GetRequiredService<IGameRegistry>(), api.GetRequiredService<IGameRegistry>());
-        Assert.Same(lobby.GetRequiredService<IMatchmakingManager>(), api.GetRequiredService<IMatchmakingManager>());
-        Assert.Same(lobby.GetRequiredService<AccountDao>(), api.GetRequiredService<AccountDao>());
+        // Disposing the API server's container leaves the lobby's services to the lobby
+        Assert.Empty(lobby.GetRequiredService<ISessionRegistry>().GetOnlinePlayers());
+    }
+
+    // Instances, not factories: a container disposes the IDisposable objects its factories return, so a factory
+    // would let an API server's container dispose a lobby service that became disposable
+    [Fact]
+    public void ServicesFrom_RegistersInstances()
+    {
+        using ServiceProvider lobby = new ServiceCollection().AddLobbyServices(DB.CreateInMemory()).BuildServiceProvider();
+        LobbyServices.Activate(lobby);
+
+        ServiceCollection api = new();
+        api.AddLobbyServicesFrom(lobby);
+
+        Assert.NotEmpty(api);
+        Assert.All(api, descriptor =>
+        {
+            Assert.Equal(ServiceLifetime.Singleton, descriptor.Lifetime);
+            Assert.Same(lobby.GetRequiredService(descriptor.ServiceType), descriptor.ImplementationInstance);
+            Assert.Null(descriptor.ImplementationFactory);
+        });
     }
 
     // The pre-initialized GroupManager listens to the pre-initialized SessionManager, the container's to the
