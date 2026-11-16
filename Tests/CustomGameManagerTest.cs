@@ -20,11 +20,9 @@ public class CustomGameManagerTest(ITestOutputHelper output) : EvosTest(output)
 {
     private readonly TestLobby _lobby = new();
 
-    private static long UniqueId() => (Guid.NewGuid().GetHashCode() & 0x7FFFFFFF) + 10_000_000L;
-
     private static long MakeAccount()
     {
-        long accountId = UniqueId();
+        long accountId = TestIds.Next();
         DB.Get().AccountDao.CreateAccount(new PersistedAccountData
         {
             AccountId = accountId,
@@ -117,7 +115,7 @@ public class CustomGameManagerTest(ITestOutputHelper output) : EvosTest(output)
     [InlineData("no-such-game-xyz")]
     public void JoinGameAsInvitee_UnknownGame_NoLongerAvailable(string processCode)
     {
-        Assert.Null(CustomGameManager.JoinGameAsInvitee(UniqueId(), processCode, out LocalizationPayload failure));
+        Assert.Null(CustomGameManager.JoinGameAsInvitee(TestIds.Next(), processCode, out LocalizationPayload failure));
         Assert.Equal("GameCreatorNoLongerHasAGameForYou", failure.Term);
         Assert.Equal("Invite", failure.Context);
     }
@@ -127,7 +125,7 @@ public class CustomGameManagerTest(ITestOutputHelper output) : EvosTest(output)
     {
         using var scope = new ClientNotifierScope();
         long owner = MakeAccount();
-        long invitee = UniqueId();
+        long invitee = TestIds.Next();
         Game game = CreateGame(owner);
         CustomGameInvite invite;
         try

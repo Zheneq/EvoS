@@ -23,8 +23,6 @@ public class InviteRulesTest : EvosTest
     {
     }
 
-    private static long UniqueId() => (long)(Guid.NewGuid().GetHashCode() & 0x7FFFFFFF) + 9_000_000L;
-
     private static void AssertLocalization(LocalizationPayload payload, string expectedTerm, string expectedContext)
     {
         Assert.NotNull(payload);
@@ -76,7 +74,7 @@ public class InviteRulesTest : EvosTest
     [InlineData("NoSuchPlayer#9999")]
     public void ResolveInvitee_UnknownHandle_PlayerNotFound(string handle)
     {
-        var inviter = new RecordingClientConnection { AccountId = UniqueId() };
+        var inviter = new RecordingClientConnection { AccountId = TestIds.Next() };
 
         LocalizationPayload failure = InviteRules.ResolveInvitee(inviter, handle, Target, out long inviteeAccountId);
 
@@ -87,7 +85,7 @@ public class InviteRulesTest : EvosTest
     [Fact]
     public void ResolveInvitee_OwnHandle_CantInviteYourself()
     {
-        long accountId = UniqueId();
+        long accountId = TestIds.Next();
         string handle = MakeLogin(accountId);
         var inviter = new RecordingClientConnection { AccountId = accountId };
 
@@ -99,9 +97,9 @@ public class InviteRulesTest : EvosTest
     [Fact]
     public void ResolveInvitee_OtherPlayer_Resolved()
     {
-        long inviteeAccountId = UniqueId();
+        long inviteeAccountId = TestIds.Next();
         string handle = MakeLogin(inviteeAccountId);
-        var inviter = new RecordingClientConnection { AccountId = UniqueId() };
+        var inviter = new RecordingClientConnection { AccountId = TestIds.Next() };
 
         LocalizationPayload failure = InviteRules.ResolveInvitee(inviter, handle, Target, out long resolved);
 
@@ -112,8 +110,8 @@ public class InviteRulesTest : EvosTest
     [Fact]
     public void CheckInvitee_InviterBlocksInvitee_YouAreBlocking()
     {
-        long inviteeAccountId = UniqueId();
-        PersistedAccountData inviter = MakeAccount(UniqueId(), inviteeAccountId);
+        long inviteeAccountId = TestIds.Next();
+        PersistedAccountData inviter = MakeAccount(TestIds.Next(), inviteeAccountId);
         PersistedAccountData invitee = MakeAccount(inviteeAccountId);
 
         LocalizationPayload failure = InviteRules.CheckInvitee(
@@ -127,9 +125,9 @@ public class InviteRulesTest : EvosTest
     [Fact]
     public void CheckInvitee_InviteeBlocksInviter_ShadowBanned()
     {
-        long inviterAccountId = UniqueId();
+        long inviterAccountId = TestIds.Next();
         PersistedAccountData inviter = MakeAccount(inviterAccountId);
-        PersistedAccountData invitee = MakeAccount(UniqueId(), inviterAccountId);
+        PersistedAccountData invitee = MakeAccount(TestIds.Next(), inviterAccountId);
 
         LocalizationPayload failure = InviteRules.CheckInvitee(
             inviter, invitee, invitee.Handle, Target, out bool shadowBanned, out IClientConnection connection);
@@ -142,8 +140,8 @@ public class InviteRulesTest : EvosTest
     [Fact]
     public void CheckInvitee_InviteeOffline_PlayerNotFound()
     {
-        PersistedAccountData inviter = MakeAccount(UniqueId());
-        PersistedAccountData invitee = MakeAccount(UniqueId());
+        PersistedAccountData inviter = MakeAccount(TestIds.Next());
+        PersistedAccountData invitee = MakeAccount(TestIds.Next());
 
         LocalizationPayload failure = InviteRules.CheckInvitee(
             inviter, invitee, invitee.Handle, Target, out bool shadowBanned, out IClientConnection connection);

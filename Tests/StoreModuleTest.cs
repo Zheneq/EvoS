@@ -82,17 +82,13 @@ public class StoreModuleTest : EvosTest
         return DB.Get().AccountDao.GetAccount(accountId);
     }
 
-    // Use unique per-test AccountIds to avoid cross-test interference
-    // (mock DAO state is process-global; tests run in parallel).
-    private static long UniqueId() => (long)(Guid.NewGuid().GetHashCode() & 0x7FFFFFFF) + 1_000_000L;
-
     // --- Banner emblem (foreground) ---
 
     [Fact]
     public void EmblemPurchase_SufficientFunds_UnlocksAndDeducts()
     {
         const int bannerId = 376; // cost = 300 from InventoryManager
-        long accountId = UniqueId();
+        long accountId = TestIds.Next();
         int cost = InventoryManager.GetBannerCost(bannerId);
         MakeAccount(accountId, freecurrencyAmount: cost + 100);
         var (_, conn, registry) = MakeModule(accountId);
@@ -121,7 +117,7 @@ public class StoreModuleTest : EvosTest
     public void EmblemPurchase_InsufficientFunds_FailedResponseOnly()
     {
         const int bannerId = 376; // cost = 300
-        long accountId = UniqueId();
+        long accountId = TestIds.Next();
         int cost = InventoryManager.GetBannerCost(bannerId);
         MakeAccount(accountId, freecurrencyAmount: cost - 1); // one short
         var (_, conn, registry) = MakeModule(accountId);
@@ -149,7 +145,7 @@ public class StoreModuleTest : EvosTest
     [Fact]
     public void LoadoutSlotPurchase_BelowCap_AddsLoadoutAndSendsResponses()
     {
-        long accountId = UniqueId();
+        long accountId = TestIds.Next();
         MakeAccount(accountId);
         // Add character data with 1 loadout
         PersistedAccountData account = GetAccount(accountId);
@@ -180,7 +176,7 @@ public class StoreModuleTest : EvosTest
     [Fact]
     public void LoadoutSlotPurchase_AtCap_FailedResponseOnly()
     {
-        long accountId = UniqueId();
+        long accountId = TestIds.Next();
         MakeAccount(accountId);
         // Add character data with exactly 10 loadouts
         PersistedAccountData account = GetAccount(accountId);
@@ -212,7 +208,7 @@ public class StoreModuleTest : EvosTest
     [Fact]
     public void LoadoutSlotPurchase_NoneCharacter_FailedResponseOnly()
     {
-        long accountId = UniqueId();
+        long accountId = TestIds.Next();
         MakeAccount(accountId);
         PersistedAccountData account = GetAccount(accountId);
         account.CharacterData[CharacterType.None] = new PersistedCharacterData(CharacterType.None);
@@ -241,7 +237,7 @@ public class StoreModuleTest : EvosTest
     {
         const int vfxId = 200;
         const int abilityId = 0;
-        long accountId = UniqueId();
+        long accountId = TestIds.Next();
         int funds = InventoryManager.GetVfxCost(vfxId, abilityId) + 100;
         MakeAccount(accountId, freecurrencyAmount: funds);
         PersistedAccountData account = GetAccount(accountId);
@@ -273,7 +269,7 @@ public class StoreModuleTest : EvosTest
     [Fact]
     public void PurchaseMod_SendsFailedResponse()
     {
-        long accountId = UniqueId();
+        long accountId = TestIds.Next();
         var (_, conn, registry) = MakeModule(accountId);
 
         registry.Dispatch(new PurchaseModRequest
@@ -291,7 +287,7 @@ public class StoreModuleTest : EvosTest
     [Fact]
     public void PurchaseTitle_SendsFailedResponse()
     {
-        long accountId = UniqueId();
+        long accountId = TestIds.Next();
         var (_, conn, registry) = MakeModule(accountId);
 
         registry.Dispatch(new PurchaseTitleRequest
@@ -309,7 +305,7 @@ public class StoreModuleTest : EvosTest
     [Fact]
     public void PurchaseTaunt_SendsFailedResponse()
     {
-        long accountId = UniqueId();
+        long accountId = TestIds.Next();
         var (_, conn, registry) = MakeModule(accountId);
 
         registry.Dispatch(new PurchaseTauntRequest
@@ -328,7 +324,7 @@ public class StoreModuleTest : EvosTest
     [Fact]
     public void PurchaseChatEmoji_SendsFailedResponse()
     {
-        long accountId = UniqueId();
+        long accountId = TestIds.Next();
         var (_, conn, registry) = MakeModule(accountId);
 
         registry.Dispatch(new PurchaseChatEmojiRequest
@@ -346,7 +342,7 @@ public class StoreModuleTest : EvosTest
     [Fact]
     public void PurchaseInventoryItem_SendsFailedResponse()
     {
-        long accountId = UniqueId();
+        long accountId = TestIds.Next();
         var (_, conn, registry) = MakeModule(accountId);
 
         registry.Dispatch(new PurchaseInventoryItemRequest

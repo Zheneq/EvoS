@@ -13,7 +13,7 @@ namespace Tests;
 [Collection("ClientNotifierSeam")]
 public class ClientNotifierTest(ITestOutputHelper output) : EvosTest(output)
 {
-    private const long AccountId = 1_200_001;
+    private static readonly long AccountId = TestIds.Next();
 
     [Fact]
     public void AmbientForwardsToScopedNotifierAndBackToDefault()
@@ -44,18 +44,19 @@ public class ClientNotifierTest(ITestOutputHelper output) : EvosTest(output)
     [Fact]
     public void DefaultNotifierNoOpsForOfflineAccounts()
     {
-        // Account 999 has no session; the production notifier must not throw.
+        // A new account has no session; the production notifier must not throw.
+        long offline = TestIds.Next();
         var message = new MatchmakingQueueAssignmentNotification { MatchmakingQueueInfo = null };
         LocalizationPayload sysMsg = LocalizationPayload.Create("GroupDisbanded", "Global");
         var notifier = new SessionManagerClientNotifier(new TestLobby().Sessions);
 
         var ex = Record.Exception(() =>
         {
-            notifier.Send(999, message);
-            notifier.SendSystemMessage(999, sysMsg);
-            notifier.MarkFriendListForUpdate(999);
-            notifier.BroadcastRefreshGroup(999, true);
-            notifier.RefreshGroup(999);
+            notifier.Send(offline, message);
+            notifier.SendSystemMessage(offline, sysMsg);
+            notifier.MarkFriendListForUpdate(offline);
+            notifier.BroadcastRefreshGroup(offline, true);
+            notifier.RefreshGroup(offline);
         });
 
         Assert.Null(ex);

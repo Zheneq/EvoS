@@ -22,11 +22,12 @@ namespace Tests;
 /// </summary>
 public class GroupManagerConnectionTest : EvosTest, IAsyncLifetime
 {
-    // Unique to this class: the check for logged errors looks for these ids, and other classes run in parallel
-    private const long A = 9_500_001;
-    private const long B = 9_500_002;
-    private const long C = 9_500_003;
-    private static readonly long[] Accounts = [A, B, C];
+    // From TestIds, so no other class uses them: the check for logged errors looks for these ids, and other classes
+    // run in parallel
+    private static readonly long[] Accounts = TestIds.Next(3);
+    private static readonly long A = Accounts[0];
+    private static readonly long B = Accounts[1];
+    private static readonly long C = Accounts[2];
 
     private readonly FakeSessionRegistry _sessions = new();
     private readonly IClientNotifier _notifier;

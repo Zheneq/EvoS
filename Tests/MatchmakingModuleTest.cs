@@ -28,9 +28,6 @@ public class MatchmakingModuleTest : EvosTest
     {
     }
 
-    // Use unique per-test AccountIds (> 5_000_000 to avoid collision with other test ranges)
-    private static long UniqueId() => (long)(Guid.NewGuid().GetHashCode() & 0x7FFFFFFF) + 5_000_000L;
-
     /// <summary>
     /// Minimal IHandlerRegistry that lets tests dispatch messages directly into a module.
     /// </summary>
@@ -75,7 +72,7 @@ public class MatchmakingModuleTest : EvosTest
     [Fact]
     public void RequestedSubTypeMask_WhenNotSet_IsOne()
     {
-        long accountId = UniqueId();
+        long accountId = TestIds.Next();
 
         Assert.Equal(1, _lobby.Groups.GetRequestedSubTypeMask(accountId, GameType.PvP));
     }
@@ -83,7 +80,7 @@ public class MatchmakingModuleTest : EvosTest
     [Fact]
     public void RequestedSubTypeMask_WhenZero_IsOne()
     {
-        long accountId = UniqueId();
+        long accountId = TestIds.Next();
 
         _lobby.Groups.SetRequestedSubTypeMask(accountId, GameType.PvP, 0);
 
@@ -93,7 +90,7 @@ public class MatchmakingModuleTest : EvosTest
     [Fact]
     public void RequestedSubTypeMask_WhenSet_IsMask()
     {
-        long accountId = UniqueId();
+        long accountId = TestIds.Next();
 
         _lobby.Groups.SetRequestedSubTypeMask(accountId, GameType.PvP, 3);
 
@@ -103,7 +100,7 @@ public class MatchmakingModuleTest : EvosTest
     [Fact]
     public void RequestedSubTypeMask_KeptPerGameType()
     {
-        long accountId = UniqueId();
+        long accountId = TestIds.Next();
 
         _lobby.Groups.SetRequestedSubTypeMask(accountId, GameType.PvP, 5);
         _lobby.Groups.SetRequestedSubTypeMask(accountId, GameType.Coop, 3);
@@ -118,7 +115,7 @@ public class MatchmakingModuleTest : EvosTest
     [Fact]
     public void SetContextualReadyState_Ready_IsReady()
     {
-        long accountId = UniqueId();
+        long accountId = TestIds.Next();
         _lobby.Groups.CreateGroup(accountId);
         var (module, _) = MakeModule(accountId);
 
@@ -135,7 +132,7 @@ public class MatchmakingModuleTest : EvosTest
     [Fact]
     public void SetContextualReadyState_Ready_NoGroup_NotReady()
     {
-        long accountId = UniqueId();
+        long accountId = TestIds.Next();
         var (module, _) = MakeModule(accountId);
         // Account is not registered in SessionManager/GroupManager → GetPlayerGroup returns null.
 
@@ -152,7 +149,7 @@ public class MatchmakingModuleTest : EvosTest
     [Fact]
     public void ResetReadyState_AfterReady_NotReady()
     {
-        long accountId = UniqueId();
+        long accountId = TestIds.Next();
         _lobby.Groups.CreateGroup(accountId);
         var (module, _) = MakeModule(accountId);
 
@@ -172,7 +169,7 @@ public class MatchmakingModuleTest : EvosTest
     [Fact]
     public void ResetReadyState_NoGroup_DoesNotThrow()
     {
-        long accountId = UniqueId();
+        long accountId = TestIds.Next();
         var (module, _) = MakeModule(accountId);
 
         var ex = Record.Exception(() => module.ResetReadyState());
@@ -186,7 +183,7 @@ public class MatchmakingModuleTest : EvosTest
     [Fact]
     public void JoinMatchmakingQueue_NoGroup_ReturnsCatchPathFailure()
     {
-        long accountId = UniqueId();
+        long accountId = TestIds.Next();
         var (_, conn, registry) = MakeModuleWithRegistry(accountId);
         // Account not in GroupManager → GetPlayerGroup returns null → NullReferenceException in handler → caught
 
@@ -209,7 +206,7 @@ public class MatchmakingModuleTest : EvosTest
     [Fact]
     public void LeaveMatchmakingQueue_NoGroup_ReturnsCatchPathFailure()
     {
-        long accountId = UniqueId();
+        long accountId = TestIds.Next();
         var (_, conn, registry) = MakeModuleWithRegistry(accountId);
 
         registry.Dispatch(new LeaveMatchmakingQueueRequest { RequestId = 6 });
@@ -225,7 +222,7 @@ public class MatchmakingModuleTest : EvosTest
     [Fact]
     public void SetGameSubType_UpdatesMaskAndSendsResponse()
     {
-        long accountId = UniqueId();
+        long accountId = TestIds.Next();
         _lobby.Groups.CreateGroup(accountId);
         var (_, conn, registry) = MakeModuleWithRegistry(accountId);
 
@@ -247,7 +244,7 @@ public class MatchmakingModuleTest : EvosTest
     [Fact]
     public void SetGameSubType_NoGameType_UsesGroupsGameType()
     {
-        long accountId = UniqueId();
+        long accountId = TestIds.Next();
         _lobby.Groups.CreateGroup(accountId);
         var (_, _, registry) = MakeModuleWithRegistry(accountId);
 

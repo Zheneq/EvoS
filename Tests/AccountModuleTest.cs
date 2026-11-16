@@ -52,9 +52,6 @@ public class AccountModuleTest : EvosTest
         return (module, conn, registry);
     }
 
-    // Use unique per-test AccountIds (> 3_000_000 to avoid collision with StoreModule/TelemetryModule ranges)
-    private static long UniqueId() => (long)(Guid.NewGuid().GetHashCode() & 0x7FFFFFFF) + 3_000_000L;
-
     private static PersistedAccountData MakeAccount(long accountId)
     {
         var account = new PersistedAccountData
@@ -76,7 +73,7 @@ public class AccountModuleTest : EvosTest
     [Fact]
     public void SelectTitle_UnlockedId_PersistsAndUpdatesVisuals()
     {
-        long accountId = UniqueId();
+        long accountId = TestIds.Next();
         MakeAccount(accountId);
         PersistedAccountData account = GetAccount(accountId);
         const int titleId = 5; // put in unlocked list
@@ -100,7 +97,7 @@ public class AccountModuleTest : EvosTest
     [Fact]
     public void SelectTitle_LockedId_NoVisualsUpdateResponseCarriesOldId()
     {
-        long accountId = UniqueId();
+        long accountId = TestIds.Next();
         MakeAccount(accountId);
         PersistedAccountData account = GetAccount(accountId);
         const int lockedId = 999; // not in unlocked list
@@ -127,7 +124,7 @@ public class AccountModuleTest : EvosTest
     [Fact]
     public void SelectRibbon_LockedId_FailureResponseNoVisualsUpdate()
     {
-        long accountId = UniqueId();
+        long accountId = TestIds.Next();
         MakeAccount(accountId);
         // don't add ribbon 999 to unlocked list
         const int lockedRibbonId = 999;
@@ -147,7 +144,7 @@ public class AccountModuleTest : EvosTest
     [Fact]
     public void SelectBanner_Foreground_SetsForegroundBannerID()
     {
-        long accountId = UniqueId();
+        long accountId = TestIds.Next();
         MakeAccount(accountId);
 
         // pick one foreground and one background id from InventoryManager (don't hardcode)
@@ -181,7 +178,7 @@ public class AccountModuleTest : EvosTest
     [Fact]
     public void SelectBanner_Background_SetsBackgroundBannerID()
     {
-        long accountId = UniqueId();
+        long accountId = TestIds.Next();
         MakeAccount(accountId);
 
         int bgId = -1;
@@ -210,7 +207,7 @@ public class AccountModuleTest : EvosTest
     [Fact]
     public void SetDevTag_NonDevAccount_ReturnsFalse()
     {
-        long accountId = UniqueId();
+        long accountId = TestIds.Next();
         MakeAccount(accountId);
         // account has no dev entitlement by default
 
@@ -228,7 +225,7 @@ public class AccountModuleTest : EvosTest
     [Fact]
     public void LoadingScreenToggle_KnownId_FlipsStateAndReturnsSuccess()
     {
-        long accountId = UniqueId();
+        long accountId = TestIds.Next();
         MakeAccount(accountId);
         PersistedAccountData account = GetAccount(accountId);
         const int screenId = 7;
@@ -250,7 +247,7 @@ public class AccountModuleTest : EvosTest
     [Fact]
     public void LoadingScreenToggle_UnknownId_ReturnsFalse()
     {
-        long accountId = UniqueId();
+        long accountId = TestIds.Next();
         MakeAccount(accountId);
         // don't add loading screen 9999
 
@@ -268,7 +265,7 @@ public class AccountModuleTest : EvosTest
     [Fact]
     public void UpdateUIState_PersistsValue()
     {
-        long accountId = UniqueId();
+        long accountId = TestIds.Next();
         MakeAccount(accountId);
 
         var (_, conn, registry) = MakeModule(accountId);
@@ -288,7 +285,7 @@ public class AccountModuleTest : EvosTest
     [Fact]
     public void PlayerMatchData_SendsResponseWithMatchingResponseId()
     {
-        long accountId = UniqueId();
+        long accountId = TestIds.Next();
         // no need to create an account; MatchHistoryMockDao returns empty list for any id
 
         var (_, conn, registry) = MakeModule(accountId);
@@ -306,7 +303,7 @@ public class AccountModuleTest : EvosTest
     [Fact]
     public void CheckRAFStatus_SendsExpectedResponse()
     {
-        long accountId = UniqueId();
+        long accountId = TestIds.Next();
         var (_, conn, registry) = MakeModule(accountId);
 
         var ex = Record.Exception(() =>
@@ -321,7 +318,7 @@ public class AccountModuleTest : EvosTest
     [Fact]
     public void SendRAFReferralEmails_SendsFailedResponse()
     {
-        long accountId = UniqueId();
+        long accountId = TestIds.Next();
         var (_, conn, registry) = MakeModule(accountId);
 
         var ex = Record.Exception(() =>
@@ -336,7 +333,7 @@ public class AccountModuleTest : EvosTest
     [Fact]
     public void SetRegion_DoesNotThrow()
     {
-        long accountId = UniqueId();
+        long accountId = TestIds.Next();
         var (_, conn, registry) = MakeModule(accountId);
 
         var ex = Record.Exception(() =>

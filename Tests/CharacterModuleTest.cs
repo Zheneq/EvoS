@@ -26,9 +26,6 @@ public class CharacterModuleTest : EvosTest
     {
     }
 
-    // Use unique per-test AccountIds (> 9_000_000 to avoid collision with other test ranges)
-    private static long UniqueId() => (long)(Guid.NewGuid().GetHashCode() & 0x7FFFFFFF) + 9_000_000L;
-
     /// <summary>
     /// Minimal IHandlerRegistry that lets tests dispatch messages directly into a module.
     /// </summary>
@@ -85,7 +82,7 @@ public class CharacterModuleTest : EvosTest
     [Fact]
     public void UpdateRemoteCharacter_EmptySlotsAndCharacters_FailedResponseOnly()
     {
-        long accountId = UniqueId();
+        long accountId = TestIds.Next();
         var (_, _, conn, registry) = MakeModuleWithRegistry(accountId);
 
         registry.Dispatch(new UpdateRemoteCharacterRequest
@@ -106,7 +103,7 @@ public class CharacterModuleTest : EvosTest
     [Fact]
     public void UpdateRemoteCharacter_ValidCharacterIntoSlot0_UpdatesSlotAndSendsTwoMessages()
     {
-        long accountId = UniqueId();
+        long accountId = TestIds.Next();
         MakeAccount(accountId);
         var (_, _, conn, registry) = MakeModuleWithRegistry(accountId);
 
@@ -132,7 +129,7 @@ public class CharacterModuleTest : EvosTest
     [Fact]
     public void UpdateRemoteCharacter_ForbiddenCharacter_ChatWarningAndFailedResponse()
     {
-        long accountId = UniqueId();
+        long accountId = TestIds.Next();
         MakeAccount(accountId);
         var (_, _, conn, registry) = MakeModuleWithRegistry(accountId);
 
@@ -161,7 +158,7 @@ public class CharacterModuleTest : EvosTest
     [Fact]
     public void PlayerInfoUpdateRequest_SelectCharacter_PersistsAndBroadcasts()
     {
-        long accountId = UniqueId();
+        long accountId = TestIds.Next();
         MakeAccount(accountId, CharacterType.Archer);
         _lobby.Groups.CreateGroup(accountId);
         var (_, _, conn, registry) = MakeModuleWithRegistry(accountId);
@@ -194,7 +191,7 @@ public class CharacterModuleTest : EvosTest
     [Fact]
     public void PlayerInfoUpdateRequest_WithGameType_UpdatesGroupGameType()
     {
-        long accountId = UniqueId();
+        long accountId = TestIds.Next();
         MakeAccount(accountId, CharacterType.Archer);
         _lobby.Groups.CreateGroup(accountId);
         var (_, _, _, registry) = MakeModuleWithRegistry(accountId);
@@ -217,7 +214,7 @@ public class CharacterModuleTest : EvosTest
     [Fact]
     public void PlayerInfoUpdateRequest_WithReadyState_SetsReady()
     {
-        long accountId = UniqueId();
+        long accountId = TestIds.Next();
         MakeAccount(accountId, CharacterType.Archer);
         _lobby.Groups.CreateGroup(accountId);
         var (_, _, _, registry) = MakeModuleWithRegistry(accountId);
@@ -244,7 +241,7 @@ public class CharacterModuleTest : EvosTest
     [Fact]
     public void PlayerInfoUpdateRequest_NoneCharacter_FailedResponseOnly()
     {
-        long accountId = UniqueId();
+        long accountId = TestIds.Next();
         PersistedAccountData account = MakeAccount(accountId, CharacterType.Archer);
         account.CharacterData[CharacterType.None] = new PersistedCharacterData(CharacterType.None);
         var (_, _, conn, registry) = MakeModuleWithRegistry(accountId);
@@ -283,7 +280,7 @@ public class CharacterModuleTest : EvosTest
     [Fact]
     public void PlayerInfoUpdateRequest_ValidSkin_Persisted()
     {
-        long accountId = UniqueId();
+        long accountId = TestIds.Next();
         MakeAccount(accountId, CharacterType.BattleMonk);
         _lobby.Groups.CreateGroup(accountId);
         var (_, _, conn, registry) = MakeModuleWithRegistry(accountId);
@@ -312,7 +309,7 @@ public class CharacterModuleTest : EvosTest
     [Fact]
     public void PlayerInfoUpdateRequest_InvalidSkin_Ignored()
     {
-        long accountId = UniqueId();
+        long accountId = TestIds.Next();
         MakeAccount(accountId, CharacterType.PendingWillFill);
         _lobby.Groups.CreateGroup(accountId);
         var (_, _, conn, registry) = MakeModuleWithRegistry(accountId);

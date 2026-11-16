@@ -38,7 +38,7 @@ public class LobbyServicesTest(ITestOutputHelper output) : EvosTest(output)
     {
         using ServiceProvider services = new ServiceCollection().AddLobbyServices().BuildServiceProvider();
         var groups = services.GetRequiredService<IGroupRegistry>();
-        const long accountId = 9_400_001;
+        long accountId = TestIds.Next();
 
         LogIn(services, accountId);
 
@@ -53,7 +53,7 @@ public class LobbyServicesTest(ITestOutputHelper output) : EvosTest(output)
     {
         using ServiceProvider services = new ServiceCollection().AddLobbyServices().BuildServiceProvider();
         LobbyServices.Activate(services);
-        const long accountId = 9_400_002;
+        long accountId = TestIds.Next();
 
         LogIn(services, accountId);
 
@@ -67,7 +67,7 @@ public class LobbyServicesTest(ITestOutputHelper output) : EvosTest(output)
     public void WithoutActivate_LoginBeforeGroupRegistryResolved_NoGroup()
     {
         using ServiceProvider services = new ServiceCollection().AddLobbyServices().BuildServiceProvider();
-        const long accountId = 9_400_003;
+        long accountId = TestIds.Next();
 
         LogIn(services, accountId);
 

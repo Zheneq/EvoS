@@ -7,7 +7,7 @@ namespace Tests.Lib;
 
 /// <summary>
 /// Records what is logged while it is open, from every thread. Test classes run in parallel, so look only for
-/// events that name something unique to the test, such as account ids no other class uses.
+/// events that name something unique to the test, such as account ids from <see cref="TestIds"/>.
 /// </summary>
 public sealed class LogCapture : IDisposable
 {

@@ -12,7 +12,7 @@ public class CharacterSelectionTest(ITestOutputHelper output) : EvosTest(output)
 {
     private sealed class TestGame : PvpGame
     {
-        public readonly long AccountId = (Guid.NewGuid().GetHashCode() & 0x7FFFFFFF) + 16_000_000L;
+        public readonly long AccountId = TestIds.Next();
 
         public TestGame(GameStatus status) : base(null)
         {

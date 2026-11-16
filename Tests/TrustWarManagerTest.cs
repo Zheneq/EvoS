@@ -61,7 +61,7 @@ public class TrustWarManagerTest(ITestOutputHelper output) : EvosTest(output)
 
     private static long MakeAccount()
     {
-        long accountId = (Guid.NewGuid().GetHashCode() & 0x7FFFFFFF) + 14_000_000L;
+        long accountId = TestIds.Next();
         PersistedAccountData account = new()
         {
             AccountId = accountId,

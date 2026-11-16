@@ -18,9 +18,9 @@ namespace Tests;
 /// </summary>
 public class GroupManagerInvariantTest : EvosTest
 {
-    // Unique to this class: the check for logged errors looks for these ids, and other classes run in parallel.
-    // Enough for a full group and one more player.
-    private static readonly long[] Accounts = [9_500_101, 9_500_102, 9_500_103, 9_500_104, 9_500_105, 9_500_106];
+    // From TestIds, so no other class uses them: the check for logged errors looks for these ids, and other classes
+    // run in parallel. Enough for a full group and one more player.
+    private static readonly long[] Accounts = TestIds.Next(6);
     private static readonly long A = Accounts[0];
     private static readonly long B = Accounts[1];
     private static readonly long C = Accounts[2];

@@ -28,9 +28,6 @@ public class FriendModuleTest : EvosTest
     {
     }
 
-    // Use unique per-test AccountIds (> 11_000_000 to avoid collision with other test ranges)
-    private static long UniqueId() => (long)(Guid.NewGuid().GetHashCode() & 0x7FFFFFFF) + 11_000_000L;
-
     /// <summary>
     /// Minimal IHandlerRegistry that lets tests dispatch messages directly into a module.
     /// </summary>
@@ -91,7 +88,7 @@ public class FriendModuleTest : EvosTest
     {
         using var scope = new ClientNotifierScope();
 
-        long accountId = UniqueId();
+        long accountId = TestIds.Next();
         MakeAccount(accountId);
         _lobby.Groups.CreateGroup(accountId);
         var (_, conn, registry) = MakeModule(accountId);
@@ -122,8 +119,8 @@ public class FriendModuleTest : EvosTest
     {
         using var scope = new ClientNotifierScope();
 
-        long accountIdA = UniqueId();
-        long accountIdB = UniqueId();
+        long accountIdA = TestIds.Next();
+        long accountIdB = TestIds.Next();
         MakeAccount(accountIdA);
         MakeAccount(accountIdB);
         _lobby.Groups.CreateGroup(accountIdA);
@@ -150,8 +147,8 @@ public class FriendModuleTest : EvosTest
     {
         using var scope = new ClientNotifierScope();
 
-        long accountIdA = UniqueId();
-        long accountIdB = UniqueId();
+        long accountIdA = TestIds.Next();
+        long accountIdB = TestIds.Next();
         MakeAccount(accountIdA);
         MakeAccount(accountIdB);
         _lobby.Groups.CreateGroup(accountIdA);
@@ -178,8 +175,8 @@ public class FriendModuleTest : EvosTest
     {
         using var scope = new ClientNotifierScope();
 
-        long accountIdA = UniqueId();
-        long accountIdB = UniqueId();
+        long accountIdA = TestIds.Next();
+        long accountIdB = TestIds.Next();
         MakeAccount(accountIdA);
         MakeAccount(accountIdB);
         _lobby.Groups.CreateGroup(accountIdA);
@@ -207,7 +204,7 @@ public class FriendModuleTest : EvosTest
     {
         using var scope = new ClientNotifierScope();
 
-        long accountId = UniqueId();
+        long accountId = TestIds.Next();
         MakeAccount(accountId);
         _lobby.Groups.CreateGroup(accountId);
         var (_, conn, registry) = MakeModule(accountId);

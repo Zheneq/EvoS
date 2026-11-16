@@ -49,15 +49,13 @@ public class TelemetryModuleTest : EvosTest
         return (module, conn, registry);
     }
 
-    private static long UniqueId() => (long)(Guid.NewGuid().GetHashCode() & 0x7FFFFFFF) + 2_000_000L;
-
     // --- CrashReportArchiveNameRequest ---
 
     [Fact]
     public void CrashReportArchiveName_NoSession_ReturnsFailed()
     {
         // No session registered in SessionManager (the test default).
-        long accountId = UniqueId();
+        long accountId = TestIds.Next();
         var (_, conn, registry) = MakeModule(accountId);
 
         registry.Dispatch(new CrashReportArchiveNameRequest { RequestId = 1 });
@@ -78,7 +76,7 @@ public class TelemetryModuleTest : EvosTest
         // — safe in tests.
         // NOTE: UserFeedbackMockDao.Save is a no-op and Get always returns empty, so we can
         // only assert no-throw here; the DB write path is exercised in integration tests.
-        long accountId = UniqueId();
+        long accountId = TestIds.Next();
         var (_, conn, registry) = MakeModule(accountId);
 
         var message = new ClientFeedbackReport
@@ -102,7 +100,7 @@ public class TelemetryModuleTest : EvosTest
         // ProcessClientErrorSummary for an unknown hash routes an ErrorReportSummaryRequest
         // through ClientNotifier — the account is offline in tests, so a no-op.
         // We assert no-throw only (simpler than joining [Collection("ClientNotifierSeam")]).
-        long accountId = UniqueId();
+        long accountId = TestIds.Next();
         var (_, conn, registry) = MakeModule(accountId);
 
         var errorReport = new ClientErrorReport
@@ -130,7 +128,7 @@ public class TelemetryModuleTest : EvosTest
     [Fact]
     public void ClientPerformanceReport_AndUIActionNotification_DoNotThrow()
     {
-        long accountId = UniqueId();
+        long accountId = TestIds.Next();
         var (_, conn, registry) = MakeModule(accountId);
 
         var exception1 = Record.Exception(() =>

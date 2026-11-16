@@ -25,7 +25,7 @@ public class DraftModuleTest(ITestOutputHelper output) : EvosTest(output)
     // TeamA: slot 1 is the player's and on deck, slot 2 is a bot that has picked Taken
     private sealed class TestGame : PvpGame
     {
-        public readonly long AccountId = (Guid.NewGuid().GetHashCode() & 0x7FFFFFFF) + 17_000_000L;
+        public readonly long AccountId = TestIds.Next();
 
         public TestGame(
             FreelancerResolutionPhaseSubType phase,

@@ -94,7 +94,7 @@ public class QueuePenaltyIssueTest : EvosTest
         long[] accountIds = new long[count];
         for (int i = 0; i < count; i++)
         {
-            long accountId = (Guid.NewGuid().GetHashCode() & 0x7FFFFFFF) + 13_000_000L;
+            long accountId = TestIds.Next();
             DB.Get().AccountDao.CreateAccount(new PersistedAccountData
             {
                 AccountId = accountId,

@@ -28,9 +28,6 @@ public class GameLifecycleModuleTest : EvosTest
     {
     }
 
-    // Use unique per-test AccountIds (> 7_000_000 to avoid collision with other test ranges)
-    private static long UniqueId() => (long)(Guid.NewGuid().GetHashCode() & 0x7FFFFFFF) + 7_000_000L;
-
     /// <summary>
     /// Minimal IHandlerRegistry that lets tests dispatch messages directly into a module.
     /// </summary>
@@ -82,7 +79,7 @@ public class GameLifecycleModuleTest : EvosTest
     [Fact]
     public void FreshModule_CurrentGameNull_IsInGameFalse_PlayerInfoNull()
     {
-        long accountId = UniqueId();
+        long accountId = TestIds.Next();
         var (module, _) = MakeModule(accountId);
 
         Assert.Null(module.CurrentGame);
@@ -94,7 +91,7 @@ public class GameLifecycleModuleTest : EvosTest
     [Fact]
     public void LeaveGame_NullGame_ReturnsFalse_NoSends()
     {
-        long accountId = UniqueId();
+        long accountId = TestIds.Next();
         var (module, conn) = MakeModule(accountId);
 
         bool result = module.LeaveGame(null);
@@ -110,7 +107,7 @@ public class GameLifecycleModuleTest : EvosTest
     [Fact]
     public void BalancedTeamRequest_NoGame_SendsFailedResponse()
     {
-        long accountId = UniqueId();
+        long accountId = TestIds.Next();
         var (_, conn, registry) = MakeModuleWithRegistry(accountId);
 
         registry.Dispatch(new BalancedTeamRequest
@@ -128,7 +125,7 @@ public class GameLifecycleModuleTest : EvosTest
     [Fact]
     public void PreviousGameInfoRequest_NoGame_NullPreviousGameInfo()
     {
-        long accountId = UniqueId();
+        long accountId = TestIds.Next();
         var (_, conn, registry) = MakeModuleWithRegistry(accountId);
 
         registry.Dispatch(new PreviousGameInfoRequest { RequestId = 5 });
@@ -143,7 +140,7 @@ public class GameLifecycleModuleTest : EvosTest
     [Fact]
     public void LeaveGameRequest_NoCurrentGame_SendsThreeResponsesInOrder()
     {
-        long accountId = UniqueId();
+        long accountId = TestIds.Next();
         var (_, conn, registry) = MakeModuleWithRegistry(accountId);
 
         registry.Dispatch(new LeaveGameRequest { RequestId = 6 });
@@ -161,7 +158,7 @@ public class GameLifecycleModuleTest : EvosTest
     [Fact]
     public void JoinGameRequest_UnknownProcessCode_FailedResponseAndResetReadyState()
     {
-        long accountId = UniqueId();
+        long accountId = TestIds.Next();
         var (_, conn, registry) = MakeModuleWithRegistry(accountId);
 
         registry.Dispatch(new JoinGameRequest
@@ -182,7 +179,7 @@ public class GameLifecycleModuleTest : EvosTest
     [Fact]
     public void GameInvitationRequest_NotInCustomGame_NotInAGame()
     {
-        long accountId = UniqueId();
+        long accountId = TestIds.Next();
         var (_, conn, registry) = MakeModuleWithRegistry(accountId);
 
         GameInvitationResponse response = InviteToGame(conn, registry, "someone");
@@ -196,7 +193,7 @@ public class GameLifecycleModuleTest : EvosTest
     [Fact]
     public void RankedLeaderboardOverviewRequest_SendsOneFailedResponse()
     {
-        long accountId = UniqueId();
+        long accountId = TestIds.Next();
         var (_, conn, registry) = MakeModuleWithRegistry(accountId);
 
         registry.Dispatch(new RankedLeaderboardOverviewRequest { RequestId = 9 });
@@ -210,7 +207,7 @@ public class GameLifecycleModuleTest : EvosTest
     [Fact]
     public void CalculateFreelancerStatsRequest_SendsOneFailedResponse()
     {
-        long accountId = UniqueId();
+        long accountId = TestIds.Next();
         var (_, conn, registry) = MakeModuleWithRegistry(accountId);
 
         registry.Dispatch(new CalculateFreelancerStatsRequest { RequestId = 10 });
@@ -226,7 +223,7 @@ public class GameLifecycleModuleTest : EvosTest
     [InlineData(false, 0)]
     public void GameInviteConfirmationResponse_UnknownInvite(bool accepted, int expectedSystemMessages)
     {
-        long accountId = UniqueId();
+        long accountId = TestIds.Next();
         var (_, conn, registry) = MakeModuleWithRegistry(accountId);
 
         registry.Dispatch(new GameInviteConfirmationResponse
@@ -247,7 +244,7 @@ public class GameLifecycleModuleTest : EvosTest
     [Fact]
     public void PlayerPanelUpdatedNotification_NoThrow()
     {
-        long accountId = UniqueId();
+        long accountId = TestIds.Next();
         var (_, _, registry) = MakeModuleWithRegistry(accountId);
 
         var ex = Record.Exception(() => registry.Dispatch(new PlayerPanelUpdatedNotification()));
@@ -258,7 +255,7 @@ public class GameLifecycleModuleTest : EvosTest
     // Practice reads the selected character from the account
     private static long MakeAccount(params long[] blockedAccounts)
     {
-        long accountId = UniqueId();
+        long accountId = TestIds.Next();
         DB.Get().AccountDao.CreateAccount(new PersistedAccountData
         {
             AccountId = accountId,
@@ -369,7 +366,7 @@ public class GameLifecycleModuleTest : EvosTest
         using var scope = new ClientNotifierScope();
         long accountId = MakeAccount();
         _lobby.Groups.CreateGroup(accountId);
-        _lobby.Groups.JoinGroup(_lobby.Groups.GetGroupID(accountId), UniqueId());
+        _lobby.Groups.JoinGroup(_lobby.Groups.GetGroupID(accountId), TestIds.Next());
         var (_, conn, registry) = MakeModuleWithRegistry(accountId);
 
         CreateGameResponse response = CreateGame(conn, registry, gameType);
@@ -518,7 +515,7 @@ public class GameLifecycleModuleTest : EvosTest
         using var scope = new ClientNotifierScope();
         long accountId = MakeAccount();
         var (module, _) = MakeModule(accountId);
-        CustomGameInvite invite = CustomGameManager.Invites.Create(UniqueId(), accountId, "CustomGame-other", 1);
+        CustomGameInvite invite = CustomGameManager.Invites.Create(TestIds.Next(), accountId, "CustomGame-other", 1);
         Assert.NotNull(invite);
 
         JoinNewCustomGame(module, accountId);

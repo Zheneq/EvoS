@@ -9,12 +9,9 @@ namespace Tests;
 
 public class PracticeManagerTest(ITestOutputHelper output) : EvosTest(output)
 {
-    // Use unique per-test AccountIds (> 15_000_000 to avoid collision with other test ranges)
-    private static long UniqueId() => (Guid.NewGuid().GetHashCode() & 0x7FFFFFFF) + 15_000_000L;
-
     private static long MakeAccount(CharacterType character)
     {
-        long accountId = UniqueId();
+        long accountId = TestIds.Next();
         DB.Get().AccountDao.CreateAccount(new PersistedAccountData
         {
             AccountId = accountId,

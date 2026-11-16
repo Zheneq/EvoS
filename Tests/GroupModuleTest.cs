@@ -29,9 +29,6 @@ public class GroupModuleTest : EvosTest
     {
     }
 
-    // Use unique per-test AccountIds to avoid cross-test interference.
-    private static long UniqueId() => (long)(Guid.NewGuid().GetHashCode() & 0x7FFFFFFF) + 2_000_000L;
-
     /// <summary>
     /// Minimal IHandlerRegistry that lets tests dispatch messages directly into a module.
     /// </summary>
@@ -76,7 +73,7 @@ public class GroupModuleTest : EvosTest
     [Fact]
     public void GroupPromote_WhileSolo_ReturnsNotInGroupMember()
     {
-        long accountId = UniqueId();
+        long accountId = TestIds.Next();
         _lobby.Groups.CreateGroup(accountId);
         var (_, conn, registry) = MakeModule(accountId);
 
@@ -96,7 +93,7 @@ public class GroupModuleTest : EvosTest
     [Fact]
     public void GroupKick_WhileSolo_ReturnsNotInGroupMember()
     {
-        long accountId = UniqueId();
+        long accountId = TestIds.Next();
         _lobby.Groups.CreateGroup(accountId);
         var (_, conn, registry) = MakeModule(accountId);
 
@@ -116,7 +113,7 @@ public class GroupModuleTest : EvosTest
     [Fact]
     public void GroupInvite_UnknownHandle_PlayerNotFoundFailure()
     {
-        long accountId = UniqueId();
+        long accountId = TestIds.Next();
         _lobby.Groups.CreateGroup(accountId);
         var (_, conn, registry) = MakeModule(accountId);
 
@@ -136,7 +133,7 @@ public class GroupModuleTest : EvosTest
     [Fact]
     public void GroupInvite_NullHandle_PlayerNotFoundFailure()
     {
-        long accountId = UniqueId();
+        long accountId = TestIds.Next();
         _lobby.Groups.CreateGroup(accountId);
         var (_, conn, registry) = MakeModule(accountId);
 
@@ -156,7 +153,7 @@ public class GroupModuleTest : EvosTest
     [Fact]
     public void GroupJoin_UnknownHandle_PlayerNotFoundFailure()
     {
-        long accountId = UniqueId();
+        long accountId = TestIds.Next();
         _lobby.Groups.CreateGroup(accountId);
         var (_, conn, registry) = MakeModule(accountId);
 
@@ -176,7 +173,7 @@ public class GroupModuleTest : EvosTest
     [Fact]
     public void GroupLeave_PlayerEndsSolo_FriendListRefreshed()
     {
-        long accountId = UniqueId();
+        long accountId = TestIds.Next();
         _lobby.Groups.CreateGroup(accountId);
         var (_, conn, registry) = MakeModule(accountId);
 
@@ -191,7 +188,7 @@ public class GroupModuleTest : EvosTest
     [Fact]
     public void GroupConfirmation_UnknownConfirmationNumber_OneSystemMessage()
     {
-        long accountId = UniqueId();
+        long accountId = TestIds.Next();
         _lobby.Groups.CreateGroup(accountId);
         var (_, conn, registry) = MakeModule(accountId);
 
@@ -290,7 +287,7 @@ public class GroupModuleTest : EvosTest
     // An account the handlers can read from the database
     private static long MakeDbAccount()
     {
-        long accountId = UniqueId();
+        long accountId = TestIds.Next();
         DB.Get().AccountDao.CreateAccount(TestAccountHelper.MakeAccount(accountId, $"player{accountId}", 1500, 0, "elo"));
         return accountId;
     }
@@ -418,8 +415,8 @@ public class GroupModuleTest : EvosTest
     [Fact]
     public void GroupConfirmation_InviterWentOffline_CreatorOffline()
     {
-        long inviter = UniqueId();
-        long me = UniqueId();
+        long inviter = TestIds.Next();
+        long me = TestIds.Next();
         MockGroup(me);
         _groups.Setup(groups => groups.PopGroupRequest(5)).Returns(new GroupRequestInfo(
             5, inviter, me, inviter, GroupConfirmationRequest.JoinType.InviteToFormGroup, DateTime.UtcNow.AddMinutes(1)));
