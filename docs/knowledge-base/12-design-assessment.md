@@ -19,13 +19,13 @@ design is described in docs 03–06.
 |-------|-------|--------------|
 | 1 – Handler modules | Done | `LobbyServerProtocol` registers no handlers; the draft ones moved to `DraftModule` |
 | 2 – `IClientNotifier` | Done | Nothing; the notifier no longer needs the concrete connection type |
-| 0 – Cheap wins and test foundation | Started: the forwarders nothing called are deleted (plan 20); ratchet tests enforce the rules of section F (plan 21); one id source and shared helpers in the tests (plan 22); in-memory DAOs, all DAOs in the container (plan 23); `SessionManager` constructor, Session ↔ Admin cut (plan 24); the hosts get the lobby's services (plan 25); a shutdown service (plan 26) | Everything else (section E) |
+| 0 – Cheap wins and test foundation | Started: the forwarders nothing called are deleted (plan 20); ratchet tests enforce the rules of section F (plan 21); one id source and shared helpers in the tests (plan 22); in-memory DAOs, all DAOs in the container (plan 23); `SessionManager` constructor, Session ↔ Admin cut (plan 24); the hosts get the lobby's services (plan 25); a shutdown service (plan 26); three periodic tasks are hosted services (plan 27) | Everything else (section E) |
 | 3 – De-static the managers | 3a and 3b done; 3c done through the matchmaking manager (items 1–4): one composition root (`LobbyServices`), no cycles between the converted managers, modules and `LobbyServerProtocol` use injected interfaces only for them, nothing outside `LobbyServer/Session` has `LobbyServerProtocol` in a signature | 95 call sites of the converted managers' static forwarders and `ClientNotifier.Get()` (36 of them in the `Game` family); the leftovers inside converted classes (B1); 3c items 5–8; 3d–3f |
 | 4 – Split `Game` | 4a done: the draft is a `DraftController` (state, phase loop, requests, one lock) that reaches the game through `IDraftHost` and waits on an injected `TimeProvider` | 4b–4d, with a changed component list; `Game.cs` is 1,419 lines (was 1,997) |
 | 5 – Hygiene | `PatchAccountData` and the temp-account fallback done | Everything else |
 | 6 – Scenario tests | Not started | Everything; after 3f |
 
-Tests: 683 cases, all passing (run of 2026-11-16, after plan 26). New features mostly
+Tests: 690 cases, all passing (run of 2026-11-16, after plan 27). New features mostly
 came with tests, and the tests show where the seams are still missing: character
 selection and penalty tests subclass `PvpGame(null)` to reach protected members
 (`CharacterSelectionTest`, `QueuePenaltyIssueTest`), and only group changes are run
@@ -189,8 +189,10 @@ still pulls the concrete classes in; narrow these as their consumers are convert
   atomically).
 - Sync-over-async (`Send` → `.GetAwaiter().GetResult()`), `async void`
   (`Game.OnServerDisconnect`, 15 in `DiscordManager`, and the `OnGameEnded` handler
-  `ServerManager.AddServerCore` subscribes, which awaits `DisconnectServer`), periodic
-  tasks started with `Task.Run` and `CancellationToken.None`.
+  `ServerManager.AddServerCore` subscribes, which awaits `DisconnectServer`), and loops
+  started with `Task.Run` and `CancellationToken.None` (`FriendsTask`,
+  `AdminManager.UpdateMutedLoop`, `DiscordManager.SendServerStatusLoop`; the other periodic
+  tasks are hosted services since plan 27).
 - Group notifications are sent after the group lock is released (plan 17), but still
   under the session lock when a session ends, and under both locks when a session starts
   for a player still in an old group (B9); they block on socket writes. Draft snapshots
@@ -226,7 +228,6 @@ dictionary because the field is not serialized.
   and `IsCharacterUnavailable`.
 - `Game` never unsubscribes from its `BridgeServerProtocol`'s events (a TODO in the
   code), so a server connection keeps its finished games alive.
-- `MatchmakingTask` has a static lock nothing uses.
 - The connection registry in `WebSocketBehaviorBase` is static, so `Broadcast` reaches
   the connections of every object graph in the process (it matters for per-test graphs).
 
@@ -280,13 +281,6 @@ reproduced; nothing was run with a live client or game server.
 
 #### Open: matchmaking
 
-- **Changing sub type files while the server runs stops all matchmaking** (major if done;
-  on master too). Every tick reloads `Config/GameSubTypes/*.json`, but a queue builds its
-  `Matchmakers` dictionary once, in its constructor; a new or renamed sub type makes the
-  indexer throw on every tick. Queues are updated one after another without a `try` per
-  queue, Coop first, so PvP stops as well until a restart. Fix: a `try`/`catch` per
-  `queue.Update()`, and `TryGetValue` or rebuilding the missing matchmakers in
-  `FindMatches`.
 - **Groups leave the queue for nothing when the last server is taken** between the check
   and the allocation: `StartMatch` checks availability, removes the groups, and the
   server is allocated after that (`MatchmakingManager.StartGameAsync`). When that fails,
@@ -352,6 +346,12 @@ reproduced; nothing was run with a live client or game server.
 
 #### Fixed
 
+- **Changing sub type files while the server ran stopped all matchmaking** (major if
+  done; on master too; fixed 2026-11-16, plan 27). A queue builds its matchmakers once,
+  while every tick reloads the sub types, so a new or renamed sub type threw on every tick,
+  and the queues were updated without a `try` per queue, Coop first, so PvP stopped too.
+  Each queue is now updated on its own, and a sub type without a matchmaker is skipped with
+  one error. Rebuilding the missing matchmakers is left to Stage 5.
 - **`evos_lobby_games{gameType="Total"}` was never published** (fixed 2026-11-16, plan
   26): `GameManager` passed one label to a gauge with two, the scrape callback threw and
   the exception was swallowed. `GameManagerTest` pins it.
@@ -547,8 +547,11 @@ Shims and hosts:
   handlers, `UserApiServer`'s and the directory server take them as parameters
   (`HasActiveSession` joined `ISessionRegistry`), and the seven forwarders that lost their
   last caller are deleted. `AdminController` waits for 3e.
-- `GroupsTask`, `MatchmakingTask` and `ServerStatisticsTask` become hosted services (each
-  needs one converted service or a DAO).
+- Done (plan 27, 2026-11-16): `GroupsTask`, `MatchmakingTask` and `ServerStatisticsTask`
+  are hosted services on `PeriodicService` (`GroupRequestExpiryService`,
+  `MatchmakingService`, `ServerStatisticsService`), registered by
+  `AddLobbyBackgroundServices` in the host only; the forwarders `GroupManager.PingGroupRequests`
+  and `MatchmakingManager.Update` are deleted. One matchmaking defect fixed on the way (B9).
 
 Test foundation (details in doc 11):
 

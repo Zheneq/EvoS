@@ -7,7 +7,7 @@
 | `GroupManager` | `IGroupRegistry` singleton, constructed with `ISessionRegistry` (creates each session's solo group on `OnSessionStarting`, reads member connections), `IClientNotifier` and `AccountDao`; static forwarders remain for callers not converted yet. State: `ActiveGroups`, `PlayerToGroup`, `GroupRequests` (invites), guarded by a private `_lock`. Create/join/leave/kick/promote/disband, group broadcast helpers. Raises `OnMembersChanged` when a group's members or leader change and `OnGameTypeChanged` when its game type changes; calls nothing in matchmaking |
 | `GroupInfo` | Group state: id, leader, members, selected game type, effective sub-type mask, members' ready flags |
 | `GroupRequestInfo` | Pending invite/join request with expiry |
-| `GroupsTask` | `PeriodicRunner`: pings/expires pending group requests |
+| `GroupRequestExpiryService` | Hosted `PeriodicService` (5 s): `IGroupRegistry.PingGroupRequests`, which expires pending group requests |
 | `GroupConfiguration` | Group size limits etc. (part of lobby config) |
 | `GroupMessages` | Localization payload factory for the many group-related system messages |
 

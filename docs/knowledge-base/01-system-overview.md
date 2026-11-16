@@ -52,8 +52,14 @@ The source code for both client and server is available in a sibling repo `hc`.
      `BindStaticInstances` then points the managers' transitional static `Instance`s at the
      container's singletons.
    - Eagerly instantiates singletons: `ChatManager`, `DiscordManager`, `StatsApi`, `AdminManager`.
-   - Spawns background `PeriodicRunner` tasks: `FriendsTask`, `GroupsTask`, `MatchmakingTask`,
-     `ServerStatisticsTask`.
+   - Background work: three hosted services the app starts in `RunAsync` and cancels in
+     `StopAsync` (`LobbyServices.AddLobbyBackgroundServices`, only the host registers them):
+     `GroupRequestExpiryService` (5 s), `MatchmakingService` (20 s, the matchmaking tick),
+     `ServerStatisticsService` (30 min, the audience gauge). They derive from
+     `PeriodicService` (`Utils/`): one run at start, then one per period on an injected
+     `TimeProvider`; a run that throws is logged and the next one happens on time; tests
+     call `RunOnceAsync()`. `FriendsTask` is still a `PeriodicRunner` started by hand with
+     `Task.Run`.
    - Starts `AdminApiServer` and `UserApiServer` (separate Kestrel hosts).
 4. DirectoryServer started on its own thread (its own Kestrel `WebHost`).
 5. `CentralServer.MainLoop()` blocks on the app task. Shutdown goes through `LobbyShutdown`
