@@ -55,37 +55,21 @@ namespace CentralServer.LobbyServer.Group
 
         // ---- Static forwarders (preserve all existing call sites unchanged) ----
 
-        public static GroupInfo GetGroup(long groupId) => Instance.GetGroupCore(groupId);
-
         public static List<long> GetGroupMembers(long groupId) => Instance.GetGroupMembersCore(groupId);
 
 
         public static GroupInfo GetPlayerGroup(long accountId) => Instance.GetPlayerGroupCore(accountId);
 
 
-        public static void CreateGroup(long leader) => Instance.CreateGroupCore(leader);
-
-        public static void JoinGroup(long groupId, long accountId) => Instance.JoinGroupCore(groupId, accountId);
-
-        public static bool PromoteMember(GroupInfo groupInfo, long accountId)
-            => Instance.PromoteMemberCore(groupInfo, accountId);
-
         public static LobbyPlayerGroupInfo GetGroupInfo(long accountId) => Instance.GetGroupInfoCore(accountId);
-
-        public static long GetGroupID(long accountId) => Instance.GetGroupIDCore(accountId);
 
         // ---- Explicit IGroupRegistry implementation ----
 
         object IGroupRegistry.Lock => _lock;
-        GroupInfo IGroupRegistry.GetGroup(long groupId) => GetGroupCore(groupId);
         List<long> IGroupRegistry.GetGroupMembers(long groupId) => GetGroupMembersCore(groupId);
         GroupInfo IGroupRegistry.GetPlayerGroup(long accountId) => GetPlayerGroupCore(accountId);
-        void IGroupRegistry.CreateGroup(long leader) => CreateGroupCore(leader);
         bool IGroupRegistry.KickMember(long groupId, long accountId) => KickMemberCore(groupId, accountId);
-        void IGroupRegistry.JoinGroup(long groupId, long accountId) => JoinGroupCore(groupId, accountId);
-        bool IGroupRegistry.PromoteMember(GroupInfo groupInfo, long accountId) => PromoteMemberCore(groupInfo, accountId);
         LobbyPlayerGroupInfo IGroupRegistry.GetGroupInfo(long accountId) => GetGroupInfoCore(accountId);
-        long IGroupRegistry.GetGroupID(long accountId) => GetGroupIDCore(accountId);
 
         // ---- Queue selection and ready state (instance only, nothing calls them statically) ----
 
@@ -166,14 +150,14 @@ namespace CentralServer.LobbyServer.Group
 
         private DateTime UtcNow => _time.GetUtcNow().UtcDateTime;
 
-        private GroupInfo GetGroupCore(long groupId)
+        public GroupInfo GetGroup(long groupId)
         {
             return ActiveGroups.GetValueOrDefault(groupId);
         }
 
         private List<long> GetGroupMembersCore(long groupId)
         {
-            GroupInfo groupInfo = GetGroupCore(groupId);
+            GroupInfo groupInfo = GetGroup(groupId);
             return groupInfo is null ? new List<long>() : groupInfo.Members.ToList();
         }
 
@@ -404,7 +388,7 @@ namespace CentralServer.LobbyServer.Group
             NotifyLeft(departure);
         }
 
-        private void CreateGroupCore(long leader)
+        public void CreateGroup(long leader)
         {
             Departure departure;
             GroupInfo group;
@@ -456,7 +440,7 @@ namespace CentralServer.LobbyServer.Group
         }
 
         // A player who cannot join the group (full, or disbanded since they were invited) ends up in a solo group
-        private void JoinGroupCore(long groupId, long accountId)
+        public void JoinGroup(long groupId, long accountId)
         {
             Departure departure;
             GroupInfo targetGroup;
@@ -501,7 +485,7 @@ namespace CentralServer.LobbyServer.Group
             NotifyJoined(joinedGroup, accountId);
         }
 
-        private bool PromoteMemberCore(GroupInfo groupInfo, long accountId)
+        public bool PromoteMember(GroupInfo groupInfo, long accountId)
         {
             bool success;
             lock (_lock)
@@ -592,7 +576,7 @@ namespace CentralServer.LobbyServer.Group
             return response;
         }
 
-        private long GetGroupIDCore(long accountId)
+        public long GetGroupID(long accountId)
         {
             lock (_lock)
             {
@@ -667,7 +651,7 @@ namespace CentralServer.LobbyServer.Group
 
         public ushort GetGroupSubTypeMask(long groupId)
         {
-            return GetGroupSubTypeMask(GetGroupCore(groupId));
+            return GetGroupSubTypeMask(GetGroup(groupId));
         }
 
         public ushort GetGroupSubTypeMask(GroupInfo groupInfo)
