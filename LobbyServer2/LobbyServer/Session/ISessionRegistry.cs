@@ -41,6 +41,9 @@ public interface ISessionRegistry
     LobbySessionInfo CreateSession(long accountId, LobbySessionInfo connectingSessionInfo,
         IPAddress ipAddress, bool hasLiveGame, bool rejectIfActive = false);
 
+    /// <summary>Tells every connected client that the server is shutting down, so that it does not log in again.</summary>
+    void NotifyServerShutdown();
+
     /// <summary>
     /// Whether the account has an established session or a login still waiting for its websocket connect,
     /// i.e. whether <see cref="CreateSession"/> with rejectIfActive would reject a fresh login right now.

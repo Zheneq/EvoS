@@ -116,14 +116,16 @@ namespace CentralServer.LobbyServer.Session
         // Static lifecycle methods — not on the interface; access state via Instance
         // -----------------------------------------------------------------------
 
-        public static void OnServerShutdown()
+        public static void OnServerShutdown() => Instance.NotifyServerShutdown();
+
+        public void NotifyServerShutdown()
         {
             LobbyStatusNotification notify = new LobbyStatusNotification
             {
                 LocalizedFailure = LocalizationPayload.Create("ServerShutdown@KickSession"),
                 AllowRelogin = false,
             };
-            foreach (SessionInfo session in Instance.SessionInfos.Values)
+            foreach (SessionInfo session in SessionInfos.Values)
             {
                 session.conn?.Send(notify);
             }

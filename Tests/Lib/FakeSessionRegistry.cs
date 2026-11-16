@@ -79,6 +79,11 @@ public class FakeSessionRegistry : ISessionRegistry
             .FirstOrDefault(conn => conn.Handle == handleOrUsername || conn.UserName == handleOrUsername)
             ?.AccountId;
 
+    /// <summary>How many times the registry was asked to tell the clients that the server is shutting down.</summary>
+    public int ServerShutdownNotifications { get; private set; }
+
+    public void NotifyServerShutdown() => ServerShutdownNotifications++;
+
     // Online counts; the fake has no logins in progress
     public bool HasActiveSession(long accountId) => _connections.ContainsKey(accountId);
 

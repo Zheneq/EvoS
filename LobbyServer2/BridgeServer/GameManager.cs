@@ -31,6 +31,8 @@ public class GameManager : IGameRegistry
 
     private static readonly GameType[] GameTypesForStats = { GameType.PvP, GameType.Custom, GameType.Coop };
 
+    public event System.Action OnGameUnregistered;
+
     public GameManager(IServerPool serverPool, IQueuePenaltyManager queuePenalties)
     {
         _serverPool = serverPool;
@@ -116,6 +118,11 @@ public class GameManager : IGameRegistry
             && !_games.Values.Any(g => g.GameStatus is > GameStatus.Assembling and < GameStatus.Stopped))
         {
             CentralServer.PendingShutdown = CentralServer.PendingShutdownType.Now;
+        }
+
+        if (success)
+        {
+            OnGameUnregistered?.Invoke();
         }
 
         return success;
