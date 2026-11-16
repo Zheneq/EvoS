@@ -75,21 +75,6 @@ public class DraftModuleTest(ITestOutputHelper output) : EvosTest(output)
         public RankedResolutionPhaseData Data => Draft.GetStateForTest();
     }
 
-    private sealed class CapturingRegistry : IHandlerRegistry
-    {
-        private readonly Dictionary<Type, Action<WebSocketMessage>> _handlers = new();
-
-        void IHandlerRegistry.Register<T>(Action<T> handler)
-        {
-            _handlers[typeof(T)] = msg => handler((T)msg);
-        }
-
-        public void Dispatch<T>(T message) where T : WebSocketMessage
-        {
-            _handlers[typeof(T)](message);
-        }
-    }
-
     private (RecordingClientConnection conn, CapturingRegistry registry) Connect(TestGame? game)
     {
         var conn = _lobby.Connect(game?.AccountId ?? 1);

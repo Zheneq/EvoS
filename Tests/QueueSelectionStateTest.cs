@@ -23,21 +23,6 @@ public class QueueSelectionStateTest(ITestOutputHelper output) : EvosTest(output
 {
     private readonly TestLobby _lobby = new();
 
-    private sealed class CapturingRegistry : IHandlerRegistry
-    {
-        private readonly Dictionary<Type, Action<WebSocketMessage>> _handlers = new();
-
-        void IHandlerRegistry.Register<T>(Action<T> handler)
-        {
-            _handlers[typeof(T)] = msg => handler((T)msg);
-        }
-
-        public void Dispatch<T>(T message) where T : WebSocketMessage
-        {
-            _handlers[typeof(T)](message);
-        }
-    }
-
     // GetGroupInfo needs the account's last character
     private static long MakeAccount()
     {

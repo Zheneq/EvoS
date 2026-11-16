@@ -28,27 +28,6 @@ public class MatchmakingModuleTest : EvosTest
     {
     }
 
-    /// <summary>
-    /// Minimal IHandlerRegistry that lets tests dispatch messages directly into a module.
-    /// </summary>
-    private sealed class CapturingRegistry : IHandlerRegistry
-    {
-        private readonly Dictionary<Type, Action<WebSocketMessage>> _handlers = new();
-
-        void IHandlerRegistry.Register<T>(Action<T> handler)
-        {
-            _handlers[typeof(T)] = msg => handler((T)msg);
-        }
-
-        public void Dispatch<T>(T message) where T : WebSocketMessage
-        {
-            if (_handlers.TryGetValue(typeof(T), out var handler))
-                handler(message);
-            else
-                throw new InvalidOperationException($"No handler registered for {typeof(T).Name}");
-        }
-    }
-
     private (MatchmakingModule module, RecordingClientConnection conn, CapturingRegistry registry)
         MakeModuleWithRegistry(long accountId)
     {

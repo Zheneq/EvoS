@@ -22,28 +22,6 @@ public class StoreModuleTest : EvosTest
     {
     }
 
-    /// <summary>
-    /// A minimal IHandlerRegistry that stores delegates for each registered type so tests
-    /// can dispatch requests directly into a StoreModule under test.
-    /// </summary>
-    private sealed class CapturingRegistry : IHandlerRegistry
-    {
-        private readonly Dictionary<Type, Action<WebSocketMessage>> _handlers = new();
-
-        void IHandlerRegistry.Register<T>(Action<T> handler)
-        {
-            _handlers[typeof(T)] = msg => handler((T)msg);
-        }
-
-        public void Dispatch<T>(T message) where T : WebSocketMessage
-        {
-            if (_handlers.TryGetValue(typeof(T), out var handler))
-                handler(message);
-            else
-                throw new InvalidOperationException($"No handler registered for {typeof(T).Name}");
-        }
-    }
-
     private (StoreModule module, RecordingClientConnection conn, CapturingRegistry registry)
         MakeModule(long accountId)
     {
