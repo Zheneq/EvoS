@@ -52,7 +52,8 @@ public class QueuePenaltyIssueTest : EvosTest
         public void ReportStatus(GameStatus status) => OnStatusUpdate(null, status);
 
         // Mirrors Game.OnGameEnded; a null result means the game server was lost and sent no summary.
-        // A copy, so it can drift from the real method (doc 11); calling that needs doc 12, 3d.
+        // A copy, so it can drift from the real method (doc 11). GameEndedTest calls the real one, with a summary;
+        // without one (null here) it needs a game server.
         public void End(GameResult? result)
         {
             GameSummary = result is null ? null : new LobbyGameSummary { GameResult = result.Value };

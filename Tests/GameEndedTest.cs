@@ -1,0 +1,175 @@
+using CentralServer.BridgeServer;
+using CentralServer.LobbyServer.Matchmaking;
+using EvoS.Framework.Constants.Enums;
+using EvoS.Framework.DataAccess;
+using EvoS.Framework.Misc;
+using EvoS.Framework.Network.Static;
+using Tests.Lib;
+using Xunit.Abstractions;
+
+namespace Tests;
+
+/// <summary>
+/// Tests for the real <c>Game.OnGameEnded</c>, on a 1v1 game with no server that ends with a summary. What follows
+/// it (results to the players, stats, shutting the server down) is parked: <c>FinalizeGame</c> waits forever.
+/// The game reaches the process-wide managers (<see cref="MatchmakingManager"/> for Elo,
+/// <see cref="QueuePenaltyManager"/>, the session registry, <c>DB.Get()</c>), so each test uses accounts of its own.
+/// Joined to [Collection("ClientNotifierSeam")]: issuing a penalty notifies through the global notifier.
+/// Not covered: a game that ends with no summary (the server is lost); the real method needs a server then.
+/// </summary>
+[Collection("ClientNotifierSeam")]
+public class GameEndedTest(ITestOutputHelper output) : EvosTest(output)
+{
+    private const string Deathmatch = "Deathmatch@SubTypes";
+    private const CharacterType Character = CharacterType.Scoundrel;
+
+    private static readonly TestLobby Lobby = new();
+
+    private sealed class EndingGame : PvpGame
+    {
+        public EndingGame() : base(null)
+        {
+            GameSubType = new GameSubType
+            {
+                LocalizedName = Deathmatch,
+                Mods = [],
+                TeamAPlayers = 1,
+                TeamBPlayers = 1,
+            };
+            GameInfo = TestGames.PvpGameInfo(GameStatus.Launched);
+            GameInfo.GameConfig.SubTypes = [GameSubType];
+            GameInfo.GameConfig.InstanceSubTypeBit = 1;
+            OnStatusUpdate(null, GameStatus.Started);
+        }
+
+        // As PvpGame.StartGameAsync does; the players must be logged in
+        public void Fill(MatchPlayerData teamA, MatchPlayerData teamB)
+        {
+            Assert.True(FillTeam([teamA], Team.TeamA, GameSubType));
+            Assert.True(FillTeam([teamB], Team.TeamB, GameSubType));
+        }
+
+        public void SetSkipEloUpdate(bool skip) => SkipEloUpdate = skip;
+
+        // As BridgeServerProtocol does when the game server reports the end
+        public void End(LobbyGameSummary summary) => OnGameEnded(null, summary, null);
+
+        protected override bool ShouldProcessAccolades() => false;
+
+        protected override TimeSpan GetFinalizeGameDelay() => Timeout.InfiniteTimeSpan;
+    }
+
+    private static MatchPlayerData MakePlayer()
+    {
+        long accountId = TestIds.Next();
+        string eloKey = Elo.GetEloKey(GameType.PvP, new GameSubType { LocalizedName = Deathmatch });
+        PersistedAccountData account = TestAccountHelper.MakeAccount(accountId, $"ended{accountId}", 1500, 0, eloKey);
+        account.AdminComponent = new AdminComponent();
+        account.AccountComponent.LastCharacter = Character;
+        account.CharacterData = new Dictionary<CharacterType, PersistedCharacterData>
+        {
+            { Character, new PersistedCharacterData(Character) }
+        };
+        DB.Get().AccountDao.CreateAccount(account);
+        Lobby.LogIn(accountId);
+        return new MatchPlayerData(accountId, account.Handle, eloKey, account.ExperienceComponent.EloValues, 0,
+            [Character], []);
+    }
+
+    private static (EndingGame Game, MatchPlayerData TeamA, MatchPlayerData TeamB) StartGame()
+    {
+        EndingGame game = new();
+        MatchPlayerData teamA = MakePlayer();
+        MatchPlayerData teamB = MakePlayer();
+        game.Fill(teamA, teamB);
+        return (game, teamA, teamB);
+    }
+
+    private static LobbyGameSummary Won(MatchPlayerData teamA, MatchPlayerData teamB)
+    {
+        return new LobbyGameSummary
+        {
+            GameResult = GameResult.TeamAWon,
+            PlayerGameSummaryList =
+            [
+                new PlayerGameSummary { AccountId = teamA.AccountId, Team = (int)Team.TeamA, CharacterPlayed = Character },
+                new PlayerGameSummary { AccountId = teamB.AccountId, Team = (int)Team.TeamB, CharacterPlayed = Character },
+            ],
+        };
+    }
+
+    private static float CurrentElo(MatchPlayerData player)
+    {
+        DB.Get().AccountDao.GetAccount(player.AccountId).ExperienceComponent.EloValues
+            .GetElo(player.EloKey, out float elo, out _);
+        return elo;
+    }
+
+    [Fact]
+    public void OnGameFinished_RaisedOnceWithSummarySet()
+    {
+        using ClientNotifierScope _ = new();
+        (EndingGame game, MatchPlayerData teamA, MatchPlayerData teamB) = StartGame();
+        LobbyGameSummary summary = Won(teamA, teamB);
+        List<LobbyGameSummary> seen = [];
+        game.OnGameFinished += finished => seen.Add(finished.GameSummary);
+
+        game.End(summary);
+
+        Assert.Same(summary, Assert.Single(seen));
+        Assert.Equal(GameStatus.Stopped, game.GameStatus);
+    }
+
+    // The penalty pass after the event still runs: a leaver who came back and stayed until the win is pardoned
+    [Fact]
+    public void OnGameFinished_ThrowingHandler_RestOfTheEndStillRuns()
+    {
+        using ClientNotifierScope _ = new();
+        (EndingGame game, MatchPlayerData teamA, MatchPlayerData teamB) = StartGame();
+        LobbyServerPlayerInfo leaver = game.GetPlayerInfo(teamA.AccountId);
+        leaver.ReplacedWithBots = true;
+        Lobby.Penalties.IssueQueuePenalties(teamA.AccountId, game);
+        leaver.ReplacedWithBots = false; // reconnected (Game.ReconnectPlayer)
+        Assert.Equal(1, OffenseCount(teamA.AccountId));
+        game.OnGameFinished += _ => throw new InvalidOperationException("handler failed");
+
+        game.End(Won(teamA, teamB));
+
+        Assert.Equal(0, OffenseCount(teamA.AccountId));
+        Assert.Equal(GameStatus.Stopped, game.GameStatus);
+    }
+
+    [Fact]
+    public void GameEnded_UpdatesElo()
+    {
+        using ClientNotifierScope _ = new();
+        (EndingGame game, MatchPlayerData teamA, MatchPlayerData teamB) = StartGame();
+
+        game.End(Won(teamA, teamB));
+
+        Assert.True(CurrentElo(teamA) > 1500);
+        Assert.True(CurrentElo(teamB) < 1500);
+    }
+
+    [Fact]
+    public void GameEnded_SkipEloUpdate_EloUnchangedAndEventRaised()
+    {
+        using ClientNotifierScope _ = new();
+        (EndingGame game, MatchPlayerData teamA, MatchPlayerData teamB) = StartGame();
+        game.SetSkipEloUpdate(true);
+        int raised = 0;
+        game.OnGameFinished += _ => raised++;
+
+        game.End(Won(teamA, teamB));
+
+        Assert.Equal(1500, CurrentElo(teamA));
+        Assert.Equal(1500, CurrentElo(teamB));
+        Assert.Equal(1, raised);
+    }
+
+    private static int OffenseCount(long accountId)
+    {
+        return DB.Get().AccountDao.GetAccount(accountId).AdminComponent.ActiveQueuePenalties
+            ?.GetValueOrDefault(GameType.PvP)?.QueueDodgeCount ?? 0;
+    }
+}

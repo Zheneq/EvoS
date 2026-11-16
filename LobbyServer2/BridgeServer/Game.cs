@@ -32,6 +32,14 @@ public abstract class Game : IDraftHost
     private static readonly ILog log = LogManager.GetLogger(typeof(Game));
     public static readonly object characterSelectionLock = new object();
     private readonly Lock ggPackLock = new();
+
+    /// <summary>
+    /// Raised when the game server reports the end of the game, or is lost after the game was launched (with no
+    /// summary then). After <see cref="GameSummary"/> is set and Elo is updated, before the game's status becomes
+    /// <see cref="GameStatus.Stopped"/>. A throwing handler is logged and does not stop the rest of the game's end.
+    /// </summary>
+    public event Action<Game> OnGameFinished = delegate { };
+
     public bool IsControlAllBots => GameSubType?.Mods.Contains(GameSubType.SubTypeMods.ControlAllBots) ?? false;
 
     public LobbyGameInfo GameInfo { protected set; get; } // TODO check it is set when needed
@@ -90,6 +98,9 @@ public abstract class Game : IDraftHost
     public FreelancerResolutionPhaseSubType PhaseSubType => Draft?.PhaseSubType ?? FreelancerResolutionPhaseSubType.UNDEFINED;
     public bool IsDraft => GameSubType?.Mods.Contains(GameSubType.SubTypeMods.RankedFreelancerSelection) ?? false;
     public bool IsDrafting => IsDraft && GameStatus == GameStatus.FreelancerSelecting;
+
+    // The result does not change anyone's Elo (MatchParameters.SkipEloUpdate)
+    public bool SkipEloUpdate { get; protected set; }
 
     public void AssignServer(BridgeServerProtocol server)
     {
@@ -168,13 +179,25 @@ public abstract class Game : IDraftHost
         {
             log.Info($"Game {GameInfo?.Name} at {server.Name} ({server.URI}) finished abruptly");
         }
+        if (!SkipEloUpdate)
+        {
+            try
+            {
+                MatchmakingManager.OnGameEnded(GameInfo, GameSummary, GameSubType, Players.ToList());
+            }
+            catch (Exception e)
+            {
+                log.Error("Failed to update elo", e);
+            }
+        }
+
         try
         {
-            MatchmakingManager.OnGameEnded(GameInfo, GameSummary, GameSubType, Players.ToList());
+            OnGameFinished(this);
         }
         catch (Exception e)
         {
-            log.Error("Failed to update elo", e);
+            log.Error($"Error in {nameof(OnGameFinished)} handler", e);
         }
 
         if (GameInfo is not null) // we can end up here before the game started assembling
