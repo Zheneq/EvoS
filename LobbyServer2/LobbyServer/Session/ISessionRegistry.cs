@@ -16,6 +16,13 @@ public interface ISessionRegistry
     event Action<long> OnSessionStarting;
 
     /// <summary>
+    /// A player's session has started: their connection is registered, so <see cref="GetClientConnection"/> returns
+    /// it. Raised after the session lock is released, so a handler may call back into the registry. Not raised when
+    /// <see cref="OnPlayerConnect"/> rejects the connection.
+    /// </summary>
+    event Action<IClientConnection> OnSessionStarted;
+
+    /// <summary>
     /// A player's session has ended: their connection closed (<see cref="OnPlayerDisconnect"/>) or the session was
     /// killed (<see cref="KillSession"/>, which a new login does as well). The player is already offline. Not raised
     /// when a connection that no longer holds the session closes. Raised under the session lock, so that a new

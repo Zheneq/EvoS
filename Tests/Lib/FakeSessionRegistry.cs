@@ -17,11 +17,12 @@ public class FakeSessionRegistry : ISessionRegistry
     private readonly Dictionary<long, IClientConnection> _connections = new();
 
     public event Action<long>? OnSessionStarting;
+    public event Action<IClientConnection>? OnSessionStarted;
     public event Action<long>? OnSessionEnded;
 
     /// <summary>
-    /// Starts a session the way a login does: raises <see cref="OnSessionStarting"/>, then registers the
-    /// connection (replacing the player's previous one).
+    /// Starts a session the way a login does: raises <see cref="OnSessionStarting"/>, registers the
+    /// connection (replacing the player's previous one), then raises <see cref="OnSessionStarted"/>.
     /// </summary>
     public RecordingClientConnection StartSession(long accountId) =>
         StartSession(new RecordingClientConnection { AccountId = accountId });
@@ -31,12 +32,15 @@ public class FakeSessionRegistry : ISessionRegistry
     public T StartSession<T>(T conn) where T : IClientConnection
     {
         OnSessionStarting?.Invoke(conn.AccountId);
-        return Attach(conn);
+        Attach(conn);
+        OnSessionStarted?.Invoke(conn);
+        return conn;
     }
 
     /// <summary>
     /// Registers the connection (replacing the player's previous one) without starting a session:
-    /// <see cref="OnSessionStarting"/> is not raised, so the player stays in whatever group they are in, or in none.
+    /// <see cref="OnSessionStarting"/> and <see cref="OnSessionStarted"/> are not raised, so the player stays in
+    /// whatever group they are in, or in none.
     /// For setting up an online player in a given state.
     /// </summary>
     public T Attach<T>(T conn) where T : IClientConnection

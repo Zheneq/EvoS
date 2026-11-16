@@ -75,6 +75,7 @@ namespace CentralServer.LobbyServer.Session
             new ConcurrentDictionary<long, DisconnectedSessionInfo>();
 
         public event Action<long> OnSessionStarting;
+        public event Action<IClientConnection> OnSessionStarted;
         public event Action<long> OnSessionEnded;
 
         internal static readonly Gauge LobbySize = Metrics
@@ -212,6 +213,8 @@ namespace CentralServer.LobbyServer.Session
                 });
                 ConnectingSessions.TryRemove(client.AccountId, out _);
             }
+
+            OnSessionStarted?.Invoke(client);
         }
 
         private void OnPlayerDisconnectCore(IClientConnection client)

@@ -187,6 +187,75 @@ public class SessionManagerTest : EvosTest
         Assert.NotEqual(sessionToken, next.SessionToken);
     }
 
+    // ---- OnSessionStarted ----
+
+    // The connections OnSessionStarted is raised for, on this class's own session manager
+    private List<IClientConnection> RecordSessionsStarted()
+    {
+        List<IClientConnection> started = [];
+        Sessions.OnSessionStarted += started.Add;
+        return started;
+    }
+
+    [Fact]
+    public void Login_RaisesSessionStartedOnceWithTheRegisteredConnection()
+    {
+        long accountId = MakeOwnAccount();
+        List<IClientConnection> started = RecordSessionsStarted();
+        IClientConnection? registeredWhenRaised = null;
+        Sessions.OnSessionStarted += conn => registeredWhenRaised = Sessions.GetClientConnection(conn.AccountId);
+
+        RecordingClientConnection conn = _lobby.LogIn(_sessions, accountId);
+
+        Assert.Equal([conn], started);
+        Assert.Same(conn, registeredWhenRaised);
+    }
+
+    [Fact]
+    public void Relogin_RaisesSessionStartedForEachLogin()
+    {
+        long accountId = MakeOwnAccount();
+        List<IClientConnection> started = RecordSessionsStarted();
+
+        RecordingClientConnection first = _lobby.LogIn(_sessions, accountId);
+        RecordingClientConnection second = _lobby.LogIn(_sessions, accountId);
+
+        Assert.Equal([first, second], started);
+    }
+
+    // Raised outside the session lock: a handler on another thread can use the registry while it runs
+    [Fact]
+    public void SessionStarted_HandlerCanUseTheRegistryFromAnotherThread()
+    {
+        long accountId = MakeOwnAccount();
+        long otherAccountId = MakeOwnAccount();
+        bool otherLoginDone = false;
+        Sessions.OnSessionStarted += conn =>
+        {
+            if (conn.AccountId != accountId) return;
+            otherLoginDone = Task.Run(() => _lobby.LogIn(_sessions, otherAccountId)).Wait(TimeSpan.FromSeconds(5));
+        };
+
+        _lobby.LogIn(_sessions, accountId);
+
+        Assert.True(otherLoginDone, "a login from another thread was blocked while the handler ran");
+        Assert.NotNull(Sessions.GetClientConnection(otherAccountId));
+    }
+
+    [Fact]
+    public void RejectedLogin_DoesNotRaiseSessionStarted()
+    {
+        long accountId = MakeOwnAccount();
+        PersistedAccountData account = _accounts.GetAccount(accountId);
+        account.AdminComponent.Locked = true;
+        account.AdminComponent.LockedUntil = _time.GetUtcNow().UtcDateTime.AddMinutes(1);
+        List<IClientConnection> started = RecordSessionsStarted();
+
+        Assert.Throws<RegisterGameException>(() => _lobby.LogIn(_sessions, accountId));
+
+        Assert.Empty(started);
+    }
+
     // ---- OnSessionEnded ----
 
     [Fact]
