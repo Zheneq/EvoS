@@ -19,7 +19,7 @@ design is described in docs 03–06.
 |-------|-------|--------------|
 | 1 – Handler modules | Done | `LobbyServerProtocol` registers no handlers; the draft ones moved to `DraftModule` |
 | 2 – `IClientNotifier` | Done | Nothing; the notifier no longer needs the concrete connection type |
-| 0 – Cheap wins and test foundation | Started: the forwarders nothing called are deleted (plan 20); ratchet tests enforce the rules of section F (plan 21); one id source and shared helpers in the tests (plan 22) | Everything else (section E) |
+| 0 – Cheap wins and test foundation | Started: the forwarders nothing called are deleted (plan 20); ratchet tests enforce the rules of section F (plan 21); one id source and shared helpers in the tests (plan 22); in-memory DAOs, all DAOs in the container (plan 23) | Everything else (section E) |
 | 3 – De-static the managers | 3a and 3b done; 3c done through the matchmaking manager (items 1–4): one composition root (`LobbyServices`), no cycles between the converted managers, modules and `LobbyServerProtocol` use injected interfaces only for them, nothing outside `LobbyServer/Session` has `LobbyServerProtocol` in a signature | 115 call sites of the converted managers' static forwarders and `ClientNotifier.Get()` (36 of them in the `Game` family); the leftovers inside converted classes (B1); 3c items 5–8; 3d–3f |
 | 4 – Split `Game` | 4a done: the draft is a `DraftController` (state, phase loop, requests, one lock) that reaches the game through `IDraftHost` and waits on an injected `TimeProvider` | 4b–4d, with a changed component list; `Game.cs` is 1,419 lines (was 1,997) |
 | 5 – Hygiene | `PatchAccountData` and the temp-account fallback done | Everything else |
@@ -522,7 +522,8 @@ Shims and hosts:
   `GroupManager` statics. Kept: the five that `tournaments` calls (B1), and
   `GroupManager.GetGroupMembers`, first counted as dead, which
   `LobbyServerUtils.FormatMatchmakingGroups` calls (3c item 8).
-- Register all 12 DAOs in `AddLobbyServices` (the same instances `DB.Get()` hands out).
+- Done (plan 23, 2026-11-16): all 12 DAOs registered in `AddLobbyServices`, from the `DB`
+  it is given (`DB.Get()` by default; the same instances).
 - Give `SessionManager` a constructor: `AccountDao`, `TimeProvider`, and the Session ↔
   Admin cycle cut (`OnPlayerConnect` calls `AdminManager.UpdatePenalties`, and
   `AdminManager` calls the session registry): the account-level penalty refresh becomes a
@@ -541,11 +542,12 @@ Shims and hosts:
 
 Test foundation (details in doc 11):
 
-- In-memory DAOs that store what they are given. Today's mock mode is an LRU cache
-  (`AccountDaoCached`, 1,024 entries) over a DAO that returns null and saves nothing, so
-  an account not read for a while disappears, and no test can read a saved match back.
-  With a way to build a fresh DAO set (`DB` can only build the process-wide one), these
-  are what a per-test graph needs.
+- Done (plan 23, 2026-11-16): the mock DAOs store what they are given, so the no-database
+  mode keeps its data for the life of the process (before, it was only the cached
+  decorators' LRU caches, and an account not read for a while disappeared); the plan's
+  claim that eight of them already kept collections was wrong, only `GameServerKeyMockDao`
+  did. `DB.CreateInMemory()` builds a DAO set of its own; the four Moq `AccountDao` copies
+  in the tests use it.
 - Done (plan 22, 2026-11-16): one account id source for tests (`TestIds`, a counter
   above `int.MaxValue`; `SessionManagerTest`'s fixed ids too, which the plan missed), and
   shared helpers instead of copies: `CapturingRegistry` (10 copies), `TestLobby.LogIn`

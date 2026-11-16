@@ -5,15 +5,24 @@
 Clean three-layer DAO pattern in `EvoS.Framework/DataAccess/`:
 
 ```
-DB (singleton, DB.Get())
+DB (process-wide set: DB.Get(); a fresh in-memory set: DB.CreateInMemory())
  ├─ interface per aggregate:   Daos/*Dao.cs          (AccountDao, LoginDao, MatchHistoryDao, ...)
  ├─ Mongo implementations:     Mongo/*MongoDao.cs    (via MongoDB.Driver; MongoDB.cs builds the client)
- ├─ In-memory implementations: Mock/*MockDao.cs      (used when Database.Type = None; no persistence)
+ ├─ In-memory implementations: Mock/*MockDao.cs      (used when Database.Type = None; kept until the process ends)
  └─ Caching decorators:        Daos/*DaoCached.cs    (wrap either impl; LRU/dictionary caches)
 ```
 
-`DB`'s constructor wires the graph based on `EvosConfiguration.GetDBConfig().Type`
-(`Mongo` | `None`). The Mock DAOs double as test fakes and as the "no database" runtime mode.
+`DB.Get()` wires the graph once, based on `EvosConfiguration.GetDBConfig().Type`
+(`Mongo` | `None`). The Mock DAOs are the "no database" runtime mode and the tests' store:
+they keep what they are given in memory (accounts, logins, match history, ...) and answer the
+lookups as the Mongo DAOs do, behind the same cached decorators. They store and return the
+instances they are given, as the cached DAOs do. `DB.CreateInMemory()` builds a set of
+its own that shares nothing with `DB.Get()`, for a test that needs isolated data.
+
+`LobbyServices.AddLobbyServices(db)` registers all twelve DAOs in the lobby's container, as
+the instances of the given set (`DB.Get()` when none is given, resolved on first use so that
+building the service collection does not open the database). Classes still call `DB.Get()`
+until they are converted (doc 12, B1).
 
 ## Aggregates
 
@@ -39,10 +48,12 @@ there is no unit-of-work or concurrency control beyond convention.
 ## Concerns
 
 - `DB.Get()` is referenced from ~everywhere (handlers, managers, Framework, DirectoryServer),
-  making most logic untestable without either Mongo or the process-wide mock mode.
+  so most logic reads the process-wide set; only classes that take their DAOs as
+  parameters can be tested on a set of their own.
 - The **memory note** (`flaky-log4net-test-teardown`) records a past race in `DB.Get()`
   affecting tests — singletons initialized lazily under concurrency are fragile.
 - Schema migration is ad-hoc: `DirectoryServer.PatchAccountData` runs on every login and
   rewrites the account unconditionally.
 - Tests exist for a few DAOs (`Tests/DataAccess/*`: mongo DAOs run against a test framework
-  in `DbTestFramework.cs`, cached decorators tested in isolation).
+  in `DbTestFramework.cs`, cached decorators tested in isolation, the in-memory DAOs in
+  `InMemoryDaoTest`).
