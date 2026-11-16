@@ -1,5 +1,6 @@
 using CentralServer.BridgeServer;
 using CentralServer.LobbyServer;
+using CentralServer.LobbyServer.Gamemode;
 using CentralServer.LobbyServer.Group;
 using CentralServer.LobbyServer.Matchmaking;
 using CentralServer.LobbyServer.Session;
@@ -36,7 +37,8 @@ public class LobbyServerProtocolSessionGuardTest : EvosTest
         Mock.Of<IGameRegistry>(),
         _matchmaking.Object,
         Mock.Of<IQueuePenaltyManager>(),
-        new RecordingClientNotifier());
+        new RecordingClientNotifier(),
+        new GameTypeAvailabilityManager(new RecordingClientNotifier()));
 
     // The connection holds the account's session, and the account is in a solo group
     private LobbyServerProtocol Registered(long accountId)

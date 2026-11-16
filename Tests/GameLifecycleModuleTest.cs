@@ -1,6 +1,7 @@
 using CentralServer.BridgeServer;
 using CentralServer.LobbyServer.CustomGames;
 using CentralServer.LobbyServer.GameLifecycle;
+using CentralServer.LobbyServer.Gamemode;
 using CentralServer.LobbyServer.Group;
 using CentralServer.LobbyServer.Session;
 using EvoS.Framework.Constants.Enums;
@@ -376,6 +377,64 @@ public class GameLifecycleModuleTest : EvosTest
 
         Assert.False(response.Success);
         Assert.Equal(expectedTerm, response.LocalizedFailure.Term);
+    }
+
+    // Blocked from custom games (GameTypeAvailabilityManager). Only the Custom game type is tested: the check also
+    // refuses Practice and Tutorial, which is open (tournaments review, L6).
+    [Fact]
+    public void CreateGameRequest_Custom_Blocked_FailsWithReason()
+    {
+        using var scope = new ClientNotifierScope();
+        long accountId = MakeAccount();
+        _lobby.Groups.CreateGroup(accountId);
+        _lobby.Availability.Block(accountId, "event", "a tournament match", DisableFlags.CustomGames);
+        var (module, conn, registry) = MakeModuleWithRegistry(accountId);
+        try
+        {
+            CreateGameResponse response = CreateGame(conn, registry, GameType.Custom);
+
+            Assert.False(response.Success);
+            AssertLocalization(response.LocalizedFailure, "GameModeUnavailable", "Global");
+            Assert.Equal(["You cannot create matches due to a tournament match."], conn.TextSystemMessages);
+            Assert.Null(module.CurrentGame);
+            Assert.Empty(conn.AssignedGames);
+        }
+        finally
+        {
+            CustomGameManager.DeleteGame(accountId);
+        }
+    }
+
+    [Fact]
+    public void JoinGameRequest_Blocked_FailsAndNotInGame()
+    {
+        using var scope = new ClientNotifierScope();
+        long owner = MakeAccount();
+        long accountId = MakeAccount();
+        Game game = CreateCustomGame(owner);
+        _lobby.Availability.Block(accountId, "event", "a tournament match", DisableFlags.CustomGames);
+        var (module, conn, registry) = MakeModuleWithRegistry(accountId);
+        try
+        {
+            registry.Dispatch(new JoinGameRequest
+            {
+                RequestId = 13,
+                GameServerProcessCode = game.ProcessCode,
+                AsSpectator = false
+            });
+
+            var response = Assert.IsType<JoinGameResponse>(Assert.Single(conn.Sent));
+            Assert.False(response.Success);
+            AssertLocalization(response.LocalizedFailure, "GameModeUnavailable", "Global");
+            Assert.Equal(["You cannot join matches due to a tournament match"], conn.TextSystemMessages);
+            Assert.Null(module.CurrentGame);
+            Assert.DoesNotContain(game.TeamInfo.TeamPlayerInfo, p => p.AccountId == accountId);
+            Assert.Equal(1, conn.ResetReadyStateCalls);
+        }
+        finally
+        {
+            CustomGameManager.DeleteGame(owner);
+        }
     }
 
     // Case 11: GameInvitationRequest from a custom game checks the invitee.

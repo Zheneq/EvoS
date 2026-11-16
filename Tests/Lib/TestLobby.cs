@@ -7,6 +7,7 @@ using CentralServer.LobbyServer.Character;
 using CentralServer.LobbyServer.Chat;
 using CentralServer.LobbyServer.Friend;
 using CentralServer.LobbyServer.GameLifecycle;
+using CentralServer.LobbyServer.Gamemode;
 using CentralServer.LobbyServer.Group;
 using CentralServer.LobbyServer.Login;
 using CentralServer.LobbyServer.Matchmaking;
@@ -39,6 +40,9 @@ public sealed class TestLobby
     /// Forwards to the process-wide notifier, so that a <c>ClientNotifierScope</c> records what the modules send.
     /// </summary>
     public IClientNotifier Notifier { get; } = ClientNotifier.Ambient;
+
+    /// <summary>The per-player blocks, of this lobby only: no other test sees a block a test sets.</summary>
+    public GameTypeAvailabilityManager Availability { get; } = new(ClientNotifier.Ambient);
 
     public RecordingClientConnection Connect(long accountId, string? userName = null)
     {
@@ -75,15 +79,15 @@ public sealed class TestLobby
         return conn;
     }
 
-    public LoginModule LoginModule(IClientConnection conn) => new(conn, Sessions, Groups);
+    public LoginModule LoginModule(IClientConnection conn) => new(conn, Sessions, Groups, Availability);
     public ChatModule ChatModule(IClientConnection conn) => new(conn);
     public StoreModule StoreModule(IClientConnection conn) => new(conn);
     public TelemetryModule TelemetryModule(IClientConnection conn) => new(conn, Sessions);
     public AccountModule AccountModule(IClientConnection conn) => new(conn);
-    public GroupModule GroupModule(IClientConnection conn) => new(conn, Sessions, Groups, Games);
+    public GroupModule GroupModule(IClientConnection conn) => new(conn, Sessions, Groups, Games, Availability);
     public FriendModule FriendModule(IClientConnection conn) => new(conn);
-    public MatchmakingModule MatchmakingModule(IClientConnection conn) => new(conn, Sessions, Groups, Matchmaking, Penalties);
-    public GameLifecycleModule GameLifecycleModule(IClientConnection conn) => new(conn, Sessions, Groups, Games, Notifier);
+    public MatchmakingModule MatchmakingModule(IClientConnection conn) => new(conn, Sessions, Groups, Matchmaking, Penalties, Availability);
+    public GameLifecycleModule GameLifecycleModule(IClientConnection conn) => new(conn, Sessions, Groups, Games, Notifier, Availability);
     public DraftModule DraftModule(IClientConnection conn) => new(conn);
     public AdminModule AdminModule(IClientConnection conn) => new(conn, Games);
 
@@ -103,5 +107,5 @@ public sealed class TestLobby
             gameLifecycle ?? GameLifecycleModule(conn));
     }
 
-    public LobbyServerProtocol Protocol() => new(Sessions, Groups, Games, Matchmaking, Penalties, Notifier);
+    public LobbyServerProtocol Protocol() => new(Sessions, Groups, Games, Matchmaking, Penalties, Notifier, Availability);
 }

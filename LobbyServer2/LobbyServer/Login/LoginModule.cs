@@ -35,12 +35,18 @@ public class LoginModule : ILobbyModule
     private readonly IClientConnection _conn;
     private readonly ISessionRegistry _sessionRegistry;
     private readonly IGroupRegistry _groupRegistry;
+    private readonly GameTypeAvailabilityManager _availability;
 
-    public LoginModule(IClientConnection conn, ISessionRegistry sessionRegistry, IGroupRegistry groupRegistry)
+    public LoginModule(
+        IClientConnection conn,
+        ISessionRegistry sessionRegistry,
+        IGroupRegistry groupRegistry,
+        GameTypeAvailabilityManager availability)
     {
         _conn = conn;
         _sessionRegistry = sessionRegistry;
         _groupRegistry = groupRegistry;
+        _availability = availability;
     }
 
     public void Register(IHandlerRegistry registry)
@@ -144,23 +150,11 @@ public class LoginModule : ILobbyModule
             FriendStatus = FriendManager.GetFriendStatusNotification(_conn.AccountId),
             GroupInfo = _groupRegistry.GetGroupInfo(_conn.AccountId),
             SeasonChapterQuests = QuestManager.GetSeasonQuestDataNotification(),
-            ServerQueueConfiguration = GetServerQueueConfigurationUpdateNotification(),
+            ServerQueueConfiguration = _availability.GetQueueStatus(_conn.AccountId),
             Status = GetLobbyStatusNotification(account)
         };
 
         _conn.Send(notification);
-    }
-
-    private ServerQueueConfigurationUpdateNotification GetServerQueueConfigurationUpdateNotification()
-    {
-        return new ServerQueueConfigurationUpdateNotification
-        {
-            FreeRotationAdditions = new Dictionary<CharacterType, RequirementCollection>(),
-            GameTypeAvailabilies = GameModeManager.GetGameTypeAvailabilities(),
-            TierInstanceNames = new List<LocalizationPayload>(),
-            AllowBadges = true,
-            NewPlayerPvPQueueDuration = 0
-        };
     }
 
     private LobbyStatusNotification GetLobbyStatusNotification(PersistedAccountData account)

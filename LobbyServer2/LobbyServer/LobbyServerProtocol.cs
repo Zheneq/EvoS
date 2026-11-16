@@ -10,6 +10,7 @@ using CentralServer.LobbyServer.CustomGames;
 using CentralServer.LobbyServer.Discord;
 using CentralServer.LobbyServer.Friend;
 using CentralServer.LobbyServer.GameLifecycle;
+using CentralServer.LobbyServer.Gamemode;
 using CentralServer.LobbyServer.Group;
 using CentralServer.LobbyServer.Matchmaking;
 using CentralServer.LobbyServer.Session;
@@ -185,23 +186,24 @@ namespace CentralServer.LobbyServer
             IGameRegistry gameRegistry,
             IMatchmakingManager matchmakingManager,
             IQueuePenaltyManager queuePenalties,
-            IClientNotifier notifier)
+            IClientNotifier notifier,
+            GameTypeAvailabilityManager availability)
         {
             _sessionRegistry = sessionRegistry;
             _groupRegistry = groupRegistry;
             _gameRegistry = gameRegistry;
             _matchmakingManager = matchmakingManager;
             _notifier = notifier;
-            _matchmaking = new MatchmakingModule(this, _sessionRegistry, _groupRegistry, _matchmakingManager, queuePenalties);
-            _gameLifecycle = new GameLifecycleModule(this, _sessionRegistry, _groupRegistry, _gameRegistry, _notifier);
+            _matchmaking = new MatchmakingModule(this, _sessionRegistry, _groupRegistry, _matchmakingManager, queuePenalties, availability);
+            _gameLifecycle = new GameLifecycleModule(this, _sessionRegistry, _groupRegistry, _gameRegistry, _notifier, availability);
 
             ILobbyModule[] modules = [
-                new LoginModule(this, _sessionRegistry, _groupRegistry),
+                new LoginModule(this, _sessionRegistry, _groupRegistry, availability),
                 new ChatModule(this),
                 new StoreModule(this),
                 new TelemetryModule(this, _sessionRegistry),
                 new AccountModule(this),
-                new GroupModule(this, _sessionRegistry, _groupRegistry, _gameRegistry),
+                new GroupModule(this, _sessionRegistry, _groupRegistry, _gameRegistry, availability),
                 new FriendModule(this),
                 _matchmaking,
                 _gameLifecycle,

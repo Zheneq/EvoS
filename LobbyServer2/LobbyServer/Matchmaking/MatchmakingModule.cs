@@ -1,5 +1,6 @@
 using System;
 using System.Linq;
+using CentralServer.LobbyServer.Gamemode;
 using CentralServer.LobbyServer.Group;
 using CentralServer.LobbyServer.Session;
 using CentralServer.LobbyServer.Utils;
@@ -19,6 +20,7 @@ public class MatchmakingModule : ILobbyModule
     private readonly IGroupRegistry _groupRegistry;
     private readonly IMatchmakingManager _matchmakingManager;
     private readonly IQueuePenaltyManager _queuePenalties;
+    private readonly GameTypeAvailabilityManager _availability;
 
     public BotDifficulty AllyDifficulty { get; set; }
     public BotDifficulty EnemyDifficulty { get; set; }
@@ -28,13 +30,15 @@ public class MatchmakingModule : ILobbyModule
         ISessionRegistry sessionRegistry,
         IGroupRegistry groupRegistry,
         IMatchmakingManager matchmakingManager,
-        IQueuePenaltyManager queuePenalties)
+        IQueuePenaltyManager queuePenalties,
+        GameTypeAvailabilityManager availability)
     {
         _conn = conn;
         _sessionRegistry = sessionRegistry;
         _groupRegistry = groupRegistry;
         _matchmakingManager = matchmakingManager;
         _queuePenalties = queuePenalties;
+        _availability = availability;
     }
 
     public void Register(IHandlerRegistry registry)
@@ -73,6 +77,20 @@ public class MatchmakingModule : ILobbyModule
                     _conn.Send(new JoinMatchmakingQueueResponse { Success = false, ResponseId = request.RequestId, LocalizedFailure = failure });
                     return;
                 }
+            }
+
+            // The leader's blocks only; the members' are not checked
+            string queueDisableReason = _availability.GetBlockReason(_conn.AccountId, DisableFlags.Queue);
+            if (queueDisableReason is not null)
+            {
+                _conn.Send(new JoinMatchmakingQueueResponse
+                {
+                    ResponseId = request.RequestId,
+                    LocalizedFailure = GameTypeAvailabilityManager.LocalizedFailure,
+                    Success = false
+                });
+                _conn.SendSystemMessage($"You cannot join queue due to {queueDisableReason}.");
+                return;
             }
 
             // The stock client sends the game type it shows, which is the group's, but nothing makes another client do
@@ -165,6 +183,18 @@ public class MatchmakingModule : ILobbyModule
             ResetReadyState();
             _conn.SendSystemMessage(failure);
             return;
+        }
+
+        // Readying up outside a game queues the group once every member is ready (UpdateGroupReadyState)
+        if (contextualReadyState.ReadyState == ReadyState.Ready && _conn.CurrentGame == null)
+        {
+            string disableReason = _availability.GetBlockReason(_conn.AccountId, DisableFlags.Queue);
+            if (disableReason is not null)
+            {
+                ResetReadyState();
+                _conn.SendSystemMessage($"You cannot ready up due to {disableReason}.");
+                return;
+            }
         }
 
         _groupRegistry.SetReady(_conn.AccountId, contextualReadyState.ReadyState == ReadyState.Ready);  // TODO can be Accepted and others

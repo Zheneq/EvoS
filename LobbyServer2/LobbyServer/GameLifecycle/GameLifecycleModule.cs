@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using CentralServer.BridgeServer;
 using CentralServer.LobbyServer.CustomGames;
+using CentralServer.LobbyServer.Gamemode;
 using CentralServer.LobbyServer.Group;
 using CentralServer.LobbyServer.Practice;
 using CentralServer.LobbyServer.Session;
@@ -24,6 +25,7 @@ public class GameLifecycleModule : ILobbyModule
     private readonly IGroupRegistry _groupRegistry;
     private readonly IGameRegistry _gameRegistry;
     private readonly IClientNotifier _notifier;
+    private readonly GameTypeAvailabilityManager _availability;
 
     private Game _currentGame;
 
@@ -52,13 +54,15 @@ public class GameLifecycleModule : ILobbyModule
         ISessionRegistry sessionRegistry,
         IGroupRegistry groupRegistry,
         IGameRegistry gameRegistry,
-        IClientNotifier notifier)
+        IClientNotifier notifier,
+        GameTypeAvailabilityManager availability)
     {
         _conn = conn;
         _sessionRegistry = sessionRegistry;
         _groupRegistry = groupRegistry;
         _gameRegistry = gameRegistry;
         _notifier = notifier;
+        _availability = availability;
     }
 
     public void Register(IHandlerRegistry registry)
@@ -123,6 +127,20 @@ public class GameLifecycleModule : ILobbyModule
     private void HandleJoinGameRequest(JoinGameRequest joinGameRequest)
     {
         _conn.ResetReadyState();
+
+        string joinGameDisableReason = _availability.GetBlockReason(_conn.AccountId, DisableFlags.CustomGames);
+        if (joinGameDisableReason is not null)
+        {
+            _conn.Send(new JoinGameResponse
+            {
+                ResponseId = joinGameRequest.RequestId,
+                LocalizedFailure = GameTypeAvailabilityManager.LocalizedFailure,
+                Success = false
+            });
+            _conn.SendSystemMessage($"You cannot join matches due to {joinGameDisableReason}");
+            return;
+        }
+
         Game game = CustomGameManager.JoinGame(
             _conn.AccountId,
             joinGameRequest.GameServerProcessCode,
@@ -155,6 +173,23 @@ public class GameLifecycleModule : ILobbyModule
     private void HandleCreateGameRequest(CreateGameRequest createGameRequest)
     {
         _conn.ResetReadyState();
+
+        // Every game type, Practice and Tutorial included (tournaments review, L6)
+        string createGameDisableReason = _availability.GetBlockReason(_conn.AccountId, DisableFlags.CustomGames);
+        if (createGameDisableReason is not null)
+        {
+            _conn.Send(new CreateGameResponse
+            {
+                ResponseId = createGameRequest.RequestId,
+                LocalizedFailure = GameTypeAvailabilityManager.LocalizedFailure,
+                Success = false
+            });
+            if (createGameRequest.GameConfig?.GameType == GameType.Custom)
+            {
+                _conn.SendSystemMessage($"You cannot create matches due to {createGameDisableReason}.");
+            }
+            return;
+        }
 
         switch (createGameRequest.GameConfig?.GameType)
         {

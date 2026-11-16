@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using CentralServer.LobbyServer.Gamemode;
 using CentralServer.LobbyServer.Group;
 using CentralServer.LobbyServer.Matchmaking;
 using CentralServer.LobbyServer.Session;
@@ -244,5 +245,69 @@ public class MatchmakingModuleTest : EvosTest
     {
         Assert.Null(MatchmakingManager.GetQueue(GameType.Practice));
         Assert.NotNull(MatchmakingManager.GetQueue(GameType.PvP));
+    }
+
+    // ---- Blocked from the queue (GameTypeAvailabilityManager) ----
+
+    private void BlockQueue(long accountId)
+    {
+        _lobby.Availability.Block(accountId, "event", "a tournament match", DisableFlags.Queue);
+    }
+
+    [Fact]
+    public void JoinMatchmakingQueue_Blocked_FailsAndNotQueued()
+    {
+        long accountId = TestIds.Next();
+        _lobby.Groups.CreateGroup(accountId);
+        BlockQueue(accountId);
+        var (_, conn, registry) = MakeModuleWithRegistry(accountId);
+
+        registry.Dispatch(new JoinMatchmakingQueueRequest { GameType = GameType.PvP, RequestId = 9 });
+
+        var response = Assert.IsType<JoinMatchmakingQueueResponse>(Assert.Single(conn.Sent));
+        Assert.False(response.Success);
+        Assert.Equal("GameModeUnavailable", response.LocalizedFailure.Term);
+        Assert.Equal("Global", response.LocalizedFailure.Context);
+        Assert.Equal(["You cannot join queue due to a tournament match."], conn.TextSystemMessages);
+        Assert.False(_lobby.Groups.IsReady(accountId));
+        Assert.False(_lobby.Matchmaking.IsQueued(_lobby.Groups.GetPlayerGroup(accountId)));
+    }
+
+    [Fact]
+    public void SetContextualReadyState_Ready_Blocked_NotReady()
+    {
+        long accountId = TestIds.Next();
+        _lobby.Groups.CreateGroup(accountId);
+        BlockQueue(accountId);
+        var (module, conn) = MakeModule(accountId);
+
+        module.SetContextualReadyState(new ContextualReadyState
+        {
+            ReadyState = ReadyState.Ready,
+            GameProcessCode = string.Empty
+        });
+
+        Assert.False(_lobby.Groups.IsReady(accountId));
+        Assert.Equal(["You cannot ready up due to a tournament match."], conn.TextSystemMessages);
+    }
+
+    // A block on something else does not keep the player from readying up
+    [Fact]
+    public void SetContextualReadyState_Ready_OtherBlocks_IsReady()
+    {
+        long accountId = TestIds.Next();
+        _lobby.Groups.CreateGroup(accountId);
+        _lobby.Availability.Block(accountId, "event", "a tournament match",
+            DisableFlags.CustomGames | DisableFlags.GroupManagement);
+        var (module, conn) = MakeModule(accountId);
+
+        module.SetContextualReadyState(new ContextualReadyState
+        {
+            ReadyState = ReadyState.Ready,
+            GameProcessCode = string.Empty
+        });
+
+        Assert.True(_lobby.Groups.IsReady(accountId));
+        Assert.Empty(conn.TextSystemMessages);
     }
 }

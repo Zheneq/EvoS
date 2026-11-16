@@ -1,5 +1,6 @@
 using System.Net;
 using CentralServer.BridgeServer;
+using CentralServer.LobbyServer.Gamemode;
 using CentralServer.LobbyServer.Group;
 using CentralServer.LobbyServer.Session;
 using EvoS.Framework.Constants.Enums;
@@ -213,7 +214,8 @@ public class GroupModuleTest : EvosTest
     {
         RecordingClientConnection leaderConn = (RecordingClientConnection)sessions.GetClientConnection(Leader)!;
         CapturingRegistry registry = new();
-        new GroupModule(leaderConn, sessions, groups, Mock.Of<IGameRegistry>()).Register(registry);
+        new GroupModule(leaderConn, sessions, groups, Mock.Of<IGameRegistry>(),
+            new GameTypeAvailabilityManager(new RecordingClientNotifier())).Register(registry);
 
         registry.Dispatch(new GroupKickRequest { MemberName = memberName, RequestId = 7 });
 
@@ -237,6 +239,186 @@ public class GroupModuleTest : EvosTest
             var (_, message) = Assert.Single(notifier.SystemMessages, m => m.AccountId == accountId);
             Assert.Equal("MemberKickedFromGroup", message.Term);
         }
+    }
+
+    // ---- Blocked from managing the group (GameTypeAvailabilityManager), on the test's own group ----
+
+    private const string BlockReason = "a tournament match";
+    private const string BlockedMessage = "You cannot manage your group due to a tournament match.";
+
+    private static GameTypeAvailabilityManager BlockGroupManagement(params long[] accountIds)
+    {
+        GameTypeAvailabilityManager availability = new(new RecordingClientNotifier());
+        foreach (long accountId in accountIds)
+        {
+            availability.Block(accountId, "event", BlockReason, DisableFlags.GroupManagement);
+        }
+        return availability;
+    }
+
+    // Dispatches the request from the player's connection; returns the connection
+    private static RecordingClientConnection DispatchFrom<T>(long accountId, IGroupRegistry groups,
+        FakeSessionRegistry sessions, GameTypeAvailabilityManager availability, T request) where T : WebSocketMessage
+    {
+        RecordingClientConnection conn = (RecordingClientConnection)sessions.GetClientConnection(accountId)!;
+        CapturingRegistry registry = new();
+        new GroupModule(conn, sessions, groups, Mock.Of<IGameRegistry>(), availability).Register(registry);
+        registry.Dispatch(request);
+        return conn;
+    }
+
+    [Fact]
+    public void GroupPromote_Blocked_FailsAndKeepsLeader()
+    {
+        var (groups, _, sessions, group) = MakeOwnGroup();
+
+        RecordingClientConnection conn = DispatchFrom(Leader, groups, sessions, BlockGroupManagement(Leader),
+            new GroupPromoteRequest { Name = $"player#{Member}", RequestId = 8 });
+
+        GroupPromoteResponse response = Assert.IsType<GroupPromoteResponse>(Assert.Single(conn.Sent));
+        Assert.False(response.Success);
+        Assert.Null(response.LocalizedFailure);
+        Assert.Equal(Leader, group.Leader);
+        Assert.Equal([BlockedMessage], conn.TextSystemMessages);
+    }
+
+    [Fact]
+    public void GroupKick_Blocked_FailsAndKeepsMember()
+    {
+        var (groups, notifier, sessions, group) = MakeOwnGroup();
+
+        RecordingClientConnection conn = DispatchFrom(Leader, groups, sessions, BlockGroupManagement(Leader),
+            new GroupKickRequest { MemberName = $"player#{Kicked}", RequestId = 9 });
+
+        GroupKickResponse response = Assert.IsType<GroupKickResponse>(Assert.Single(conn.Sent));
+        Assert.False(response.Success);
+        Assert.Null(response.LocalizedFailure);
+        Assert.Equal(new[] { Leader, Member, Kicked }, group.Members);
+        Assert.Empty(notifier.SystemMessages);
+        Assert.Equal([BlockedMessage], conn.TextSystemMessages);
+    }
+
+    [Fact]
+    public void GroupLeave_Blocked_StaysInGroup()
+    {
+        var (groups, _, sessions, group) = MakeOwnGroup();
+
+        RecordingClientConnection conn = DispatchFrom(Member, groups, sessions, BlockGroupManagement(Member),
+            new GroupLeaveRequest { RequestId = 10 });
+
+        Assert.Equal(new[] { Leader, Member, Kicked }, group.Members);
+        Assert.Equal(0, conn.FriendListRefreshes);
+        Assert.Equal([BlockedMessage], conn.TextSystemMessages);
+    }
+
+    [Fact]
+    public void GroupInvite_Blocked_FailsAndSendsNoInvite()
+    {
+        var (groups, _, sessions, _) = MakeOwnGroup();
+        long inviteeId = TestIds.Next();
+        DB.Get().LoginDao.Save(new LoginDao.LoginEntry
+        {
+            AccountId = inviteeId,
+            Username = $"invitee{inviteeId}",
+            Salt = "",
+            Hash = "",
+        });
+        RecordingClientConnection invitee = sessions.StartSession(inviteeId);
+
+        RecordingClientConnection conn = DispatchFrom(Leader, groups, sessions, BlockGroupManagement(Leader),
+            new GroupInviteRequest { FriendHandle = $"invitee{inviteeId}#{inviteeId}", RequestId = 11 });
+
+        GroupInviteResponse response = Assert.IsType<GroupInviteResponse>(Assert.Single(conn.Sent));
+        Assert.False(response.Success);
+        Assert.Null(response.LocalizedFailure);
+        Assert.Empty(invitee.Sent);
+        Assert.Equal([BlockedMessage], conn.TextSystemMessages);
+    }
+
+    [Fact]
+    public void GroupJoin_Blocked_FailsAndSendsNoRequest()
+    {
+        var (groups, _, sessions, _) = MakeOwnGroup();
+        long joinerId = TestIds.Next();
+        sessions.StartSession(joinerId);
+        RecordingClientConnection leader = (RecordingClientConnection)sessions.GetClientConnection(Leader)!;
+
+        RecordingClientConnection conn = DispatchFrom(joinerId, groups, sessions, BlockGroupManagement(joinerId),
+            new GroupJoinRequest { FriendHandle = $"player#{Leader}", RequestId = 12 });
+
+        GroupJoinResponse response = Assert.IsType<GroupJoinResponse>(Assert.Single(conn.Sent));
+        Assert.False(response.Success);
+        Assert.Null(response.LocalizedFailure);
+        Assert.Empty(leader.Sent);
+        Assert.Equal([BlockedMessage], conn.TextSystemMessages);
+    }
+
+    private static long InviteToGroup(IGroupRegistry groups, GroupInfo group, long inviteeId)
+    {
+        return groups.CreateGroupRequest(Leader, inviteeId, group.GroupId,
+            GroupConfirmationRequest.JoinType.InviteToFormGroup, TimeSpan.FromMinutes(1));
+    }
+
+    [Fact]
+    public void GroupInviteAccepted_Blocked_StaysSolo()
+    {
+        var (groups, _, sessions, group) = MakeOwnGroup();
+        long inviteeId = TestIds.Next();
+        sessions.StartSession(inviteeId);
+        long confirmationNumber = InviteToGroup(groups, group, inviteeId);
+
+        RecordingClientConnection conn = DispatchFrom(inviteeId, groups, sessions, BlockGroupManagement(inviteeId),
+            new GroupConfirmationResponse
+            {
+                ConfirmationNumber = confirmationNumber,
+                GroupId = group.GroupId,
+                JoinerAccountId = inviteeId,
+                Acceptance = GroupInviteResponseType.PlayerAccepted,
+                RequestId = 13
+            });
+
+        Assert.Equal(new[] { Leader, Member, Kicked }, group.Members);
+        Assert.Equal([inviteeId], groups.GetPlayerGroup(inviteeId).Members);
+        Assert.Equal([BlockedMessage], conn.TextSystemMessages);
+    }
+
+    // Turning an invite down changes no group, so it is allowed
+    [Fact]
+    public void GroupInviteRejected_Blocked_LeaderTold()
+    {
+        var (groups, notifier, sessions, group) = MakeOwnGroup();
+        long inviteeId = TestIds.Next();
+        sessions.StartSession(inviteeId);
+        long confirmationNumber = InviteToGroup(groups, group, inviteeId);
+        notifier.ClearRecorded();
+
+        RecordingClientConnection conn = DispatchFrom(inviteeId, groups, sessions, BlockGroupManagement(inviteeId),
+            new GroupConfirmationResponse
+            {
+                ConfirmationNumber = confirmationNumber,
+                GroupId = group.GroupId,
+                JoinerAccountId = inviteeId,
+                Acceptance = GroupInviteResponseType.PlayerRejected,
+                RequestId = 14
+            });
+
+        Assert.Contains(notifier.SystemMessages, m => m.AccountId == Leader && m.Message.Term == "RejectedGroupInvite");
+        Assert.Empty(conn.TextSystemMessages);
+    }
+
+    [Fact]
+    public void GroupPromote_OtherBlocks_Promoted()
+    {
+        var (groups, _, sessions, group) = MakeOwnGroup();
+        GameTypeAvailabilityManager availability = new(new RecordingClientNotifier());
+        availability.Block(Leader, "event", BlockReason, DisableFlags.Queue | DisableFlags.CustomGames);
+
+        RecordingClientConnection conn = DispatchFrom(Leader, groups, sessions, availability,
+            new GroupPromoteRequest { Name = $"player#{Member}", RequestId = 15 });
+
+        Assert.True(Assert.IsType<GroupPromoteResponse>(Assert.Single(conn.Sent)).Success);
+        Assert.Equal(Member, group.Leader);
+        Assert.Empty(conn.TextSystemMessages);
     }
 
     [Fact]
@@ -286,7 +468,8 @@ public class GroupModuleTest : EvosTest
     private CapturingRegistry MakeModuleOverMocks(RecordingClientConnection conn)
     {
         CapturingRegistry registry = new();
-        new GroupModule(conn, _sessions.Object, _groups.Object, Mock.Of<IGameRegistry>()).Register(registry);
+        new GroupModule(conn, _sessions.Object, _groups.Object, Mock.Of<IGameRegistry>(),
+            new GameTypeAvailabilityManager(new RecordingClientNotifier())).Register(registry);
         return registry;
     }
 

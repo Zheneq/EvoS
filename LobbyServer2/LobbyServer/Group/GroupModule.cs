@@ -1,6 +1,7 @@
 using System;
 using System.Linq;
 using CentralServer.BridgeServer;
+using CentralServer.LobbyServer.Gamemode;
 using CentralServer.LobbyServer.Session;
 using CentralServer.LobbyServer.Utils;
 using EvoS.Framework;
@@ -20,17 +21,35 @@ public class GroupModule : ILobbyModule
     private readonly ISessionRegistry _sessionRegistry;
     private readonly IGroupRegistry _groupRegistry;
     private readonly IGameRegistry _gameRegistry;
+    private readonly GameTypeAvailabilityManager _availability;
 
     public GroupModule(
         IClientConnection conn,
         ISessionRegistry sessionRegistry,
         IGroupRegistry groupRegistry,
-        IGameRegistry gameRegistry)
+        IGameRegistry gameRegistry,
+        GameTypeAvailabilityManager availability)
     {
         _conn = conn;
         _sessionRegistry = sessionRegistry;
         _groupRegistry = groupRegistry;
         _gameRegistry = gameRegistry;
+        _availability = availability;
+    }
+
+    // Whether the player is blocked from changing their group (GameTypeAvailabilityManager). If so, tells them why
+    // and logs the attempt ("{handle} attempted to {attempt} while ...").
+    private bool IsGroupManagementBlocked(string attempt)
+    {
+        string reason = _availability.GetBlockReason(_conn.AccountId, DisableFlags.GroupManagement);
+        if (reason is null)
+        {
+            return false;
+        }
+
+        log.Info($"{_conn.Handle} attempted to {attempt} while group management is disabled");
+        _conn.SendSystemMessage($"You cannot manage your group due to {reason}.");
+        return true;
     }
 
     public void Register(IHandlerRegistry registry)
@@ -69,6 +88,10 @@ public class GroupModule : ILobbyModule
         {
             response.LocalizedFailure = GroupMessages.AlreadyTheLeader;
         }
+        else if (IsGroupManagementBlocked($"promote {request.Name} to group leader"))
+        {
+            // Fails with no localized failure: the system message says why
+        }
         else if (accountId.HasValue && _groupRegistry.PromoteMember(group, (long)accountId))
         {
             response.Success = true;
@@ -97,6 +120,10 @@ public class GroupModule : ILobbyModule
         else if (!group.IsLeader(_conn.AccountId))
         {
             response.LocalizedFailure = GroupMessages.NotTheLeader;
+            response.Success = false;
+        }
+        else if (IsGroupManagementBlocked($"kick {request.MemberName} from group"))
+        {
             response.Success = false;
         }
         else
@@ -137,6 +164,12 @@ public class GroupModule : ILobbyModule
         {
             log.Info($"{_conn.Handle} attempted to invite {request.FriendHandle} to a group when they are already there");
             response.LocalizedFailure = GroupMessages.AlreadyInYourGroup(friendAccountId);
+            _conn.Send(response);
+            return;
+        }
+
+        if (IsGroupManagementBlocked($"invite {request.FriendHandle} to a group"))
+        {
             _conn.Send(response);
             return;
         }
@@ -267,6 +300,12 @@ public class GroupModule : ILobbyModule
             ResponseId = request.RequestId,
             Success = false
         };
+
+        if (IsGroupManagementBlocked($"join {request.FriendHandle}'s group"))
+        {
+            _conn.Send(response);
+            return;
+        }
 
         GroupInfo myGroup = _groupRegistry.GetPlayerGroup(_conn.AccountId);
         if (!myGroup.IsSolo())
@@ -460,6 +499,13 @@ public class GroupModule : ILobbyModule
             return;
         }
 
+        // The request is used up either way
+        if (response.Acceptance == GroupInviteResponseType.PlayerAccepted
+            && IsGroupManagementBlocked($"accept {typeForLog} {response.ConfirmationNumber}"))
+        {
+            return;
+        }
+
         if (groupRequestInfo.IsInvitation)
         {
             if (groupRequestInfo.GroupId != requesterGroup.GroupId)
@@ -585,6 +631,11 @@ public class GroupModule : ILobbyModule
 
     private void HandleGroupLeaveRequest(GroupLeaveRequest request)
     {
+        if (IsGroupManagementBlocked("leave group"))
+        {
+            return;
+        }
+
         _groupRegistry.CreateGroup(_conn.AccountId);
         _conn.BroadcastRefreshFriendList();
     }
