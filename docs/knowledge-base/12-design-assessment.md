@@ -19,13 +19,13 @@ design is described in docs 03–06.
 |-------|-------|--------------|
 | 1 – Handler modules | Done | `LobbyServerProtocol` registers no handlers; the draft ones moved to `DraftModule` |
 | 2 – `IClientNotifier` | Done | Nothing; the notifier no longer needs the concrete connection type |
-| 0 – Cheap wins and test foundation | Started: the forwarders nothing called are deleted (plan 20); ratchet tests enforce the rules of section F (plan 21); one id source and shared helpers in the tests (plan 22); in-memory DAOs, all DAOs in the container (plan 23); `SessionManager` constructor, Session ↔ Admin cut (plan 24); the hosts get the lobby's services (plan 25); a shutdown service (plan 26); three periodic tasks are hosted services (plan 27) | Everything else (section E) |
-| 3 – De-static the managers | 3a and 3b done; 3c done through the matchmaking manager (items 1–4): one composition root (`LobbyServices`), no cycles between the converted managers, modules and `LobbyServerProtocol` use injected interfaces only for them, nothing outside `LobbyServer/Session` has `LobbyServerProtocol` in a signature | 95 call sites of the converted managers' static forwarders and `ClientNotifier.Get()` (36 of them in the `Game` family); the leftovers inside converted classes (B1); 3c items 5–8; 3d–3f |
+| 0 – Cheap wins and test foundation | Done (plans 20–27, 2026-11-16): dead forwarders deleted; ratchet tests for section F; one id source and shared helpers in the tests; in-memory DAOs, all DAOs in the container; `SessionManager` constructor, Session ↔ Admin cut; the hosts get the lobby's services; a shutdown service; three periodic tasks are hosted services | Nothing |
+| 3 – De-static the managers | 3a and 3b done; 3c done through item 5 (the matchmaking manager, then the game server key manager and `BridgeServerProtocol`, plan 28): one composition root (`LobbyServices`), no cycles between the converted managers, modules and `LobbyServerProtocol` use injected interfaces only for them, nothing outside `LobbyServer/Session` has `LobbyServerProtocol` in a signature | 85 call sites of the converted managers' static forwarders and `ClientNotifier.Get()` (36 of them in the `Game` family); the leftovers inside converted classes (B1); 3c items 6–8; 3d–3f |
 | 4 – Split `Game` | 4a done: the draft is a `DraftController` (state, phase loop, requests, one lock) that reaches the game through `IDraftHost` and waits on an injected `TimeProvider` | 4b–4d, with a changed component list; `Game.cs` is 1,419 lines (was 1,997) |
 | 5 – Hygiene | `PatchAccountData` and the temp-account fallback done | Everything else |
 | 6 – Scenario tests | Not started | Everything; after 3f |
 
-Tests: 690 cases, all passing (run of 2026-11-16, after plan 27). New features mostly
+Tests: 698 cases, all passing (run of 2026-11-16, after plan 28). New features mostly
 came with tests, and the tests show where the seams are still missing: character
 selection and penalty tests subclass `PvpGame(null)` to reach protected members
 (`CharacterSelectionTest`, `QueuePenaltyIssueTest`), and only group changes are run
@@ -41,26 +41,28 @@ constructor parameters: `SessionManager`, `GroupManager`, `ServerManager`, `Game
 `MatchmakingManager`, `QueuePenaltyManager`, `QueuePriorityManager`, plus the client
 notifier. Modules and `LobbyServerProtocol` reach them through injected interfaces. Each
 still keeps a static `Instance` and static forwarders for the callers that are not
-converted. Call sites outside the tests, counted on 2026-11-16 (after plan 25): 43
-`SessionManager.X`, 8 `GroupManager`, 6 `GameManager`, 7 `ServerManager`, 9
+converted. Call sites outside the tests, counted on 2026-11-16 (after plan 28): 40
+`SessionManager.X`, 7 `GroupManager`, 5 `GameManager`, 3 `ServerManager`, 8
 `MatchmakingManager`, 4 `QueuePenaltyManager`, 1 `QueuePriorityManager` and 17
-`ClientNotifier.Get()` — 95 in all (115 before plan 25; count across line breaks:
+`ClientNotifier.Get()` — 85 in all (115 before plan 25; count across line breaks:
 `LobbyServerUtils` splits one call before the dot; method groups such as
 `.Select(GroupManager.GetGroup)` count too). Who makes them:
 
 - the `Game` family (`Game` 19, `CustomGame` 11, `SoloGame` 5, `CustomGameManager` 1);
-- hosts: `CentralServer` 4, `AdminController` 3, `StatusController` 1 (the `Player.Of`
-  overload `AdminController` uses), the periodic tasks 4; `StatusController`'s handlers,
-  `UserApiServer` and `DirectoryServer` take the services as parameters since plan 25;
+- hosts: `CentralServer` 2, `AdminController` 3, `StatusController` 1 (the `Player.Of`
+  overload `AdminController` uses), `FriendsTask` 2; `StatusController`'s handlers,
+  `UserApiServer` and `DirectoryServer` take the services as parameters since plan 25, the
+  other periodic tasks are hosted services since plan 27;
 - unconverted managers: `ChatManager` 10, the Discord classes 12, `FriendManager` 4,
-  `BridgeServerProtocol` 4, `TrustWarManager` 3, `AdminManager` 2, `GameServerKeyManager`
-  2, `MapPickBanSession` 2, `CrashReportManager` 2, `GameModeManager` 2;
+  `TrustWarManager` 3, `AdminManager` 2, `MapPickBanSession` 2, `CrashReportManager` 2,
+  `GameModeManager` 2 (`BridgeServerProtocol` and `GameServerKeyManager` are built by the
+  container since plan 28);
 - static helpers, which converted classes call: `InviteRules` (session lookup),
   `LobbyServerUtils.IsVanilla`, `LobbyServerUtils.FormatMatchmakingGroups` (member
   handles for a `Matchmaker` log line), `ProxyPatcher`.
 
 Not converted at all: `CustomGameManager`, `FriendManager` (23 and 24 call sites),
-`GameServerKeyManager`, `PracticeManager`, `TutorialManager`, `CrashReportManager`,
+`PracticeManager`, `TutorialManager`, `CrashReportManager`,
 `UsernameRequestManager`, `AdminMessageManager` (static classes); `ChatManager`,
 `DiscordManager`, `AdminManager`, `StatsApi` (`Get()` singletons); `DB.Get()` (211 call
 sites in 45 files); `EvosConfiguration` (68), `LobbyConfiguration` (49) and `GameData`
@@ -80,7 +82,7 @@ Converted classes are not free of statics either:
 The half-converted state costs more than either end state: a forwarded manager method is
 declared four times (interface, static forwarder, explicit implementation, `*Core`; about
 315 lines of pure shim in all), and production runs two generations of each manager for a
-moment at startup (the pre-initialized `Instance` and the container's). Of the 33 static
+moment at startup (the pre-initialized `Instance` and the container's). Of the 27 static
 forwarders left (51 before plan 20, 40 before plan 25), 5 have no caller on this branch:
 `GroupManager.GetGroup`, `PromoteMember`, `CreateGroup`, `JoinGroup` and `GetGroupID`
 stay for `tournaments`, which calls them, until its managers are converted (plan 29).
@@ -626,7 +628,6 @@ this diagram forbids and that are not cut yet:
 | Matchmaking ↔ Game | `Game.OnGameEnded` → `MatchmakingManager.OnGameEnded` (the Elo update); matchmaking creates the game through `IGameRegistry.CreatePvpGame` | 3d: an event on the game or the registry that matchmaking subscribes to; `CreatePvpGame` moves to the factory |
 | `GameModeManager` ↔ Matchmaking | `MatchmakingQueue` loads sub types through `GameModeManager`, which calls `MatchmakingManager.GetQueue` | 3c item 8 |
 | Discord ↔ `UsernameRequestManager` | each calls the other; Discord also subscribes to static events of `AdminController` and `CrashReportManager` | 3c item 7 |
-| `GameServerKeyManager` → Discord | the admin log | 3c item 5: an event |
 
 **3a. Composition root.** Done. The API servers and the directory server have containers
 of their own (B1), which hand out the lobby's services (`AddLobbyServicesFrom`).
@@ -665,10 +666,11 @@ what it uses, replace static calls, give it tests that build it directly. Order:
    `LobbyServerUtils.GetHandle` (`DB.Get()`), and `Game.StopTime`, which the penalty
    manager compares with its own clock, is set from `DateTime.UtcNow` until `Game` gets
    the clock (3d).
-5. `GameServerKeyManager` (its admin log to Discord becomes an event), then
-   `BridgeServerProtocol`, resolved from DI like `LobbyServerProtocol` (the endpoint
-   still does `new BridgeServerProtocol()`). `ServerManager` and `GameManager` are
-   converted already.
+5. Done (plan 28, 2026-11-16): `GameServerKeyManager` is a container singleton (behind
+   `IGameServerKeys` for the connection) whose admin log is the `AdminAttentionNeeded`
+   event Discord subscribes to, and `BridgeServerProtocol` is resolved from the container
+   like `LobbyServerProtocol`. `IServerPool.AddServer` still names the concrete
+   `BridgeServerProtocol` (B4), because `Game` uses its events.
 6. `CustomGameManager` (static → instance, owning `CustomGameInvites`); custom game
    handlers split out of `GameLifecycleModule` into a `CustomGameModule`. Together with
    3d: `CustomGame` calls the manager back 7 times.
