@@ -10,7 +10,15 @@ namespace EvoS.Framework.DataAccess
     {
         private static readonly ILog log = LogManager.GetLogger(typeof(DB));
         
-        private static readonly Lazy<DB> Instance = new(() => new DB());
+        private static readonly Lazy<DB> Instance = new(() =>
+        {
+            EvosConfiguration.DBType type = EvosConfiguration.GetDBConfig().Type;
+            log.Info(type == EvosConfiguration.DBType.Mongo
+                ? "Using MongoDB"
+                : "Not using any database, no data will be persisted");
+            return new DB(type);
+        });
+
         public readonly AccountDao AccountDao;
         public readonly LoginDao LoginDao;
         public readonly MatchHistoryDao MatchHistoryDao;
@@ -23,12 +31,11 @@ namespace EvoS.Framework.DataAccess
         public readonly ClientErrorReportDao ClientErrorReportDao;
         public readonly UserMetadataDao UserMetadataDao;
         public readonly GameServerKeyDao GameServerKeyDao;
-        private DB()
+        private DB(EvosConfiguration.DBType type)
         {
-            switch (EvosConfiguration.GetDBConfig().Type)
+            switch (type)
             {
                 case EvosConfiguration.DBType.Mongo:
-                    log.Info("Using MongoDB");
                     AccountDao = new AccountDaoCached(new AccountMongoDao());
                     LoginDao = new LoginDaoCached(new LoginMongoDao());
                     MatchHistoryDao = new MatchHistoryDaoCached(new MatchHistoryMongoDao());
@@ -43,7 +50,6 @@ namespace EvoS.Framework.DataAccess
                     GameServerKeyDao = new GameServerKeyMongoDao();
                     break;
                 case EvosConfiguration.DBType.None:
-                    log.Info("Not using any database, no data will be persisted");
                     AccountDao = new AccountDaoCached(new AccountMockDao());
                     LoginDao = new LoginDaoCached(new LoginMockDao());
                     MatchHistoryDao = new MatchHistoryDaoCached(new MatchHistoryMockDao());
@@ -63,6 +69,12 @@ namespace EvoS.Framework.DataAccess
         public static DB Get()
         {
             return Instance.Value;
+        }
+
+        /// <summary>A fresh set of in-memory DAOs that shares nothing with <see cref="Get"/>.</summary>
+        public static DB CreateInMemory()
+        {
+            return new DB(EvosConfiguration.DBType.None);
         }
     }
 }

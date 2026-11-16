@@ -1,5 +1,5 @@
+using EvoS.Framework.DataAccess;
 using EvoS.Framework.DataAccess.Daos;
-using EvoS.Framework.DataAccess.Mock;
 using EvoS.Framework.Network.Static;
 using Tests.Lib;
 
@@ -7,14 +7,14 @@ namespace Tests.DataAccess;
 
 /// <summary>
 /// The DAOs of the no-database mode keep what they are given for the life of the process, behind the same cached
-/// decorators <c>DB</c> puts in front of them.
+/// decorators <c>DB</c> puts in front of them. Each test takes a set of its own (<see cref="DB.CreateInMemory"/>).
 /// </summary>
 public class InMemoryDaoTest
 {
     [Fact]
     public void AccountSurvivesCacheEviction()
     {
-        AccountDao accounts = new AccountDaoCached(new AccountMockDao());
+        AccountDao accounts = DB.CreateInMemory().AccountDao;
         long accountId = TestIds.Next();
         accounts.CreateAccount(MakeAccount(accountId));
 
@@ -30,7 +30,7 @@ public class InMemoryDaoTest
     [Fact]
     public void UpdatedAccountIsTheSameInstance()
     {
-        AccountDao accounts = new AccountDaoCached(new AccountMockDao());
+        AccountDao accounts = DB.CreateInMemory().AccountDao;
         long accountId = TestIds.Next();
         PersistedAccountData account = MakeAccount(accountId);
         accounts.CreateAccount(account);
@@ -44,7 +44,7 @@ public class InMemoryDaoTest
     [Fact]
     public void UserCountCountsCreatedAccounts()
     {
-        AccountDao accounts = new AccountDaoCached(new AccountMockDao());
+        AccountDao accounts = DB.CreateInMemory().AccountDao;
 
         foreach (long accountId in TestIds.Next(3))
         {
@@ -58,7 +58,7 @@ public class InMemoryDaoTest
     [Fact]
     public void SavedMatchesAreFoundBeforeAndAfterATime()
     {
-        MatchHistoryDao matches = new MatchHistoryDaoCached(new MatchHistoryMockDao());
+        MatchHistoryDao matches = DB.CreateInMemory().MatchHistoryDao;
         long accountId = TestIds.Next();
         DateTime start = new(2026, 11, 16, 12, 0, 0, DateTimeKind.Utc);
         matches.Save(
@@ -75,6 +75,20 @@ public class InMemoryDaoTest
         Assert.Equal(
             ["first", "second"],
             matches.Find(accountId, isAfter: false, start.AddHours(1), 10).Select(m => m.GameServerProcessCode));
+    }
+
+    [Fact]
+    public void InMemorySetsShareNothing()
+    {
+        DB first = DB.CreateInMemory();
+        DB second = DB.CreateInMemory();
+        long accountId = TestIds.Next();
+
+        first.AccountDao.CreateAccount(MakeAccount(accountId));
+
+        Assert.NotNull(first.AccountDao.GetAccount(accountId));
+        Assert.Null(second.AccountDao.GetAccount(accountId));
+        Assert.Null(DB.Get().AccountDao.GetAccount(accountId));
     }
 
     private static PersistedAccountData MakeAccount(long accountId)
