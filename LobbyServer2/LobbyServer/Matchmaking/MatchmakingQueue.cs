@@ -103,6 +103,16 @@ namespace CentralServer.LobbyServer.Matchmaking
 
         public GameSubType GetSubType(int subTypeIndex) => MatchmakingQueueInfo.GameConfig.SubTypes[subTypeIndex];
 
+        /// <summary>
+        /// The asymmetric sub type of this queue in which each player of <paramref name="baseSubTypeName"/> controls
+        /// <paramref name="numControlledCharacters"/> characters, or null if there is none.
+        /// </summary>
+        public AsymmetricSubTypeDescriptor FindAsymmetricDescriptor(string baseSubTypeName, int numControlledCharacters)
+        {
+            return AsymmetricDescriptors.Values.FirstOrDefault(d =>
+                d.BaseSubTypeName == baseSubTypeName && d.NumControlledCharacters == numControlledCharacters);
+        }
+
         public int SubTypeCount => MatchmakingQueueInfo.GameConfig.SubTypes.Count;
         
         public List<List<long>> GetRawQueuedGroupsBySubType()

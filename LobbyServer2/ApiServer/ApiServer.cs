@@ -88,7 +88,7 @@ public abstract class ApiServer
             ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto
         }); 
         app.UseCors();
-        app.UseMiddleware<ApiAuthMiddleware>(authContext);
+        ConfigureAuth(app);
         app.UseExceptionHandler(ehApp => ehApp.Run(async context =>
         {
             context.Response.StatusCode = StatusCodes.Status500InternalServerError;
@@ -140,6 +140,12 @@ public abstract class ApiServer
     protected virtual void ConfigureBuilder(WebApplicationBuilder builder)
     {
         
+    }
+
+    // Authenticates requests: the player and admin token middleware unless a server has an auth of its own
+    protected virtual void ConfigureAuth(WebApplication app)
+    {
+        app.UseMiddleware<ApiAuthMiddleware>(authContext);
     }
 
     protected abstract void ConfigureApp(WebApplication app);

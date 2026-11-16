@@ -449,6 +449,36 @@ public class MatchmakingQueueTest : EvosTest
         Assert.Equal(selected, queue.FilterSubTypeMask(group, selected));
     }
 
+    // ---- FindAsymmetricDescriptor ----
+
+    [Fact]
+    public void FindAsymmetricDescriptor_ByBaseAndCharacterCount()
+    {
+        MatchmakingQueue queue = PvPQueue();
+
+        AsymmetricSubTypeDescriptor? descriptor = queue.FindAsymmetricDescriptor(Deathmatch, 2);
+
+        Assert.NotNull(descriptor);
+        Assert.Equal(Asymmetric2Deathmatch, descriptor.LocalizedName);
+        Assert.Equal(SubTypeIndex(queue, Asymmetric2Deathmatch), descriptor.SubTypeIndex);
+        Assert.Equal(SubTypeIndex(queue, Deathmatch), descriptor.BaseSubTypeIndex);
+    }
+
+    [Theory]
+    [InlineData(Deathmatch, 1)] // the base sub type itself is not asymmetric
+    [InlineData(Deathmatch, 5)]
+    [InlineData(Asymmetric2Deathmatch, 2)]
+    public void FindAsymmetricDescriptor_NoSuchSubType_Null(string baseSubType, int numControlledCharacters)
+    {
+        Assert.Null(PvPQueue().FindAsymmetricDescriptor(baseSubType, numControlledCharacters));
+    }
+
+    [Fact]
+    public void FindAsymmetricDescriptor_OtherQueue_Null()
+    {
+        Assert.Null(CoopQueue().FindAsymmetricDescriptor(Deathmatch, 2));
+    }
+
     // ---- Metrics ----
 
     [Fact]

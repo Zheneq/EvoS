@@ -34,13 +34,18 @@ namespace CentralServer.LobbyServer.Utils
 
         public static long ResolveAccountId(string handle)
         {
-            int hashPos = handle.IndexOf('#');
-            string username = hashPos >= 0
-                ? handle.Substring(0, hashPos)
-                : handle;
-            
+            string username = ExtractUsername(handle);
             LoginDao.LoginEntry loginEntry = DB.Get().LoginDao.Find(username.ToLower());
             return loginEntry?.AccountId ?? 0;
+        }
+
+        // The user name part of a handle ("name#123"); a handle with no number is the user name
+        public static string ExtractUsername(string handle)
+        {
+            int hashPos = handle.IndexOf('#');
+            return hashPos >= 0
+                ? handle.Substring(0, hashPos)
+                : handle;
         }
 
         public static string GetHandle(long accountId)
