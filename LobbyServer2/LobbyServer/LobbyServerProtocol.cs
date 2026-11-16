@@ -221,14 +221,9 @@ namespace CentralServer.LobbyServer
             log.Info(string.Format(Messages.PlayerDisconnected, this.UserName));
             ConnectionEndStatus.WithLabels(e.Code.ToString()).Observe(1);
 
-            // A newer connection holds the session: the player is back, and this close is not theirs to act on
-            IClientConnection holder = _sessionRegistry.GetClientConnection(AccountId);
-            if (holder == null || ReferenceEquals(holder, this))
-            {
-                CurrentGame?.OnPlayerDisconnectedFromLobby(AccountId);
-                // A restarted client has no invite popups
-                CustomGameManager.Invites.RemoveForInvitee(AccountId);
-            }
+            CurrentGame?.OnPlayerDisconnectedFromLobby(AccountId);
+            // A restarted client has no invite popups
+            CustomGameManager.Invites.RemoveForInvitee(AccountId);
 
             // Ends the session, which takes the player out of their group, unless a newer connection holds it
             _sessionRegistry.OnPlayerDisconnect(this);

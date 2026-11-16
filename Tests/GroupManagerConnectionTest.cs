@@ -262,10 +262,11 @@ public class GroupManagerConnectionTest : EvosTest, IAsyncLifetime
         Assert.Equal(new[] { A, B }, group.Members);
     }
 
-    // The same, for what the old connection's close does besides ending the session: it neither tells the player's
-    // game that they left the lobby (which cancels a match in draft) nor drops their custom game invites
+    // What the old connection's close does besides ending the session, it does although the player is back: a
+    // closing socket is a disconnected player. It tells the game that connection was in that the player left the
+    // lobby (a game past launch ignores it), and drops the account's custom game invites, the new session's included.
     [Fact]
-    public void Disconnect_ReplacedConnection_LeavesGameAndInvitesAlone()
+    public void Disconnect_ReplacedConnection_NotifiesItsGameAndClearsInvites()
     {
         LobbyServerProtocol oldConn = Connect(B);
         LobbyLeaveRecordingGame game = new();
@@ -276,8 +277,8 @@ public class GroupManagerConnectionTest : EvosTest, IAsyncLifetime
         Change(() => Close(oldConn));
 
         Assert.Same(newConn, _sessions.GetClientConnection(B));
-        Assert.Empty(game.LeftLobby);
-        Assert.NotNull(CustomGameManager.Invites.Take(invite.InviteId, B));
+        Assert.Equal(new[] { B }, game.LeftLobby);
+        Assert.Null(CustomGameManager.Invites.Take(invite.InviteId, B));
     }
 
     private sealed class LobbyLeaveRecordingGame : PvpGame
