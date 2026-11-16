@@ -22,7 +22,7 @@ public class GameManager : IGameRegistry
     private readonly IQueuePenaltyManager _queuePenalties;
     private readonly ConcurrentDictionary<string, Game> _games = new ConcurrentDictionary<string, Game>();
 
-    private static readonly Gauge GameNum = Metrics
+    internal static readonly Gauge GameNum = Metrics
         .CreateGauge(
             "evos_lobby_games",
             "Number of ongoing games.",
@@ -51,7 +51,7 @@ public class GameManager : IGameRegistry
                 GameNum.WithLabels(gameType.ToString(), subType).Set(runningGamesNum);
             }
         }
-        GameNum.WithLabels("Total").Set(GetRunningGamesNum());
+        GameNum.WithLabels("Total", "").Set(GetRunningGamesNum());
     }
 
     // --- Static forwarders (keep existing call sites compiling) ---
