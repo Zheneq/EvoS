@@ -1,10 +1,10 @@
 using CentralServer.LobbyServer.Group;
 using EvoS.Framework;
+using EvoS.Framework.DataAccess;
 using EvoS.Framework.DataAccess.Daos;
 using EvoS.Framework.Network.NetworkMessages;
 using EvoS.Framework.Network.Static;
 using Microsoft.Extensions.Time.Testing;
-using Moq;
 using Tests.Lib;
 using Xunit.Abstractions;
 
@@ -12,8 +12,8 @@ namespace Tests;
 
 /// <summary>
 /// Tests for <see cref="GroupManager"/>, each on a manager of its own with a <see cref="FakeSessionRegistry"/>, a
-/// <see cref="RecordingClientNotifier"/>, a fake clock and accounts kept by the test, so that they share no state with
-/// other tests.
+/// <see cref="RecordingClientNotifier"/>, a fake clock and an in-memory account store of its own
+/// (<see cref="DB.CreateInMemory"/>), so that they share no state with other tests.
 /// System messages name players by handle, which <see cref="GroupMessages"/> still looks up in the global DB, so the
 /// tests check the messages' terms, not their arguments.
 /// </summary>
@@ -31,16 +31,12 @@ public class GroupManagerTest : EvosTest
     private readonly FakeTimeProvider _time = new(new DateTimeOffset(2026, 1, 1, 12, 0, 0, TimeSpan.Zero));
     private readonly FakeSessionRegistry _sessions = new();
     private readonly RecordingClientNotifier _notifier = new();
-    private readonly Dictionary<long, PersistedAccountData> _accounts = new();
+    private readonly AccountDao _accounts = DB.CreateInMemory().AccountDao;
     private readonly IGroupRegistry _groups;
 
     public GroupManagerTest(ITestOutputHelper output) : base(output)
     {
-        var accounts = new Mock<AccountDao>();
-        accounts
-            .Setup(dao => dao.GetAccount(It.IsAny<long>()))
-            .Returns((long accountId) => _accounts[accountId]);
-        _groups = new GroupManager(_sessions, _notifier, accounts.Object, _time);
+        _groups = new GroupManager(_sessions, _notifier, _accounts, _time);
     }
 
     // GetGroupInfo needs the account's last character
@@ -52,7 +48,7 @@ public class GroupManagerTest : EvosTest
         {
             { CharacterType.Archer, new PersistedCharacterData(CharacterType.Archer) }
         };
-        _accounts.Add(accountId, account);
+        _accounts.CreateAccount(account);
     }
 
     // A group led by the first player, the others joining in order. Forgets the notifications this sends.

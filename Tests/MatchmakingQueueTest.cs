@@ -1,6 +1,7 @@
 using CentralServer.LobbyServer.Group;
 using CentralServer.LobbyServer.Matchmaking;
 using EvoS.Framework.Constants.Enums;
+using EvoS.Framework.DataAccess;
 using EvoS.Framework.DataAccess.Daos;
 using EvoS.Framework.Network.Static;
 using Microsoft.Extensions.Time.Testing;
@@ -13,8 +14,8 @@ namespace Tests;
 /// <summary>
 /// Tests for <see cref="MatchmakingQueue"/>, each on a queue of its own: a real <see cref="GroupManager"/> over a
 /// <see cref="FakeSessionRegistry"/>, a <see cref="FakeServerPool"/>, a recording host in place of the
-/// <see cref="MatchmakingManager"/>, accounts kept by the test and a fake clock, so that they share no state with
-/// other tests. The sub types are the repository's (Config/GameSubTypes), which the build copies next to the tests.
+/// <see cref="MatchmakingManager"/>, an in-memory account store of its own (<see cref="DB.CreateInMemory"/>) and a
+/// fake clock, so that they share no state with other tests. The sub types are the repository's (Config/GameSubTypes), which the build copies next to the tests.
 /// The recording host does not filter sub types, so each group queues with the mask the test gives it.
 /// </summary>
 public class MatchmakingQueueTest : EvosTest
@@ -33,30 +34,14 @@ public class MatchmakingQueueTest : EvosTest
     private const string Asymmetric2Deathmatch = "Asymmetric2Deathmatch@SubTypes"; // VIP only
 
     private readonly FakeTimeProvider _time = new(new DateTimeOffset(2026, 1, 1, 12, 0, 0, TimeSpan.Zero));
-    private readonly Dictionary<long, PersistedAccountData> _accounts = new();
-    private readonly AccountDao _accountDao;
+    private readonly ReadHookAccountDao _accountDao = new(DB.CreateInMemory().AccountDao);
     private readonly FakeServerPool _servers = new() { Available = true };
     private readonly RecordingQueueHost _host = new();
     private readonly IGroupRegistry _groups;
     private readonly IQueuePriorityManager _priority;
 
-    // Runs once, on the next account read. The matchmakers read accounts outside the group registry's lock, after
-    // the queue has read the queued groups and before it checks that a match's groups are unchanged.
-    private Action? _onNextAccountRead;
-
     public MatchmakingQueueTest(ITestOutputHelper output) : base(output)
     {
-        var accounts = new Mock<AccountDao>();
-        accounts
-            .Setup(dao => dao.GetAccount(It.IsAny<long>()))
-            .Returns((long accountId) =>
-            {
-                Action? onRead = _onNextAccountRead;
-                _onNextAccountRead = null;
-                onRead?.Invoke();
-                return _accounts.GetValueOrDefault(accountId);
-            });
-        _accountDao = accounts.Object;
         _groups = new GroupManager(new FakeSessionRegistry(), new RecordingClientNotifier(), _accountDao, _time);
         _priority = new QueuePriorityManager(_time);
     }
@@ -96,6 +81,26 @@ public class MatchmakingQueueTest : EvosTest
         }
     }
 
+    // The in-memory store, with a hook that runs once, on the next account read. The matchmakers read accounts
+    // outside the group registry's lock, after the queue has read the queued groups and before it checks that a
+    // match's groups are unchanged.
+    private sealed class ReadHookAccountDao(AccountDao store) : AccountDao
+    {
+        public Action? OnNextRead { get; set; }
+
+        public PersistedAccountData GetAccount(long accountId)
+        {
+            Action? onRead = OnNextRead;
+            OnNextRead = null;
+            onRead?.Invoke();
+            return store.GetAccount(accountId);
+        }
+
+        public void CreateAccount(PersistedAccountData data) => store.CreateAccount(data);
+
+        public void UpdateAccount(PersistedAccountData data) => store.UpdateAccount(data);
+    }
+
     private DateTime Now => _time.GetUtcNow().UtcDateTime;
 
     private MatchmakingQueue CoopQueue() => MakeQueue(GameType.Coop, false);
@@ -125,7 +130,7 @@ public class MatchmakingQueueTest : EvosTest
     {
         foreach (long member in members)
         {
-            _accounts[member] = TestAccountHelper.MakeAccount(member, $"queue{member}", 1500, 0, "elo");
+            _accountDao.CreateAccount(TestAccountHelper.MakeAccount(member, $"queue{member}", 1500, 0, "elo"));
         }
         _groups.CreateGroup(members[0]);
         long groupId = _groups.GetGroupID(members[0]);
@@ -329,7 +334,7 @@ public class MatchmakingQueueTest : EvosTest
         GroupInfo group = MakeGroup(Mask(queue, SingleGroupVsBots), A);
         Enqueue(queue, group);
         GroupInfo other = MakeGroup(Mask(queue, SingleGroupVsBots), B);
-        _onNextAccountRead = () => _groups.JoinGroup(other.GroupId, A);
+        _accountDao.OnNextRead = () => _groups.JoinGroup(other.GroupId, A);
 
         queue.Update();
 
@@ -391,7 +396,7 @@ public class MatchmakingQueueTest : EvosTest
     {
         MatchmakingQueue queue = PvPQueue();
         GroupInfo group = MakeGroup(0, A);
-        _accounts[A].AccountComponent.SetIsVip(true);
+        _accountDao.GetAccount(A).AccountComponent.SetIsVip(true);
         ushort selected = Mask(queue, Asymmetric2Deathmatch);
 
         Assert.Equal(selected, queue.FilterSubTypeMask(group, selected));

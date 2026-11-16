@@ -3,6 +3,7 @@ using CentralServer.LobbyServer.Group;
 using CentralServer.LobbyServer.Matchmaking;
 using EvoS.Framework;
 using EvoS.Framework.Constants.Enums;
+using EvoS.Framework.DataAccess;
 using EvoS.Framework.DataAccess.Daos;
 using EvoS.Framework.Misc;
 using EvoS.Framework.Network.Static;
@@ -15,8 +16,8 @@ namespace Tests;
 
 /// <summary>
 /// Tests for how queue blocks and parole run out, each on a <see cref="QueuePenaltyManager"/> of its own with a fake
-/// clock, accounts kept by the test and a <see cref="RecordingClientNotifier"/>, so that they share no state with
-/// other tests. The leaver is in no group.
+/// clock, an in-memory account store of its own (<see cref="DB.CreateInMemory"/>) and a
+/// <see cref="RecordingClientNotifier"/>, so that they share no state with other tests. The leaver is in no group.
 /// </summary>
 public class QueuePenaltyClockTest : EvosTest
 {
@@ -24,24 +25,20 @@ public class QueuePenaltyClockTest : EvosTest
     private const long Stayer = 2;
 
     private readonly FakeTimeProvider _time = new(new DateTimeOffset(2026, 1, 1, 12, 0, 0, TimeSpan.Zero));
-    private readonly Dictionary<long, PersistedAccountData> _accounts = new();
+    private readonly AccountDao _accounts = DB.CreateInMemory().AccountDao;
     private readonly IQueuePenaltyManager _penalties;
     private readonly List<long> _blocksApplied = [];
 
     public QueuePenaltyClockTest(ITestOutputHelper output) : base(output)
     {
-        var accounts = new Mock<AccountDao>();
-        accounts
-            .Setup(dao => dao.GetAccount(It.IsAny<long>()))
-            .Returns((long accountId) => _accounts.GetValueOrDefault(accountId));
-        _accounts.Add(Leaver, new PersistedAccountData
+        _accounts.CreateAccount(new PersistedAccountData
         {
             AccountId = Leaver,
             Handle = "TestLeaver#1",
             UserName = "TestLeaver",
             AdminComponent = new AdminComponent(),
         });
-        _penalties = new QueuePenaltyManager(accounts.Object, Mock.Of<IGroupRegistry>(), new RecordingClientNotifier(), _time);
+        _penalties = new QueuePenaltyManager(_accounts, Mock.Of<IGroupRegistry>(), new RecordingClientNotifier(), _time);
         _penalties.QueueBlockApplied += _blocksApplied.Add;
     }
 
@@ -65,7 +62,7 @@ public class QueuePenaltyClockTest : EvosTest
 
     private DateTime Now => _time.GetUtcNow().UtcDateTime;
 
-    private QueuePenalties Penalties() => _accounts[Leaver].AdminComponent.ActiveQueuePenalties[GameType.PvP];
+    private QueuePenalties Penalties() => _accounts.GetAccount(Leaver).AdminComponent.ActiveQueuePenalties[GameType.PvP];
 
     private LeftMatch LeaveMatch()
     {

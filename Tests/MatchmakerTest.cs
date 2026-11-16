@@ -1,8 +1,8 @@
 using CentralServer.LobbyServer.Matchmaking;
+using EvoS.Framework.DataAccess;
 using EvoS.Framework.DataAccess.Daos;
 using EvoS.Framework.Network.Static;
 using log4net;
-using Moq;
 using Tests.Lib;
 using Xunit.Abstractions;
 
@@ -247,7 +247,7 @@ public class MatchmakerTest : EvosTest
         remoteAccount.AccountComponent.LastRemoteCharacters = [CharacterType.None];
         Dictionary<long, PersistedAccountData> accounts = new(Accounts) { { 23, remoteAccount } };
         Matchmaker matchmaker = new MatchmakerRanked(
-            MockAccountDao(accounts),
+            AccountDaoWith(accounts),
             GameType.PvP,
             new GameSubType
             {
@@ -278,7 +278,7 @@ public class MatchmakerTest : EvosTest
     [Fact]
     public void TestFifo()
     {
-        AccountDao dao = MockAccountDao(Accounts);
+        AccountDao dao = AccountDaoWith(Accounts);
         Matchmaker matchmaker = new MatchmakerFifo(
             dao,
             GameType.PvP,
@@ -295,7 +295,7 @@ public class MatchmakerTest : EvosTest
     [Fact]
     public void TestSingleGroupFifo()
     {
-        AccountDao dao = MockAccountDao(Accounts);
+        AccountDao dao = AccountDaoWith(Accounts);
         Matchmaker matchmaker = new MatchmakerSingleGroup(
             dao,
             GameType.PvP,
@@ -329,7 +329,7 @@ public class MatchmakerTest : EvosTest
 
     private static Matchmaker MakeMatchmaker(MatchmakingConfiguration conf)
     {
-        AccountDao dao = MockAccountDao(Accounts);
+        AccountDao dao = AccountDaoWith(Accounts);
         Matchmaker matchmaker = new MatchmakerRanked(
             dao,
             GameType.PvP,
@@ -361,13 +361,15 @@ public class MatchmakerTest : EvosTest
         };
     }
 
-    private static AccountDao MockAccountDao(Dictionary<long, PersistedAccountData> accounts)
+    // An in-memory account store of the test's own with these accounts
+    private static AccountDao AccountDaoWith(Dictionary<long, PersistedAccountData> accounts)
     {
-        var mock = new Mock<AccountDao>();
-        mock
-            .Setup(dao => dao.GetAccount(It.IsAny<long>()))
-            .Returns((long accId) => accounts[accId]);
-        return mock.Object;
+        AccountDao dao = DB.CreateInMemory().AccountDao;
+        foreach (PersistedAccountData account in accounts.Values)
+        {
+            dao.CreateAccount(account);
+        }
+        return dao;
     }
 
     private static PersistedAccountData MakeAccount(long accId, string username, float elo, int eloConfidenceLevel)
