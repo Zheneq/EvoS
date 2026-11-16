@@ -1,9 +1,11 @@
+using System.Reflection;
 using CentralServer;
 using CentralServer.LobbyServer;
 using CentralServer.LobbyServer.Group;
 using CentralServer.LobbyServer.Matchmaking;
 using CentralServer.LobbyServer.Session;
 using EvoS.Framework.DataAccess;
+using EvoS.Framework.DataAccess.Daos;
 using Microsoft.Extensions.DependencyInjection;
 using Tests.Lib;
 using Xunit.Abstractions;
@@ -26,6 +28,27 @@ public class LobbyServicesTest(ITestOutputHelper output) : EvosTest(output)
 
         Assert.NotNull(services.GetRequiredService<LobbyServerProtocol>());
         Assert.NotNull(services.GetRequiredService<IQueuePriorityManager>());
+    }
+
+    // Every DAO DB has comes from the set the container was given, and a set of a test's own shares nothing with
+    // DB.Get()
+    [Fact]
+    public void Daos_ComeFromTheGivenSet()
+    {
+        DB db = DB.CreateInMemory();
+        using ServiceProvider services = new ServiceCollection().AddLobbyServices(db).BuildServiceProvider();
+
+        FieldInfo[] daos = typeof(DB).GetFields(BindingFlags.Public | BindingFlags.Instance);
+        Assert.Equal(12, daos.Length);
+        foreach (FieldInfo dao in daos)
+        {
+            Assert.Same(dao.GetValue(db), services.GetRequiredService(dao.FieldType));
+        }
+
+        long accountId = TestIds.Next();
+        services.GetRequiredService<AccountDao>()
+            .CreateAccount(TestAccountHelper.MakeAccount(accountId, $"services{accountId}", 1500, 0, "elo"));
+        Assert.Null(DB.Get().AccountDao.GetAccount(accountId));
     }
 
     // The pre-initialized GroupManager listens to the pre-initialized SessionManager, the container's to the

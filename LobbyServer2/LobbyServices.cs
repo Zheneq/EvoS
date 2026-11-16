@@ -13,12 +13,11 @@ namespace CentralServer;
 
 public static class LobbyServices
 {
-    public static IServiceCollection AddLobbyServices(this IServiceCollection services)
+    // db: the DAO set the services use; DB.Get() unless a test passes its own (DB.CreateInMemory())
+    public static IServiceCollection AddLobbyServices(this IServiceCollection services, DB db = null)
     {
         int first = services.Count;
-        // DB still creates the DAOs; the container hands out the same instances
-        services.AddSingleton(_ => DB.Get().AccountDao);
-        services.AddSingleton(_ => DB.Get().MatchHistoryDao);
+        services.AddDaos(db);
         services.AddSingleton(TimeProvider.System);
         services.AddSingleton<ISessionRegistry, SessionManager>();
         services.AddSingleton<IGroupRegistry, GroupManager>();
@@ -38,6 +37,25 @@ public static class LobbyServices
             .ToArray();
         services.AddSingleton(new LobbySingletons(singletons));
         return services;
+    }
+
+    // DB still creates the DAOs; the container hands out the same instances. DB.Get() is called when a DAO is first
+    // resolved, not here, so that building the service collection does not open the database.
+    private static void AddDaos(this IServiceCollection services, DB db)
+    {
+        DB Daos() => db ?? DB.Get();
+        services.AddSingleton(_ => Daos().AccountDao);
+        services.AddSingleton(_ => Daos().LoginDao);
+        services.AddSingleton(_ => Daos().MatchHistoryDao);
+        services.AddSingleton(_ => Daos().RegistrationCodeDao);
+        services.AddSingleton(_ => Daos().AdminMessageDao);
+        services.AddSingleton(_ => Daos().MiscDao);
+        services.AddSingleton(_ => Daos().UserFeedbackDao);
+        services.AddSingleton(_ => Daos().ChatHistoryDao);
+        services.AddSingleton(_ => Daos().ClientErrorDao);
+        services.AddSingleton(_ => Daos().ClientErrorReportDao);
+        services.AddSingleton(_ => Daos().UserMetadataDao);
+        services.AddSingleton(_ => Daos().GameServerKeyDao);
     }
 
     // Creates every singleton AddLobbyServices registers. Some of them subscribe to other services' events in their
