@@ -66,10 +66,12 @@ public interface IGroupRegistry
     ushort GetGroupSubTypeMask(GroupInfo groupInfo);
 
     /// <summary>
-    /// Sets <see cref="GroupInfo.SelectedGameType"/> of the account's group, raising <see cref="OnGameTypeChanged"/>
-    /// if it is a different one.
+    /// Sets <see cref="GroupInfo.SelectedGameType"/> of the group the account leads, raising
+    /// <see cref="OnGameTypeChanged"/> if it is a different one. False, and nothing changes, if they lead no group:
+    /// leadership is checked under <see cref="Lock"/>, since a player may join another group (a leader accepting
+    /// their join request moves them) right after a caller has checked it.
     /// </summary>
-    void SetGameType(long accountId, GameType gameType);
+    bool SetGameType(long accountId, GameType gameType);
 
     /// <summary>
     /// Sets the account's ready flag in their group. Leaving the group clears it, and so does disconnecting,

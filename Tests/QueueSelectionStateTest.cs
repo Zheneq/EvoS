@@ -247,6 +247,23 @@ public class QueueSelectionStateTest(ITestOutputHelper output) : EvosTest(output
         Assert.Equal(GroupInfo.DefaultGameType, group.SelectedGameType);
     }
 
+    // The handlers check leadership before they call SetGameType, and a player may have joined another group in
+    // between (a leader accepting their join request moves them), so SetGameType checks it again under the lock
+    [Fact]
+    public void SetGameType_ByMember_RejectedAndGroupKeepsItsGameType()
+    {
+        long leader = MakeAccount(9_300_191);
+        long member = MakeAccount(9_300_192);
+        _lobby.Groups.CreateGroup(leader);
+        GroupInfo group = FormGroup(leader, member);
+
+        Assert.False(_lobby.Groups.SetGameType(member, GameType.Coop));
+
+        Assert.Equal(GroupInfo.DefaultGameType, group.SelectedGameType);
+        Assert.True(_lobby.Groups.SetGameType(leader, GameType.Coop));
+        Assert.Equal(GameType.Coop, group.SelectedGameType);
+    }
+
     [Fact]
     public void MemberLeaves_SoloGroupHasGroupsGameType()
     {

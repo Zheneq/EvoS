@@ -123,7 +123,7 @@ namespace CentralServer.LobbyServer.Group
 
         // ---- Queue selection and ready state (instance only, nothing calls them statically) ----
 
-        public void SetGameType(long accountId, GameType gameType)
+        public bool SetGameType(long accountId, GameType gameType)
         {
             GroupInfo group;
             lock (_lock)
@@ -131,18 +131,24 @@ namespace CentralServer.LobbyServer.Group
                 if (!PlayerToGroup.TryGetValue(accountId, out long groupId))
                 {
                     log.Warn($"Player {accountId} attempted to select {gameType} while not being in a group");
-                    return;
+                    return false;
                 }
 
                 group = ActiveGroups[groupId];
+                if (!group.IsLeader(accountId))
+                {
+                    log.Info($"Player {accountId} attempted to select {gameType} for group {groupId} they do not lead");
+                    return false;
+                }
                 if (group.SelectedGameType == gameType)
                 {
-                    return;
+                    return true;
                 }
                 group.SelectedGameType = gameType;
             }
 
             OnGameTypeChanged?.Invoke(group);
+            return true;
         }
 
         public void SetReady(long accountId, bool ready)

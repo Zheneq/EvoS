@@ -560,8 +560,8 @@ public class GroupModule : ILobbyModule
 
     private void HandlePlayerGroupInfoUpdateRequest(PlayerGroupInfoUpdateRequest request)
     {
-        GroupInfo group = _groupRegistry.GetPlayerGroup(_conn.AccountId);
-        if (!group.IsLeader(_conn.AccountId))
+        // Checks the leadership under the group registry's lock
+        if (!_groupRegistry.SetGameType(_conn.AccountId, request.GameType))
         {
             _conn.Send(new PlayerGroupInfoUpdateResponse
             {
@@ -571,8 +571,6 @@ public class GroupModule : ILobbyModule
             });
             return;
         }
-
-        _groupRegistry.SetGameType(_conn.AccountId, request.GameType);
 
         _conn.Send(new PlayerGroupInfoUpdateResponse
         {

@@ -127,6 +127,7 @@ public class CharacterModule : ILobbyModule
 
             if (_groupRegistry.GetPlayerGroup(_conn.AccountId).IsSolo() && request.GameType != null && request.GameType.HasValue)
             {
+                // Applies only if they still lead their group: they may have joined one since
                 _matchmaking.SetGameType(request.GameType.Value);
             }
 
