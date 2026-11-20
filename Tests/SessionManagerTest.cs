@@ -227,6 +227,59 @@ public class SessionManagerTest(ITestOutputHelper output) : EvosTest(output)
         Assert.Equal(1, conn.CloseConnectionCalls);
     }
 
+    // The session is already gone when OnSessionEnded is raised, so a handler that fails is logged and the rest of
+    // the teardown goes on: the other handlers, recording the logout, closing the connection, the login that killed
+    // the session
+    private List<long> RecordSessionsEndedAfterFailingHandler()
+    {
+        ((ISessionRegistry)_sessions).OnSessionEnded += _ => throw new InvalidOperationException("handler failed");
+        return RecordSessionsEnded();
+    }
+
+    [Fact]
+    public void Disconnect_HandlerThrows_StillEndsSessionAndRecordsLogout()
+    {
+        long accountId = MakeAccount(9_100_013);
+        RecordingClientConnection conn = Login(_sessions, accountId);
+        long sessionToken = ((ISessionRegistry)_sessions).GetSessionInfo(accountId)!.SessionToken;
+        List<long> ended = RecordSessionsEndedAfterFailingHandler();
+        using LogCapture log = new();
+
+        ((ISessionRegistry)_sessions).OnPlayerDisconnect(conn);
+
+        Assert.Equal(new[] { accountId }, ended);
+        Assert.Null(((ISessionRegistry)_sessions).GetClientConnection(accountId));
+        Assert.Equal($"{sessionToken}", DB.Get().AccountDao.GetAccount(accountId).AdminComponent.LastLogoutSessionToken);
+        Assert.Single(log.ErrorsAbout(accountId));
+    }
+
+    [Fact]
+    public void Relogin_HandlerThrows_StillClosesPreviousConnectionAndLogsIn()
+    {
+        long accountId = MakeAccount(9_100_014);
+        RecordingClientConnection oldConn = Login(_sessions, accountId);
+        List<long> ended = RecordSessionsEndedAfterFailingHandler();
+
+        RecordingClientConnection newConn = Login(_sessions, accountId);
+
+        Assert.Equal(new[] { accountId }, ended);
+        Assert.Equal(1, oldConn.CloseConnectionCalls);
+        Assert.Same(newConn, ((ISessionRegistry)_sessions).GetClientConnection(accountId));
+    }
+
+    [Fact]
+    public void KillSession_HandlerThrows_StillClosesConnection()
+    {
+        long accountId = MakeAccount(9_100_015);
+        RecordingClientConnection conn = Login(_sessions, accountId);
+        List<long> ended = RecordSessionsEndedAfterFailingHandler();
+
+        Assert.NotNull(((ISessionRegistry)_sessions).KillSession(accountId));
+
+        Assert.Equal(new[] { accountId }, ended);
+        Assert.Equal(1, conn.CloseConnectionCalls);
+    }
+
     // ---- Metrics ----
 
     [Fact]

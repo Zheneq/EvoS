@@ -18,7 +18,9 @@ public interface ISessionRegistry
     /// <summary>
     /// A player's session has ended: their connection closed (<see cref="OnPlayerDisconnect"/>) or the session was
     /// killed (<see cref="KillSession"/>, which a new login does as well). The player is already offline. Not raised
-    /// when a connection that no longer holds the session closes. Raised under the session lock.
+    /// when a connection that no longer holds the session closes. Raised under the session lock, so that a new
+    /// session cannot start before the end of the previous one is handled. A handler that throws is logged; the
+    /// other handlers and the rest of the teardown still run.
     /// </summary>
     event Action<long> OnSessionEnded;
 

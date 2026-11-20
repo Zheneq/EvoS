@@ -252,7 +252,7 @@ namespace CentralServer.LobbyServer.Session
                     if (SessionInfos.TryRemove(client.AccountId, out SessionInfo disconnectedSession))
                     {
                         DisconnectedSessionInfos.TryAdd(client.AccountId, new DisconnectedSessionInfo(disconnectedSession.session, DateTime.Now));
-                        OnSessionEnded?.Invoke(client.AccountId);
+                        RaiseSessionEnded(client.AccountId);
                         // TODO: this sends to every player even if its in game and the disconnected player is not
                         //client.Broadcast(new ChatNotification() { Text = $"{client.UserName} disconnected", ConsoleMessageType = ConsoleMessageType.SystemMessage });
                     }
@@ -396,11 +396,34 @@ namespace CentralServer.LobbyServer.Session
                 {
                     return null;
                 }
-                OnSessionEnded?.Invoke(accountId);
+                RaiseSessionEnded(accountId);
             }
 
             sessionInfo.conn?.CloseConnection();
             return sessionInfo.session;
+        }
+
+        // Under the session lock, once the session is out of SessionInfos. The session has ended whatever a handler
+        // does, so one that fails is logged, and the other handlers and the rest of the teardown still run.
+        private void RaiseSessionEnded(long accountId)
+        {
+            Action<long> handlers = OnSessionEnded;
+            if (handlers is null)
+            {
+                return;
+            }
+
+            foreach (Action<long> handler in handlers.GetInvocationList().Cast<Action<long>>())
+            {
+                try
+                {
+                    handler(accountId);
+                }
+                catch (Exception e)
+                {
+                    log.Error($"Failed to handle the end of the session of {accountId}", e);
+                }
+            }
         }
 
         private static long GenerateToken(string a)
