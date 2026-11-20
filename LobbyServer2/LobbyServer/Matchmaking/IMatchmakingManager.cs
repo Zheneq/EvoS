@@ -12,7 +12,12 @@ public interface IMatchmakingManager
     List<MatchmakingQueue> GetQueues();
     MatchmakingQueue GetQueue(GameType gameType);
     void Update();
-    bool AddGroupToQueue(GameType gameType, GroupInfo group);
+    /// <summary>
+    /// Queues the group for its <see cref="GroupInfo.SelectedGameType"/>, the one its sub types are filtered for.
+    /// False if it is not queued: a member has a queue penalty, there is no queue for the game type (both reset the
+    /// group's ready state), or it is queued already.
+    /// </summary>
+    bool AddGroupToQueue(GroupInfo group);
     bool RemoveGroupFromQueue(GroupInfo group, bool suppressWarnings = false);
     bool IsQueued(GroupInfo group);
     Task StartGameAsync(List<MatchPlayerData> teamA, List<MatchPlayerData> teamB,

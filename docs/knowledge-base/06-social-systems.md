@@ -47,8 +47,9 @@ each member's connection):
   or by a solo player (`PlayerInfoUpdateRequest`). `SetGameType` checks under the lock that the
   player leads their group, since a leader accepting their join request may have moved them
   into another group after the handler's check; a change raises
-  `IGroupRegistry.OnGameTypeChanged`, on which matchmaking filters the group's sub types
-  again (doc 05). A session starts with `PvP`. A player who
+  `IGroupRegistry.OnGameTypeChanged`, on which matchmaking takes the group out of the queue
+  and filters its sub types again (doc 05). A leader's request to join a queue sets the
+  group's game type to the queue's. A session starts with `PvP`. A player who
   leaves a group, or is kicked, continues with that group's game type in their new solo
   group. A player in no group (offline) has `GameType.None`.
 - **Ready flags** — per member on `GroupInfo`. Leaving the group clears the flag; a

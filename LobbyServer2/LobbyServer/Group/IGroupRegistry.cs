@@ -17,7 +17,7 @@ public interface IGroupRegistry
 
     /// <summary>
     /// A group's <see cref="GroupInfo.SelectedGameType"/> changed, so its sub types are the leader's for the new
-    /// game type. Not raised under <see cref="Lock"/>.
+    /// game type, and whatever it was queued for no longer applies. Not raised under <see cref="Lock"/>.
     /// </summary>
     event Action<GroupInfo> OnGameTypeChanged;
 

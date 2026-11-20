@@ -57,6 +57,14 @@ public class MatchmakingModule : ILobbyModule
                 return;
             }
 
+            // Queueable game types include some the server has no queue for, e.g. Ranked
+            if (_matchmakingManager.GetQueue(request.GameType) is null)
+            {
+                log.Warn($"{_conn.UserName} attempted to join {request.GameType} queue, which does not exist");
+                _conn.Send(new JoinMatchmakingQueueResponse { Success = false, ResponseId = request.RequestId });
+                return;
+            }
+
             foreach (long groupMember in group.Members)
             {
                 LocalizationPayload failure = _queuePenalties.CheckQueuePenalties(groupMember, request.GameType, _conn.AccountId);
@@ -67,8 +75,18 @@ public class MatchmakingModule : ILobbyModule
                 }
             }
 
+            // The client's game type select screen sends the game type clicked, which need not be the group's. The
+            // group takes it, so that it waits in the queue of its own game type with sub types filtered for that.
+            if (!_groupRegistry.SetGameType(_conn.AccountId, request.GameType))
+            {
+                log.Warn($"{_conn.UserName} attempted to join {request.GameType} queue " +
+                         $"while no longer being the leader of their group");
+                _conn.Send(new JoinMatchmakingQueueResponse { Success = false, ResponseId = request.RequestId });
+                return;
+            }
+
             _groupRegistry.SetReady(_conn.AccountId, true);
-            _matchmakingManager.AddGroupToQueue(request.GameType, group);
+            _matchmakingManager.AddGroupToQueue(group);
             _conn.Send(new JoinMatchmakingQueueResponse { Success = true, ResponseId = request.RequestId });
         }
         catch (Exception e)
@@ -212,7 +230,7 @@ public class MatchmakingModule : ILobbyModule
                 // e.g. Practice: the client sends a CreateGameRequest once its ready state is acknowledged
                 return;
             }
-            _matchmakingManager.AddGroupToQueue(gameType, group);
+            _matchmakingManager.AddGroupToQueue(group);
         }
         else if (!allAreReady && isGroupQueued)
         {

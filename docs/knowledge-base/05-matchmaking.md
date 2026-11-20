@@ -25,8 +25,12 @@ Elo, and apply queue penalties (dodging, leaving) and priorities.
 1. Client ready-up → `HandleJoinMatchmakingQueueRequest` → `MatchmakingManager.AddGroupToQueue`
    (penalty check is re-done here as the single choke point) → notifications to group members.
    A group also queues when every member has set their ready flag (`SetContextualReadyState`
-   → `UpdateGroupReadyState`), for the group's `SelectedGameType`, and leaves the queue when
-   one unreadies. Game type, ready flags and requested masks are kept by the group manager
+   → `UpdateGroupReadyState`), and leaves the queue when one unreadies. Either way it queues
+   for its `SelectedGameType`, the game type its sub types are filtered for: the request's
+   game type (which the client's game type select screen sets to the one clicked) becomes the
+   group's first, and a request for a game type with no queue (e.g. Ranked, which is
+   queueable) is rejected. A group whose game type changes leaves the queue, as when its
+   members change. Game type, ready flags and requested masks are kept by the group manager
    (doc 06).
 2. Every tick: `MatchmakingQueue.Update()` → `TryMatch`, only while the host is `Enabled`
    (otherwise the queue keeps its groups):

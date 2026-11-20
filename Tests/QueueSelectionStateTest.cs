@@ -376,6 +376,97 @@ public class QueueSelectionStateTest(ITestOutputHelper output) : EvosTest(output
         }
     }
 
+    private JoinMatchmakingQueueResponse JoinQueue(RecordingClientConnection conn, GameType gameType)
+    {
+        CapturingRegistry registry = new();
+        _lobby.MatchmakingModule(conn).Register(registry);
+        registry.Dispatch(new JoinMatchmakingQueueRequest { GameType = gameType, RequestId = 1 });
+        return conn.Sent.OfType<JoinMatchmakingQueueResponse>().Single();
+    }
+
+    // The client's game type select screen joins the queue of the game type clicked, whatever the group's is. The
+    // group takes it, so that it is in the queue of its own game type, with the sub types its leader selected for
+    // it: here vs bots, which in the PvP selection's place would have been the first Coop sub type, vs humans.
+    [Fact]
+    public void JoinQueueRequest_ForAnotherGameType_GroupTakesIt()
+    {
+        long accountId = MakeAccount(9_300_201);
+        RecordingClientConnection conn = Login(accountId);
+        GroupInfo group = _lobby.Groups.GetPlayerGroup(accountId);
+        Assert.Equal(GameType.PvP, group.SelectedGameType);
+        ushort vsBots = 1 << 1; // SingleGroupVsBots, the second Coop sub type
+        SelectSubTypes(conn, GameType.Coop, vsBots);
+        try
+        {
+            Assert.True(JoinQueue(conn, GameType.Coop).Success);
+
+            Assert.Equal(GameType.Coop, group.SelectedGameType);
+            Assert.True(_lobby.Matchmaking.GetQueue(GameType.Coop).IsQueued(group.GroupId));
+            Assert.False(_lobby.Matchmaking.GetQueue(GameType.PvP).IsQueued(group.GroupId));
+            Assert.Equal(vsBots, group.SubTypeMask);
+        }
+        finally
+        {
+            _lobby.Matchmaking.RemoveGroupFromQueue(group, true);
+        }
+    }
+
+    // Ranked is a queueable game type, but the server has no queue for it
+    [Fact]
+    public void JoinQueueRequest_GameTypeWithoutQueue_RejectedAndGameTypeKept()
+    {
+        long accountId = MakeAccount(9_300_211);
+        RecordingClientConnection conn = Login(accountId);
+        GroupInfo group = _lobby.Groups.GetPlayerGroup(accountId);
+
+        Assert.False(JoinQueue(conn, GameType.Ranked).Success);
+
+        Assert.Equal(GameType.PvP, group.SelectedGameType);
+        Assert.False(_lobby.Matchmaking.IsQueued(group));
+        Assert.False(group.IsReady(accountId));
+    }
+
+    // Practice has no queue. The client selects it, readies up the way ClientGameManager.UpdateReadyState does (the
+    // ready state and bot difficulties, with the game type the client shows, as in every PlayerInfoUpdateRequest),
+    // and once that is acknowledged sends a CreateGameRequest (PracticeManager). Readying up leaves the player ready
+    // and the group out of every queue.
+    [Fact]
+    public void PracticeReadyUp_ReadyAndNotQueued()
+    {
+        long accountId = MakeAccount(9_300_221);
+        RecordingClientConnection conn = Login(accountId);
+        GroupInfo group = _lobby.Groups.GetPlayerGroup(accountId);
+        CapturingRegistry registry = new();
+        _lobby.CharacterModule(conn).Register(registry);
+        using LogCapture log = new();
+
+        registry.Dispatch(new PlayerInfoUpdateRequest
+        {
+            RequestId = 1,
+            PlayerInfoUpdate = new LobbyPlayerInfoUpdate { CharacterType = CharacterType.Archer },
+            GameType = GameType.Practice
+        });
+        registry.Dispatch(new PlayerInfoUpdateRequest
+        {
+            RequestId = 2,
+            PlayerInfoUpdate = new LobbyPlayerInfoUpdate
+            {
+                ContextualReadyState = new ContextualReadyState { ReadyState = ReadyState.Ready },
+                AllyDifficulty = BotDifficulty.Medium,
+                EnemyDifficulty = BotDifficulty.Medium
+            },
+            GameType = GameType.Practice
+        });
+
+        Assert.Equal(GameType.Practice, group.SelectedGameType);
+        Assert.True(group.IsReady(accountId));
+        Assert.False(_lobby.Matchmaking.IsQueued(group));
+        List<PlayerInfoUpdateResponse> responses = conn.Sent.OfType<PlayerInfoUpdateResponse>().ToList();
+        Assert.Equal(2, responses.Count);
+        Assert.All(responses, response => Assert.True(response.Success));
+        Assert.Empty(log.ErrorsAbout(accountId));
+    }
+
     // What LobbyServerProtocol.HandleClose does: the session is kept as disconnected, and its end takes the player
     // out of their group
     [Fact]

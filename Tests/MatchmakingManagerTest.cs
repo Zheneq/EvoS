@@ -90,7 +90,7 @@ public class MatchmakingManagerTest : EvosTest
         LocalizationPayload blocked = LocalizationPayload.Create("QueueDodgerPenaltyAppliedToGroupmate", "Matchmaking");
         _penalties.Setup(penalties => penalties.CheckQueuePenalties(B, GameType.PvP, A)).Returns(blocked);
 
-        Assert.False(_matchmaking.AddGroupToQueue(GameType.PvP, group));
+        Assert.False(_matchmaking.AddGroupToQueue(group));
 
         Assert.False(_matchmaking.IsQueued(group));
         Assert.Equal(new[] { (A, blocked) }, _notifier.SystemMessages);
@@ -105,7 +105,7 @@ public class MatchmakingManagerTest : EvosTest
         GroupInfo group = MakeGroup(A, B);
         _groups.SetRequestedSubTypeMask(A, GameType.PvP, PvPMask(Deathmatch, RankedCustom, AllFourCharacters));
 
-        Assert.True(_matchmaking.AddGroupToQueue(GameType.PvP, group));
+        Assert.True(_matchmaking.AddGroupToQueue(group));
 
         Assert.True(_matchmaking.IsQueued(group));
         foreach (long member in new[] { A, B })
@@ -130,7 +130,7 @@ public class MatchmakingManagerTest : EvosTest
     public void RemoveGroupFromQueue_TellsMembersTheyLeft()
     {
         GroupInfo group = MakeGroup(A, B);
-        Assert.True(_matchmaking.AddGroupToQueue(GameType.PvP, group));
+        Assert.True(_matchmaking.AddGroupToQueue(group));
         _notifier.ClearRecorded();
 
         Assert.True(_matchmaking.RemoveGroupFromQueue(group));
@@ -165,7 +165,7 @@ public class MatchmakingManagerTest : EvosTest
     {
         GroupInfo group = MakeGroup(A);
         MakeGroup(B);
-        Assert.True(_matchmaking.AddGroupToQueue(GameType.PvP, group));
+        Assert.True(_matchmaking.AddGroupToQueue(group));
 
         _groups.JoinGroup(group.GroupId, B);
 
@@ -176,7 +176,7 @@ public class MatchmakingManagerTest : EvosTest
     public void QueuedGroup_MemberLeaves_LeavesQueue()
     {
         GroupInfo group = MakeGroup(A, B);
-        Assert.True(_matchmaking.AddGroupToQueue(GameType.PvP, group));
+        Assert.True(_matchmaking.AddGroupToQueue(group));
 
         _groups.CreateGroup(B);
 
@@ -187,7 +187,7 @@ public class MatchmakingManagerTest : EvosTest
     public void QueuedGroup_LeaderPromotesMember_LeavesQueueAndResetsReadyState()
     {
         GroupInfo group = MakeGroup(A, B);
-        Assert.True(_matchmaking.AddGroupToQueue(GameType.PvP, group));
+        Assert.True(_matchmaking.AddGroupToQueue(group));
         _notifier.ClearRecorded();
 
         Assert.True(_groups.PromoteMember(group, B));
@@ -200,11 +200,38 @@ public class MatchmakingManagerTest : EvosTest
     public void QueuedGroup_MemberBlocked_LeavesQueue()
     {
         GroupInfo group = MakeGroup(A, B);
-        Assert.True(_matchmaking.AddGroupToQueue(GameType.PvP, group));
+        Assert.True(_matchmaking.AddGroupToQueue(group));
 
         _penalties.Raise(penalties => penalties.QueueBlockApplied += null, B);
 
         Assert.False(_matchmaking.IsQueued(group));
+    }
+
+    // Its sub type mask would be filtered for the new game type's queue while it waits in the old one's
+    [Fact]
+    public void QueuedGroup_GameTypeChanges_LeavesQueue()
+    {
+        GroupInfo group = MakeGroup(A, B);
+        Assert.True(_matchmaking.AddGroupToQueue(group));
+
+        Assert.True(_groups.SetGameType(A, GameType.Coop));
+
+        Assert.False(_matchmaking.IsQueued(group));
+    }
+
+    // Ranked is a queueable game type, but the manager has no queue for it. The group's ready state is reset, as when
+    // a member has a queue penalty, so that its members do not wait ready for a queue it is not in.
+    [Fact]
+    public void AddGroupToQueue_GameTypeWithoutQueue_NotQueuedAndReadyStateReset()
+    {
+        GroupInfo group = MakeGroup(A);
+        Assert.True(_groups.SetGameType(A, GameType.Ranked));
+        _notifier.ClearRecorded();
+
+        Assert.False(_matchmaking.AddGroupToQueue(group));
+
+        Assert.False(_matchmaking.IsQueued(group));
+        Assert.Equal(new[] { (A, true) }, _notifier.GroupRefreshes);
     }
 
     // ---- Sub type selection ----

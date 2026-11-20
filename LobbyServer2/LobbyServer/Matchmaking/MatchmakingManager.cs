@@ -55,7 +55,7 @@ namespace CentralServer.LobbyServer.Matchmaking
                 // { GameType.Custom, CreateQueue(GameType.Custom) }
             };
             groups.OnMembersChanged += UnqueueChangedGroup;
-            groups.OnGameTypeChanged += group => UpdateSelectedSubTypes(group);
+            groups.OnGameTypeChanged += UnqueueChangedGroup;
             penalties.QueueBlockApplied += UnqueueBlockedPlayer;
 
             MatchmakingQueue CreateQueue(GameType gameType, bool isRanked) =>
@@ -139,13 +139,18 @@ namespace CentralServer.LobbyServer.Matchmaking
             }
         }
 
-        /// <summary>
-        /// Adds a player to a queue
-        /// </summary>
-        /// <param name="gameType">selected gamemode</param>
-        /// <param name="group">group</param>
-        public bool AddGroupToQueue(GameType gameType, GroupInfo group)
+        /// <inheritdoc cref="IMatchmakingManager.AddGroupToQueue"/>
+        public bool AddGroupToQueue(GroupInfo group)
         {
+            GameType gameType = group.SelectedGameType;
+            // Queueable game types include some the server has no queue for, e.g. Ranked
+            if (!_queues.TryGetValue(gameType, out MatchmakingQueue queue))
+            {
+                log.Warn($"Group {group.GroupId} attempted to queue for {gameType}, which has no queue");
+                _notifier.BroadcastRefreshGroup(group.Leader, true);
+                return false;
+            }
+
             // Penalties are also checked in HandleJoinMatchmakingQueueRequest for a proper response payload,
             // but this is the only choke point for every path into the queue (e.g. group ready-up).
             foreach (long member in group.Members)
@@ -158,9 +163,6 @@ namespace CentralServer.LobbyServer.Matchmaking
                     return false;
                 }
             }
-
-            // Get the queue
-            MatchmakingQueue queue = _queues[gameType];
 
             // Add player to the queue
             LobbyMatchmakingQueueInfo info = queue.AddGroup(group.GroupId, out bool added);
@@ -262,7 +264,7 @@ namespace CentralServer.LobbyServer.Matchmaking
         }
 
         // Whatever the group was queued for no longer applies: it leaves the queue,
-        // and its sub types are filtered again for its new members or leader
+        // and its sub types are filtered again for its new members, leader or game type
         private void UnqueueChangedGroup(GroupInfo groupInfo)
         {
             RemoveGroupFromQueue(groupInfo, true);

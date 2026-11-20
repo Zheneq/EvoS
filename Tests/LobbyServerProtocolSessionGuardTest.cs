@@ -54,10 +54,11 @@ public class LobbyServerProtocolSessionGuardTest : EvosTest
         conn.RunConnection(new ScriptedWebSocket(messages), new DefaultHttpContext()).GetAwaiter().GetResult();
     }
 
-    private void VerifyQueued(Times times)
+    // A leader's request to leave the queue always reaches the matchmaking manager
+    private void VerifyLeftQueue(Times times)
     {
         _matchmaking.Verify(
-            matchmaking => matchmaking.AddGroupToQueue(It.IsAny<GameType>(), It.IsAny<GroupInfo>()),
+            matchmaking => matchmaking.RemoveGroupFromQueue(It.IsAny<GroupInfo>(), It.IsAny<bool>()),
             times);
     }
 
@@ -66,9 +67,9 @@ public class LobbyServerProtocolSessionGuardTest : EvosTest
     {
         LobbyServerProtocol conn = Registered(9_600_001);
 
-        Run(conn, new JoinMatchmakingQueueRequest { GameType = GameType.PvP, RequestId = 1 });
+        Run(conn, new LeaveMatchmakingQueueRequest { RequestId = 1 });
 
-        VerifyQueued(Times.Once());
+        VerifyLeftQueue(Times.Once());
     }
 
     // A newer connection holds the session: this one is about to close and must not act for the player any more
@@ -81,9 +82,9 @@ public class LobbyServerProtocolSessionGuardTest : EvosTest
             .Setup(sessions => sessions.GetClientConnection(accountId))
             .Returns(new RecordingClientConnection { AccountId = accountId });
 
-        Run(conn, new JoinMatchmakingQueueRequest { GameType = GameType.PvP, RequestId = 1 });
+        Run(conn, new LeaveMatchmakingQueueRequest { RequestId = 1 });
 
-        VerifyQueued(Times.Never());
+        VerifyLeftQueue(Times.Never());
     }
 
     // Before registering, the connection's account is 0: its handlers would act for that account
