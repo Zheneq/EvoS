@@ -155,9 +155,27 @@ namespace CentralServer.LobbyServer
                     MaxAge = TimeSpan.FromHours(1)
                 });
 
+        // Every handler but registration acts for the connection's account and expects it to be online (in a group,
+        // for one). A connection that has not registered, or whose session has ended or passed to a newer connection
+        // (it is about to close), must not act for the account, so its messages are dropped. Messages are handled one
+        // at a time, so those a client sends right after registering are handled once it is registered.
         void IHandlerRegistry.Register<T>(Action<T> handler)
         {
-            RegisterHandler<T>(handler);
+            if (typeof(T) == typeof(RegisterGameClientRequest))
+            {
+                RegisterHandler<T>(handler);
+                return;
+            }
+
+            RegisterHandler<T>(message =>
+            {
+                if (_sessionRegistry.GetClientConnection(AccountId) != this)
+                {
+                    log.Warn($"Dropped {typeof(T).Name}: the connection does not hold the session of {AccountId}");
+                    return;
+                }
+                handler(message);
+            });
         }
 
         public LobbyServerProtocol(

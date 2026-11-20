@@ -45,6 +45,9 @@
 - `Tests/Lib/ClosingWebSocket.cs` — a websocket the client closes at once:
   `RunConnection` over it runs a connection's open and close handlers, as for a client
   that connects and goes away.
+- `Tests/Lib/ScriptedWebSocket.cs` — a websocket over which the client sends the given
+  messages (serialized as on the wire), then closes it: `RunConnection` over it handles
+  them through the connection's real receive loop and dispatch.
 - `Tests/DataAccess/DbTestFramework.cs` — harness for DAO tests (Mongo-backed DAOs and
   cached decorators).
 
@@ -54,6 +57,7 @@
 |------|--------|---------|
 | `StoreModuleTest`, `AccountModuleTest`, `TelemetryModuleTest`, `FriendModuleTest`, `GroupModuleTest`, `MatchmakingModuleTest`, `CharacterModuleTest`, `GameLifecycleModuleTest` | lobby handler modules (doc 03) | module from `TestLobby` over a `RecordingClientConnection`, mock DAO mode. `GroupModuleTest`'s kick tests (the kicked player moves to a solo group and the others are told once; a player now in another group is not kicked) build the module over a `GroupManager` of their own with `FakeSessionRegistry` and `RecordingClientNotifier`; its tests of another player going offline mid-handler (an invitee, a join request's friend or their leader, a member's suggestion to the leader, an inviter answered) build it over Moq session and group registries set up in the state a disconnect leaves for a moment (connection gone and group not yet, or the reverse), with the invitee logged in to the global session manager, where `InviteRules` looks them up |
 | `LobbyHandlerRegistrationTest` | the set of message types the lobby handles (wire contract snapshot) | `TestLobby.Protocol()`: `LobbyServerProtocol` constructed without a socket |
+| `LobbyServerProtocolSessionGuardTest` | a connection's messages are handled while it holds its account's session, dropped once a newer connection holds it and before it registers, except the registration itself | own `LobbyServerProtocol` per test over a `ScriptedWebSocket`, Moq session registry and matchmaking manager, a `GroupManager` of its own |
 | `ConcreteConnectionUsageTest` | no field, property, parameter or return type outside `LobbyServer/Session` mentions `LobbyServerProtocol` (doc 12, B4); locals are not visible to it | reflection over the `CentralServer` assembly, with a fixture type that proves each kind of mention is found |
 | `InviteRulesTest` | checks shared by group and custom game invites | static rules, `RecordingClientConnection` |
 | `CustomGameInvitesTest` | pending invite bookkeeping | plain instance class |
