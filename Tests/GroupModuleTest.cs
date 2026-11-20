@@ -1,8 +1,12 @@
+using System.Net;
 using CentralServer.BridgeServer;
 using CentralServer.LobbyServer.Group;
 using CentralServer.LobbyServer.Session;
+using EvoS.Framework.Constants.Enums;
+using EvoS.Framework.DataAccess;
 using EvoS.Framework.DataAccess.Daos;
 using EvoS.Framework.Network.NetworkMessages;
+using EvoS.Framework.Network.Static;
 using EvoS.Framework.Network.WebSocket;
 using Moq;
 using Tests.Lib;
@@ -274,5 +278,164 @@ public class GroupModuleTest : EvosTest
         Assert.Equal(new[] { Leader, Member }, group.Members);
         Assert.Same(otherGroup, groups.GetPlayerGroup(Kicked));
         Assert.Empty(notifier.SystemMessages);
+    }
+
+    // ---- Another player going offline while the handler runs ----
+    // A disconnect takes the player's connection away, then their group (ISessionRegistry.OnSessionEnded), so a
+    // handler that found them a moment ago may find either one gone. The registries are mocks, set up in that state.
+
+    private readonly Mock<ISessionRegistry> _sessions = new();
+    private readonly Mock<IGroupRegistry> _groups = new();
+
+    // An account the handlers can read from the database
+    private static long MakeDbAccount()
+    {
+        long accountId = UniqueId();
+        DB.Get().AccountDao.CreateAccount(TestAccountHelper.MakeAccount(accountId, $"player{accountId}", 1500, 0, "elo"));
+        return accountId;
+    }
+
+    // The members' group as the mock group registry reports it, led by the first one
+    private GroupInfo MockGroup(params long[] members)
+    {
+        GroupInfo group = new GroupInfo(members[0]);
+        foreach (long member in members)
+        {
+            group.AddPlayer(member);
+            _groups.Setup(groups => groups.GetPlayerGroup(member)).Returns(group);
+        }
+        return group;
+    }
+
+    private CapturingRegistry MakeModuleOverMocks(RecordingClientConnection conn)
+    {
+        CapturingRegistry registry = new();
+        new GroupModule(conn, _sessions.Object, _groups.Object, Mock.Of<IGameRegistry>()).Register(registry);
+        return registry;
+    }
+
+    // Online in the global session manager, where InviteRules looks invitees up; returns the handle that finds them
+    private string LogInInvitee(long accountId)
+    {
+        DB.Get().LoginDao.Save(new LoginDao.LoginEntry
+        {
+            AccountId = accountId,
+            Username = $"player{accountId}",
+            Salt = "",
+            Hash = "",
+        });
+        LobbySessionInfo session = _lobby.Sessions.CreateSession(accountId, null, IPAddress.Loopback, hasLiveGame: false);
+        _lobby.Sessions.OnPlayerConnect(_lobby.Connect(accountId), new RegisterGameClientRequest
+        {
+            SessionInfo = new LobbySessionInfo { AccountId = accountId, SessionToken = session.SessionToken }
+        });
+        return $"player{accountId}#{accountId}";
+    }
+
+    // Online when the invite checks looked, out of their group when the handler looks it up
+    [Fact]
+    public void GroupInvite_InviteeWentOffline_PlayerNotFound()
+    {
+        long me = MakeDbAccount();
+        long invitee = MakeDbAccount();
+        string handle = LogInInvitee(invitee);
+        MockGroup(me);
+        RecordingClientConnection conn = _lobby.Connect(me);
+
+        MakeModuleOverMocks(conn).Dispatch(new GroupInviteRequest { FriendHandle = handle, RequestId = 1 });
+
+        GroupInviteResponse response = Assert.IsType<GroupInviteResponse>(Assert.Single(conn.Sent));
+        Assert.False(response.Success);
+        AssertLocalization(response.LocalizedFailure, "PlayerNotFound", "Invite");
+    }
+
+    // A member's invite is a suggestion to the leader, whose connection is gone while they are still in the group
+    [Fact]
+    public void GroupInvite_SuggestionToLeaderWhoWentOffline_LeaderLoggedOff()
+    {
+        long leader = MakeDbAccount();
+        long me = MakeDbAccount();
+        long invitee = MakeDbAccount();
+        string handle = LogInInvitee(invitee);
+        MockGroup(leader, me);
+        MockGroup(invitee);
+        RecordingClientConnection conn = _lobby.Connect(me);
+
+        MakeModuleOverMocks(conn).Dispatch(new GroupInviteRequest { FriendHandle = handle, RequestId = 1 });
+
+        GroupInviteResponse response = Assert.IsType<GroupInviteResponse>(Assert.Single(conn.Sent));
+        Assert.False(response.Success);
+        AssertLocalization(response.LocalizedFailure, "LeaderLoggedOff", "Invite");
+        _groups.Verify(
+            groups => groups.BroadcastSystemMessage(
+                It.IsAny<GroupInfo>(), It.IsAny<LocalizationPayload>(), It.IsAny<long>()),
+            Times.Never);
+    }
+
+    // Found by handle, out of their group when the handler looks it up
+    [Fact]
+    public void GroupJoin_FriendWentOffline_PlayerNotFound()
+    {
+        long me = MakeDbAccount();
+        long friend = MakeDbAccount();
+        MockGroup(me);
+        _sessions.Setup(sessions => sessions.GetOnlinePlayerByHandleOrUsername("friend#1")).Returns(friend);
+        RecordingClientConnection conn = _lobby.Connect(me);
+
+        MakeModuleOverMocks(conn).Dispatch(new GroupJoinRequest { FriendHandle = "friend#1", RequestId = 1 });
+
+        GroupJoinResponse response = Assert.IsType<GroupJoinResponse>(Assert.Single(conn.Sent));
+        Assert.False(response.Success);
+        AssertLocalization(response.LocalizedFailure, "PlayerNotFound", "Invite");
+    }
+
+    // The request goes to the leader of the friend's group, whose connection is gone while they are still in it
+    [Fact]
+    public void GroupJoin_FriendsLeaderWentOffline_LeaderLoggedOff()
+    {
+        long me = MakeDbAccount();
+        long leader = MakeDbAccount();
+        long friend = MakeDbAccount();
+        MockGroup(me);
+        MockGroup(leader, friend);
+        _sessions.Setup(sessions => sessions.GetOnlinePlayerByHandleOrUsername("friend#1")).Returns(friend);
+        _sessions.Setup(sessions => sessions.GetClientConnection(friend)).Returns(_lobby.Connect(friend));
+        RecordingClientConnection conn = _lobby.Connect(me);
+
+        MakeModuleOverMocks(conn).Dispatch(new GroupJoinRequest { FriendHandle = "friend#1", RequestId = 1 });
+
+        GroupJoinResponse response = Assert.IsType<GroupJoinResponse>(Assert.Single(conn.Sent));
+        Assert.False(response.Success);
+        AssertLocalization(response.LocalizedFailure, "LeaderLoggedOff", "Invite");
+        _groups.Verify(
+            groups => groups.CreateGroupRequest(
+                It.IsAny<long>(), It.IsAny<long>(), It.IsAny<long>(),
+                It.IsAny<GroupConfirmationRequest.JoinType>(), It.IsAny<TimeSpan>()),
+            Times.Never);
+    }
+
+    // The inviter's connection is still there, their group is gone already
+    [Fact]
+    public void GroupConfirmation_InviterWentOffline_CreatorOffline()
+    {
+        long inviter = UniqueId();
+        long me = UniqueId();
+        MockGroup(me);
+        _groups.Setup(groups => groups.PopGroupRequest(5)).Returns(new GroupRequestInfo(
+            5, inviter, me, inviter, GroupConfirmationRequest.JoinType.InviteToFormGroup, DateTime.UtcNow.AddMinutes(1)));
+        _sessions.Setup(sessions => sessions.GetClientConnection(inviter)).Returns(_lobby.Connect(inviter));
+        RecordingClientConnection conn = _lobby.Connect(me);
+
+        MakeModuleOverMocks(conn).Dispatch(new GroupConfirmationResponse
+        {
+            ConfirmationNumber = 5,
+            GroupId = inviter,
+            JoinerAccountId = me,
+            Acceptance = GroupInviteResponseType.PlayerAccepted,
+            RequestId = 1
+        });
+
+        AssertLocalization(Assert.Single(conn.SystemMessages), "FailedToJoinGroupError", "GroupInvite");
+        _groups.Verify(groups => groups.JoinGroup(It.IsAny<long>(), It.IsAny<long>()), Times.Never);
     }
 }

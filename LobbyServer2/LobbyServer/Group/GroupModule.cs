@@ -179,6 +179,14 @@ public class GroupModule : ILobbyModule
         }
 
         GroupInfo friendGroup = _groupRegistry.GetPlayerGroup(friendAccountId);
+        if (friendGroup is null) // went offline since CheckInvitee
+        {
+            log.Info($"{_conn.Handle} attempted to invite {request.FriendHandle} who is offline");
+            response.LocalizedFailure = GroupMessages.PlayerNotFound(request.FriendHandle);
+            _conn.Send(response);
+            return;
+        }
+
         if (!friendGroup.IsSolo())
         {
             log.Info($"{_conn.Handle} attempted to invite {request.FriendHandle} who is already in a group");
@@ -228,6 +236,15 @@ public class GroupModule : ILobbyModule
         else
         {
             IClientConnection leaderSession = _sessionRegistry.GetClientConnection(leaderAccount.AccountId);
+            if (leaderSession is null) // disconnecting: they leave the group once their session has ended
+            {
+                log.Info($"{_conn.Handle} suggested inviting {request.FriendHandle} to the group of "
+                         + $"{leaderAccount.Handle} who is offline");
+                response.LocalizedFailure = GroupMessages.LeaderLoggedOff;
+                _conn.Send(response);
+                return;
+            }
+
             leaderSession.Send(new GroupSuggestionRequest
             {
                 LeaderAccountId = group.Leader,
@@ -310,20 +327,21 @@ public class GroupModule : ILobbyModule
             return;
         }
 
+        // Found by handle above, but may have gone offline since, which takes them out of their group
         GroupInfo friendGroup = _groupRegistry.GetPlayerGroup(friendAccountId);
-        if (friendGroup.IsSolo())
+        IClientConnection friend = _sessionRegistry.GetClientConnection(friendAccountId);
+        if (friendGroup is null || friend is null) // offline
         {
-            log.Info($"{_conn.Handle} attempted to join {request.FriendHandle}'s ({friendAccountId}) group while they are solo.");
-            response.LocalizedFailure = GroupMessages.OtherPlayerNotInGroup(friendAccountId);
+            log.Info($"{_conn.Handle} attempted to join {request.FriendHandle}'s group who is offline");
+            response.LocalizedFailure = GroupMessages.PlayerNotFound(request.FriendHandle);
             _conn.Send(response);
             return;
         }
 
-        IClientConnection friend = _sessionRegistry.GetClientConnection(friendAccountId);
-        if (friend is null) // offline
+        if (friendGroup.IsSolo())
         {
-            log.Info($"{_conn.Handle} attempted to join {request.FriendHandle}'s group who is offline");
-            response.LocalizedFailure = GroupMessages.PlayerNotFound(request.FriendHandle);
+            log.Info($"{_conn.Handle} attempted to join {request.FriendHandle}'s ({friendAccountId}) group while they are solo.");
+            response.LocalizedFailure = GroupMessages.OtherPlayerNotInGroup(friendAccountId);
             _conn.Send(response);
             return;
         }
@@ -336,9 +354,19 @@ public class GroupModule : ILobbyModule
             return;
         }
 
+        // Read once, so that the request goes to the leader whose connection was checked
+        long friendGroupLeader = friendGroup.Leader;
+        IClientConnection leaderSession = _sessionRegistry.GetClientConnection(friendGroupLeader);
+        if (leaderSession is null) // disconnecting: they leave the group once their session has ended
+        {
+            log.Info($"{_conn.Handle} attempted to join {request.FriendHandle}'s group whose leader is offline");
+            response.LocalizedFailure = GroupMessages.LeaderLoggedOff;
+            _conn.Send(response);
+            return;
+        }
+
         TimeSpan expirationTime = LobbyConfiguration.GetGroupConfiguration().InviteTimeout;
         GroupConfirmationRequest.JoinType joinType = GroupConfirmationRequest.JoinType.RequestToJoinGroup;
-        IClientConnection leaderSession = _sessionRegistry.GetClientConnection(friendGroup.Leader);
         leaderSession.Send(new GroupConfirmationRequest
         {
             GroupId = friendGroup.GroupId,
@@ -347,7 +375,7 @@ public class GroupModule : ILobbyModule
             JoinerName = account.Handle,
             JoinerAccountId = _conn.AccountId,
             ConfirmationNumber = _groupRegistry.CreateGroupRequest(
-                _conn.AccountId, friendGroup.Leader, friendGroup.GroupId, joinType, expirationTime),
+                _conn.AccountId, friendGroupLeader, friendGroup.GroupId, joinType, expirationTime),
             ExpirationTime = expirationTime,
             Type = joinType
         });
@@ -410,7 +438,11 @@ public class GroupModule : ILobbyModule
         }
 
         IClientConnection requester = _sessionRegistry.GetClientConnection(groupRequestInfo.RequesterAccountId);
-        if (requester is null)
+        // Null if they have gone offline since the connection was looked up: that takes them out of their group
+        GroupInfo requesterGroup = requester is null
+            ? null
+            : _groupRegistry.GetPlayerGroup(groupRequestInfo.RequesterAccountId);
+        if (requesterGroup is null) // offline
         {
             log.Info($"Player {_conn.AccountId} responded to {typeForLog} {response.ConfirmationNumber} "
                      + $"to {groupRequestInfo.RequesteeAccountId} to join group {response.GroupId} "
@@ -428,7 +460,6 @@ public class GroupModule : ILobbyModule
             return;
         }
 
-        GroupInfo requesterGroup = _groupRegistry.GetPlayerGroup(groupRequestInfo.RequesterAccountId);
         if (groupRequestInfo.IsInvitation)
         {
             if (groupRequestInfo.GroupId != requesterGroup.GroupId)
