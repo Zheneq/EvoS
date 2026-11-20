@@ -40,12 +40,22 @@ public class MatchmakingQueueTest : EvosTest
     private readonly IGroupRegistry _groups;
     private readonly IQueuePriorityManager _priority;
 
+    // Runs once, on the next account read. The matchmakers read accounts outside the group registry's lock, after
+    // the queue has read the queued groups and before it checks that a match's groups are unchanged.
+    private Action? _onNextAccountRead;
+
     public MatchmakingQueueTest(ITestOutputHelper output) : base(output)
     {
         var accounts = new Mock<AccountDao>();
         accounts
             .Setup(dao => dao.GetAccount(It.IsAny<long>()))
-            .Returns((long accountId) => _accounts.GetValueOrDefault(accountId));
+            .Returns((long accountId) =>
+            {
+                Action? onRead = _onNextAccountRead;
+                _onNextAccountRead = null;
+                onRead?.Invoke();
+                return _accounts.GetValueOrDefault(accountId);
+            });
         _accountDao = accounts.Object;
         _groups = new GroupManager(new FakeSessionRegistry(), new RecordingClientNotifier(), _accountDao, _time);
         _priority = new QueuePriorityManager(_time);
@@ -305,6 +315,27 @@ public class MatchmakingQueueTest : EvosTest
 
         Assert.Empty(_host.StartedGames);
         Assert.True(queue.IsQueued(group.GroupId));
+        Assert.Empty(_host.GroupsLeftQueue);
+    }
+
+    // The group registry raises OnMembersChanged, which unqueues a changed group, after it releases its lock, so a
+    // group disbanded while the matchmakers work is still queued when the queue checks the match. The check drops the
+    // match: it only counts queued groups whose sub type mask includes the match's sub type, and a group that no
+    // longer exists has an empty mask, so the missing group is never compared with the matched one.
+    [Fact]
+    public void Update_GroupDisbandedWhileMatching_StartsNothing()
+    {
+        MatchmakingQueue queue = CoopQueue();
+        GroupInfo group = MakeGroup(Mask(queue, SingleGroupVsBots), A);
+        Enqueue(queue, group);
+        GroupInfo other = MakeGroup(Mask(queue, SingleGroupVsBots), B);
+        _onNextAccountRead = () => _groups.JoinGroup(other.GroupId, A);
+
+        queue.Update();
+
+        Assert.Null(_groups.GetGroup(group.GroupId));
+        Assert.True(queue.IsQueued(group.GroupId));
+        Assert.Empty(_host.StartedGames);
         Assert.Empty(_host.GroupsLeftQueue);
     }
 
