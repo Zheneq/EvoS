@@ -19,8 +19,13 @@ public interface IClientConnection
     void SendSystemMessage(string text);
     void BroadcastRefreshFriendList();
     void RefreshFriendList();
+    /// <summary>
+    /// Sends the player's group to each of its members, or to the player alone if they have none. With
+    /// <paramref name="resetReadyState"/>, all of them are reset first, since each update lists everyone's ready state.
+    /// </summary>
     void BroadcastRefreshGroup(bool resetReadyState = false);
-    void RefreshGroup(bool resetReadyState = false);
+    /// <summary>Sends the player their group</summary>
+    void RefreshGroup();
     bool IsInGroup();
     Game CurrentGame { get; }
     bool IsInGame();

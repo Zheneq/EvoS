@@ -35,7 +35,7 @@ public class RecordingClientConnection : IClientConnection
     public int FriendListRefreshes;
     public int FriendListSends;
     public readonly List<bool> GroupRefreshes = new();
-    public readonly List<bool> GroupSends = new();
+    public int GroupSends;
     public int VisualsUpdates;
     public int ResetReadyStateCalls;
     public int GameUnassignmentCalls;
@@ -52,7 +52,7 @@ public class RecordingClientConnection : IClientConnection
     public void BroadcastRefreshFriendList() => FriendListRefreshes++;
     public void RefreshFriendList() => FriendListSends++;
     public void BroadcastRefreshGroup(bool resetReadyState = false) => GroupRefreshes.Add(resetReadyState);
-    public void RefreshGroup(bool resetReadyState = false) => GroupSends.Add(resetReadyState);
+    public void RefreshGroup() => GroupSends++;
     public void OnAccountVisualsUpdated() => VisualsUpdates++;
     public void ResetReadyState() => ResetReadyStateCalls++;
     public void SendGameUnassignmentNotification() => GameUnassignmentCalls++;

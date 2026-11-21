@@ -17,7 +17,8 @@ public interface IGroupRegistry
 
     /// <summary>
     /// A group's <see cref="GroupInfo.SelectedGameType"/> changed, so its sub types are the leader's for the new
-    /// game type, and whatever it was queued for no longer applies. Not raised under <see cref="Lock"/>.
+    /// game type, and whatever it was queued for no longer applies. Not raised under <see cref="Lock"/>. Once the
+    /// handlers return, the registry refreshes the group for its members, resetting their ready state.
     /// </summary>
     event Action<GroupInfo> OnGameTypeChanged;
 
@@ -67,7 +68,8 @@ public interface IGroupRegistry
 
     /// <summary>
     /// Sets <see cref="GroupInfo.SelectedGameType"/> of the group the account leads, raising
-    /// <see cref="OnGameTypeChanged"/> if it is a different one. False, and nothing changes, if they lead no group:
+    /// <see cref="OnGameTypeChanged"/> and then refreshing the group for its members if it is a different one.
+    /// False, and nothing changes, if they lead no group:
     /// leadership is checked under <see cref="Lock"/>, since a player may join another group (a leader accepting
     /// their join request moves them) right after a caller has checked it.
     /// </summary>

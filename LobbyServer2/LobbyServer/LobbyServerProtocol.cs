@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using CentralServer.BridgeServer;
 using CentralServer.LobbyServer.Character;
 using CentralServer.LobbyServer.Chat;
@@ -247,25 +248,29 @@ namespace CentralServer.LobbyServer
         public void BroadcastRefreshGroup(bool resetReadyState = false)
         {
             GroupInfo group = _groupRegistry.GetPlayerGroup(AccountId);
-            if (group == null)
+            List<IClientConnection> members = group is null
+                ? [this]
+                : group.Members
+                    .Select(member => _sessionRegistry.GetClientConnection(member))
+                    .Where(conn => conn is not null)
+                    .ToList();
+
+            // Each member's update lists every member's ready state, so all of them are reset before anyone is told
+            if (resetReadyState)
             {
-                RefreshGroup(resetReadyState);
-            }
-            else
-            {
-                foreach (long groupMember in group.Members)
+                foreach (IClientConnection member in members)
                 {
-                    _sessionRegistry.GetClientConnection(groupMember)?.RefreshGroup(resetReadyState);
+                    member.ResetReadyState();
                 }
+            }
+            foreach (IClientConnection member in members)
+            {
+                member.RefreshGroup();
             }
         }
 
-        public void RefreshGroup(bool resetReadyState = false)
+        public void RefreshGroup()
         {
-            if (resetReadyState)
-            {
-                _matchmaking.ResetReadyState();
-            }
             LobbyPlayerGroupInfo info = _groupRegistry.GetGroupInfo(AccountId);
 
             Send(new GroupUpdateNotification

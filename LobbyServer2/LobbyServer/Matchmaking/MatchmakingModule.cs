@@ -75,8 +75,8 @@ public class MatchmakingModule : ILobbyModule
                 }
             }
 
-            // The client's game type select screen sends the game type clicked, which need not be the group's. The
-            // group takes it, so that it waits in the queue of its own game type with sub types filtered for that.
+            // The stock client sends the game type it shows, which is the group's, but nothing makes another client do
+            // so. The group takes it, so that it waits in the queue of its own game type with sub types filtered for that.
             if (!_groupRegistry.SetGameType(_conn.AccountId, request.GameType))
             {
                 log.Warn($"{_conn.UserName} attempted to join {request.GameType} queue " +

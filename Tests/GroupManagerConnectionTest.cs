@@ -4,6 +4,7 @@ using CentralServer.LobbyServer.Group;
 using CentralServer.LobbyServer.Matchmaking;
 using CentralServer.LobbyServer.Session;
 using EvoS.Framework.DataAccess;
+using EvoS.Framework.Network.NetworkMessages;
 using EvoS.Framework.Network.Static;
 using Microsoft.AspNetCore.Http;
 using Moq;
@@ -16,9 +17,10 @@ namespace Tests;
 /// Group changes run through real <see cref="LobbyServerProtocol"/> connections and the real
 /// <see cref="SessionManagerClientNotifier"/>, so that the connections' group callbacks, which look groups up in
 /// the same <see cref="GroupManager"/>, run in the middle of the change. The other group tests record those
-/// callbacks instead of running them. The connections have no socket, so what they send goes nowhere.
+/// callbacks instead of running them. The connections have no socket, so what they send goes nowhere, unless a test
+/// opens one for them.
 /// </summary>
-public class GroupManagerConnectionTest : EvosTest
+public class GroupManagerConnectionTest : EvosTest, IAsyncLifetime
 {
     // Unique to this class: the check for logged errors looks for these ids, and other classes run in parallel
     private const long A = 9_500_001;
@@ -29,6 +31,7 @@ public class GroupManagerConnectionTest : EvosTest
     private readonly FakeSessionRegistry _sessions = new();
     private readonly IClientNotifier _notifier;
     private readonly IGroupRegistry _groups;
+    private readonly List<(RecordingWebSocket Socket, Task Running)> _openSockets = new();
 
     public GroupManagerConnectionTest(ITestOutputHelper output) : base(output)
     {
@@ -64,6 +67,27 @@ public class GroupManagerConnectionTest : EvosTest
             _notifier);
         conn.Initialize(accountId, $"groupconn{accountId}", accountId);
         return conn;
+    }
+
+    public Task InitializeAsync() => Task.CompletedTask;
+
+    // The clients close the sockets the test opened: the connections' close handlers end their sessions
+    public async Task DisposeAsync()
+    {
+        foreach ((RecordingWebSocket socket, Task running) in _openSockets)
+        {
+            socket.CloseFromClient();
+            await running;
+        }
+    }
+
+    // Runs the player's connection over a socket that keeps what the connection sends
+    private RecordingWebSocket OpenSocket(long accountId)
+    {
+        LobbyServerProtocol conn = (LobbyServerProtocol)_sessions.GetClientConnection(accountId)!;
+        RecordingWebSocket socket = new();
+        _openSockets.Add((socket, conn.RunConnection(socket, new DefaultHttpContext())));
+        return socket;
     }
 
     // Starts a session with a new connection. The connection replaces the player's previous one, if any, only after
@@ -164,6 +188,27 @@ public class GroupManagerConnectionTest : EvosTest
         GroupInfo newGroup = _groups.GetPlayerGroup(B);
         Assert.NotEqual(group.GroupId, newGroup.GroupId);
         Assert.Equal(new[] { B }, newGroup.Members);
+    }
+
+    // Each member's group update lists every member's ready state, which the stock client shows, so the members are
+    // told only once all of them are not ready
+    [Fact]
+    public void Leave_RemainingMembersToldNoOneIsReady()
+    {
+        MakeOnlineGroup(A, B, C);
+        _groups.SetReady(A, true);
+        _groups.SetReady(B, true);
+        RecordingWebSocket socketA = OpenSocket(A);
+        RecordingWebSocket socketB = OpenSocket(B);
+
+        Change(() => _groups.CreateGroup(C));
+
+        foreach (RecordingWebSocket socket in new[] { socketA, socketB })
+        {
+            GroupUpdateNotification update = socket.Sent.OfType<GroupUpdateNotification>().Last();
+            Assert.Equal(new[] { A, B }, update.Members.Select(member => member.AccountID));
+            Assert.All(update.Members, member => Assert.False(member.IsReady));
+        }
     }
 
     [Fact]

@@ -48,13 +48,23 @@ each member's connection):
   player leads their group, since a leader accepting their join request may have moved them
   into another group after the handler's check; a change raises
   `IGroupRegistry.OnGameTypeChanged`, on which matchmaking takes the group out of the queue
-  and filters its sub types again (doc 05). A leader's request to join a queue sets the
-  group's game type to the queue's. A session starts with `PvP`. A player who
+  and filters its sub types again (doc 05), then the group manager refreshes the group with a
+  ready-state reset, as for a change of members. Clients, the leader's too, learn the game type
+  only from that update. (Until 2026-11-21 the members were told only if the sub type mask
+  changed; the stock client covered for it with the `PlayerInfoUpdateRequest` it sends for
+  loadouts on a game type switch, whose handler always refreshes the group.) A leader's
+  request to join a queue sets the group's game type to the queue's. A session starts with
+  `PvP`. A player who
   leaves a group, or is kicked, continues with that group's game type in their new solo
   group. A player in no group (offline) has `GameType.None`.
 - **Ready flags** — per member on `GroupInfo`. Leaving the group clears the flag; a
   disconnecting player's session ends, which takes them out of their group, so
-  disconnecting clears it too.
+  disconnecting clears it too. Resetting a flag (`IClientConnection.ResetReadyState`) tells
+  no one; the client learns its own ready state, like everyone else's, from the group
+  update. A refresh with a ready-state reset (`BroadcastRefreshGroup(true)`) resets every
+  member before sending anyone the group, since each update lists everyone's flags. (Until
+  2026-11-21 each member was reset just before their own update, so the members told
+  first saw the others still ready.)
 - **Requested sub type mask** — per player and game type for the session
   (`GetRequestedSubTypeMask`), also while in someone else's group; 1 for a game type the
   player selected nothing for. Only the leader's, for the group's game type, applies to a

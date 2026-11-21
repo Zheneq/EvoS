@@ -55,7 +55,7 @@ namespace CentralServer.LobbyServer.Matchmaking
                 // { GameType.Custom, CreateQueue(GameType.Custom) }
             };
             groups.OnMembersChanged += UnqueueChangedGroup;
-            groups.OnGameTypeChanged += UnqueueChangedGroup;
+            groups.OnGameTypeChanged += UnqueueGroupWithNewGameType;
             penalties.QueueBlockApplied += UnqueueBlockedPlayer;
 
             MatchmakingQueue CreateQueue(GameType gameType, bool isRanked) =>
@@ -264,7 +264,7 @@ namespace CentralServer.LobbyServer.Matchmaking
         }
 
         // Whatever the group was queued for no longer applies: it leaves the queue,
-        // and its sub types are filtered again for its new members, leader or game type
+        // and its sub types are filtered again for its new members or leader
         private void UnqueueChangedGroup(GroupInfo groupInfo)
         {
             RemoveGroupFromQueue(groupInfo, true);
@@ -272,6 +272,14 @@ namespace CentralServer.LobbyServer.Matchmaking
             {
                 UpdateSelectedSubTypes(groupInfo);
             }
+        }
+
+        // As above, for the new game type. The group registry tells the members once this returns, resetting their
+        // ready state, so the new sub types go out with that update rather than in one of their own.
+        private void UnqueueGroupWithNewGameType(GroupInfo groupInfo)
+        {
+            RemoveGroupFromQueue(groupInfo, true);
+            UpdateSelectedSubTypes(groupInfo, resetReadyStateIfUpdated: false);
         }
 
         // A player with a queue block cannot stay in the queue, and neither can their group

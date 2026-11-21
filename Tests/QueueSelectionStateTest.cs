@@ -161,6 +161,27 @@ public class QueueSelectionStateTest(ITestOutputHelper output) : EvosTest(output
         Assert.Equal(6, group.SubTypeMask);
     }
 
+    // Clients, the leader's too, show the game type a group update brings, so one must come whether or not the sub
+    // type mask changes. Here it does not: the leader selected no sub types, and no queue filters the default.
+    [Fact]
+    public void GameTypeChange_MaskUnchanged_MembersTold()
+    {
+        long leader = MakeAccount(9_300_231);
+        long member = MakeAccount(9_300_232);
+        RecordingClientConnection leaderConn = Login(leader);
+        Login(member);
+        // Practice and Custom have no queue to filter the masks by
+        _lobby.Groups.SetGameType(leader, GameType.Practice);
+        GroupInfo group = FormGroup(leader, member);
+        ushort mask = group.SubTypeMask;
+        leaderConn.GroupRefreshes.Clear();
+
+        Assert.True(_lobby.Groups.SetGameType(leader, GameType.Custom));
+
+        Assert.Equal(mask, group.SubTypeMask);
+        Assert.Equal([true], leaderConn.GroupRefreshes); // the members are told, with a ready state reset
+    }
+
     [Fact]
     public void OnGameTypeChanged_RaisedOnlyWhenItChanges()
     {
@@ -384,9 +405,10 @@ public class QueueSelectionStateTest(ITestOutputHelper output) : EvosTest(output
         return conn.Sent.OfType<JoinMatchmakingQueueResponse>().Single();
     }
 
-    // The client's game type select screen joins the queue of the game type clicked, whatever the group's is. The
-    // group takes it, so that it is in the queue of its own game type, with the sub types its leader selected for
-    // it: here vs bots, which in the PvP selection's place would have been the first Coop sub type, vs humans.
+    // A request may name a game type other than the group's: the stock client names the one it shows, which is the
+    // group's, but nothing makes another client do so. The group takes it, so that it is in the queue of its own game
+    // type, with the sub types its leader selected for it: here vs bots, which in the PvP selection's place would
+    // have been the first Coop sub type, vs humans.
     [Fact]
     public void JoinQueueRequest_ForAnotherGameType_GroupTakesIt()
     {

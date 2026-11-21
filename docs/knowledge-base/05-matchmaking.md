@@ -27,8 +27,9 @@ Elo, and apply queue penalties (dodging, leaving) and priorities.
    A group also queues when every member has set their ready flag (`SetContextualReadyState`
    → `UpdateGroupReadyState`), and leaves the queue when one unreadies. Either way it queues
    for its `SelectedGameType`, the game type its sub types are filtered for: the request's
-   game type (which the client's game type select screen sets to the one clicked) becomes the
-   group's first, and a request for a game type with no queue (e.g. Ranked, which is
+   game type becomes the group's first (the stock client sends the game type it shows, which
+   is the group's; this guards against other clients), and a request for a game type with no
+   queue (e.g. Ranked, which is
    queueable) is rejected. A group whose game type changes leaves the queue, as when its
    members change. Game type, ready flags and requested masks are kept by the group manager
    (doc 06).

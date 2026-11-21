@@ -147,7 +147,10 @@ namespace CentralServer.LobbyServer.Group
                 group.SelectedGameType = gameType;
             }
 
+            // As for a change of members: the handlers update the group (its sub types) before the members are told.
+            // Clients learn the game type only from the group update, the leader's too.
             OnGameTypeChanged?.Invoke(group);
+            _notifier.BroadcastRefreshGroup(group.Leader, true);
             return true;
         }
 
