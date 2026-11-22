@@ -19,7 +19,7 @@ public class PracticeGame(long accountId, BridgeServerProtocol server) : SoloGam
     [
         new()
         {
-            LocalizedName = "GenericPractice@SubTypes",
+            LocalizedName = "Practice@SubTypes",
             GameMapConfigs = [new GameMapConfig(Maps.VR_Practice, true)],
             RewardBucket = GameBalanceVars.GameRewardBucketType.NoRewards,
             PersistedStatBucket = PersistedStatBucket.DoNotPersist,

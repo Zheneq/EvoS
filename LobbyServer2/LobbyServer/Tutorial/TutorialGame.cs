@@ -19,7 +19,7 @@ public class TutorialGame(long accountId, BridgeServerProtocol server) : SoloGam
     [
         new()
         {
-            LocalizedName = "GenericTutorial@SubTypes",
+            LocalizedName = "Tutorial@Global",
             GameMapConfigs = [new GameMapConfig(Maps.CargoShip_Tutorial1, true)],
             RewardBucket = GameBalanceVars.GameRewardBucketType.NoRewards,
             PersistedStatBucket = PersistedStatBucket.DoNotPersist,
