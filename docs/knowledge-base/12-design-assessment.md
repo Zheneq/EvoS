@@ -25,12 +25,12 @@ design is described in docs 03–06.
 | 5 – Hygiene | `PatchAccountData` and the temp-account fallback done | Everything else |
 | 6 – Scenario tests | Not started | Everything; after 3f |
 
-Tests: 706 cases, all passing (run of 2026-11-16, after plan 28a). New features mostly
+Tests: 728 cases, all passing (run of 2026-11-22, after the rebase on master). New features mostly
 came with tests, and the tests show where the seams are still missing: character
 selection and penalty tests subclass `PvpGame(null)` to reach protected members
 (`CharacterSelectionTest`, `QueuePenaltyIssueTest`), and only group changes are run
-against a real connection's callbacks (doc 11); the lack of such a test is how the first
-defect in B9 got through.
+against a real connection's callbacks (doc 11); the lack of such a test is how the
+join/leave defect in B9 ("Joining or leaving a group threw") got through.
 
 ## B. Shortcomings
 
@@ -199,8 +199,8 @@ still pulls the concrete classes in; narrow these as their consumers are convert
   under the session lock when a session ends, and under both locks when a session starts
   for a player still in an old group (B9); they block on socket writes. Draft snapshots
   are sent under the draft lock (B9).
-- Check-then-act around the group lock: callers check leadership or being solo before
-  `SetGameType`, and being online before a join, outside the lock (B9).
+- Check-then-act around the group lock: callers check being online before a join outside
+  the lock (B9). `SetGameType` checks leadership under it (since 2026-11-21).
 - Time and delays hard-coded (`DateTime.Now`/`UtcNow`, `Task.Delay` in the
   `PvpGame`/`CustomGame` start flows and `ServerManager.DisconnectServer`).
 
@@ -233,11 +233,12 @@ dictionary because the field is not serialized.
 - The connection registry in `WebSocketBehaviorBase` is static, so `Broadcast` reaches
   the connections of every object graph in the process (it matters for per-test graphs).
 
-### B9. Known defects (reviews of 2026-11-15 and 2026-11-16)
+### B9. Known defects (reviews of 2026-11-15, 2026-11-16 and 2026-11-22)
 
 Two sources: the review of the work of plans 01–15 (2026-11-15), and the review of the
 refactoring branches against master before a public beta (2026-11-16); one more was found
-while writing the ratchet tests (plan 21). Open defects
+while writing the ratchet tests (plan 21), and one by a second review of Stage 0, before
+it was rebased on master (2026-11-22). Open defects
 first, then the fixed ones. Everything open comes from reading the code and was not
 reproduced; nothing was run with a live client or game server.
 
@@ -249,28 +250,21 @@ reproduced; nothing was run with a live client or game server.
   matchmaking handlers (dequeue, sub type filtering with a DB read), a group refresh for
   each remaining member, system messages, all synchronous sends. If a remaining member's
   socket does not take data, every login, registration and disconnect on the server
-  waits. If anything in `NotifyLeft` throws, `LastLogout` is not saved, and when the
-  session ended because of a new login, that login fails and the old socket is not
-  closed. Fix: remove the player from the group under the session lock (it keeps session
-  end and start in order), notify after releasing it, and catch around the event.
+  waits. (A handler that throws no longer stops the teardown; see Fixed.) Fix: remove the
+  player from the group under the session lock (it keeps session end and start in order)
+  and notify after releasing it.
 - **Leave notifications at login run under the session and the group lock** (minor): a
   player who registers while still in an old group (`CreateSessionGroup`, raised from
   `OnSessionStarting`). The lock order is session → group everywhere, so nothing
   deadlocks; a slow send stalls group operations too.
-- **A member who is not the leader can change the group's game type** (minor; narrow
-  race; new since the game type is the group's). `CharacterModule` checks `IsSolo()` and
-  `GroupModule` checks `IsLeader` before calling `SetGameType`, not under the lock. A
-  solo player's `PlayerInfoUpdateRequest` passes the check, a leader accepts their join
-  request on another thread, and `SetGameType` then changes that group's game type,
-  filters sub types and resets ready flags. Fix: `SetGameType` returns unless the caller
-  leads the group, checked under the lock.
-- **An offline member can be left in a group** (minor; older race with one new variant).
-  `CreateGroup` and `JoinGroup` do not check that the player is still online, so a leader
-  accepting a join request can race the joiner's session end. The group can then never be
-  all ready, and the leader cannot kick the member (the kick looks among online players)
-  until that player logs in again. New: a killed socket that has not finished closing
-  still processes group messages in flight, and its close no longer cleans up. Fix: check
-  the session registry under the group lock before adding.
+- **An offline member can be left in a group** (minor; older race). `CreateGroup` and
+  `JoinGroup` do not check that the player is still online, so a leader accepting a join
+  request can race the joiner's session end: `GroupModule` checks that the requester is
+  online and in a group, and their session can end before `JoinGroup` runs. The group can
+  then never be all ready, and the leader cannot kick the member (the kick looks among
+  online players) until that player logs in again. A handler already running when its
+  connection's session ends can do the same (later messages are dropped; see Fixed). Fix:
+  check the session registry under the group lock before adding.
 - **Group messages can arrive out of order** (cosmetic; partly new): notifications are
   sent after the lock from snapshots, so when two members leave a group of three at once,
   one of them, already solo, can get "A left your group", and "group disbanded" can come
@@ -299,6 +293,17 @@ reproduced; nothing was run with a live client or game server.
   members, and nothing is sent for a solo group that was disbanded.
 - **A queue size scrape can race a sub type reload**: the callback reads the number of
   sub types and then indexes while the tick swaps the list. The exception is swallowed.
+- **Matchmaking can stay paused after a shutdown is called off** (minor; on master too;
+  `LobbyShutdown` kept it; found on 2026-11-22). `WaitForGamesToEnd` pauses matchmaking
+  and custom games, and `None` resumes them only when the state it replaces is
+  `WaitForGamesToEnd`. An admin who switches the wait to `WaitForPlayersToLeave` and then
+  calls the shutdown off leaves both paused until a restart. Two requests at once can do
+  the same: `Request` changes the state under its lock but pauses and resumes after
+  releasing it, so a `None` handled between a `WaitForGamesToEnd`'s state change and its
+  pause resumes first and is then undone. `None_AfterWaitForPlayersToLeave_LeavesMatchmakingAlone`
+  pins only the direct case, where nothing was paused. Fix: `LobbyShutdown` remembers that
+  it paused the queue, set and cleared under its lock with the state, and `None` resumes
+  whenever it did.
 
 #### Open: games and the draft
 
@@ -353,6 +358,26 @@ reproduced; nothing was run with a live client or game server.
   is kicked keeps the group's game type in their solo group; "kicked" is shown once.
 
 #### Fixed
+
+- **A group-leave handler that threw broke the session teardown** (part of "Group-leave
+  notifications run under the session lock"; fixed 2026-11-21 on master, `580739b`). If
+  anything in `NotifyLeft` threw, `LastLogout` was not saved, and when the session ended
+  because of a new login, that login failed and the old socket was not closed.
+  `SessionManager` now calls each `OnSessionEnded` handler in a `try`, logs a failure and
+  goes on with the teardown; `SessionManagerTest` pins it for a disconnect, a relogin and
+  `KillSession`.
+- **A member who was not the leader could change the group's game type** (narrow race;
+  new since the game type is the group's; fixed 2026-11-21 on master, `61dfdc9`).
+  `CharacterModule` checked `IsSolo()` and `GroupModule` `IsLeader` before calling
+  `SetGameType`, not under the lock, so a solo player whose join request a leader accepted
+  meanwhile changed that group's game type, sub types and ready flags. `SetGameType` now
+  checks under the lock that the player leads their group, and returns false otherwise
+  (`QueueSelectionStateTest`).
+- **A killed socket still handled the group messages in flight** (the new variant of "An
+  offline member can be left in a group"; fixed 2026-11-21 on master, `51381e3`): a socket
+  whose close no longer cleans up acted for an account it no longer held the session of.
+  `LobbyServerProtocol` now drops every message but registration unless the connection
+  holds its account's session (`LobbyServerProtocolSessionGuardTest`).
 
 - **Changing sub type files while the server ran stopped all matchmaking** (major if
   done; on master too; fixed 2026-11-16, plan 27). A queue builds its matchmakers once,

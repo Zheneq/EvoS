@@ -76,7 +76,9 @@ The source code for both client and server is available in a sibling repo `hc`.
    the sessions (`ISessionRegistry.NotifyServerShutdown`) and stops the app, once: the
    state is set before anything is done, and requests during a stop are ignored; a step
    that throws is logged and the next ones still run. `None` calls a pending shutdown off
-   (and resumes the queue if it was waiting for games). The managers know nothing of it.
+   (and resumes the queue if it was waiting for games; not if the wait was switched to
+   `WaitForPlayersToLeave` first, an open defect in doc 12, B9). The managers know nothing
+   of it.
 
 `Program.OnExecute` returns `Task<int>` and logs any startup/run failure as FATAL (exit code 1);
 an `AppDomain.UnhandledException` handler logs exceptions escaping other threads (e.g. the

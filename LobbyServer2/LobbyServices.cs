@@ -29,7 +29,7 @@ public static class LobbyServices
         services.AddSingleton<IGameRegistry, GameManager>();
         services.AddSingleton<IMatchmakingManager, MatchmakingManager>();
         services.AddSingleton<IClientNotifier, SessionManagerClientNotifier>();
-        services.AddSingleton<LobbyShutdown>();
+        services.AddSingleton<LobbyShutdown>(); // TODO do not use concrete implementation
         services.AddSingleton<ILobbyShutdown>(provider => provider.GetRequiredService<LobbyShutdown>());
         services.AddSingleton<GameServerKeyManager>();
         services.AddSingleton<IGameServerKeys>(provider => provider.GetRequiredService<GameServerKeyManager>());
