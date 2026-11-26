@@ -63,8 +63,9 @@ public class GameTypeAvailabilityManager(IClientNotifier notifier)
                 sources = new Dictionary<string, BlockInfo>();
                 _blocks[accountId] = sources;
             }
+            DisableFlags replacedFlags = sources.TryGetValue(source, out BlockInfo replaced) ? replaced.Flags : DisableFlags.None;
             sources[source] = new BlockInfo(source, reason, flags);
-            queueStatus = QueueStatusToSend(accountId, flags);
+            queueStatus = QueueStatusToSend(accountId, flags | replacedFlags);
         }
         Send(accountId, queueStatus);
     }

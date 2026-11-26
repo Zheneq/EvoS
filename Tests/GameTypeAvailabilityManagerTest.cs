@@ -211,6 +211,19 @@ public class GameTypeAvailabilityManagerTest : EvosTest
         Assert.Empty(_notifier.Sent);
     }
 
+    // The replaced block covered the queue, so the player gets the game types back
+    [Fact]
+    public void Block_ReplacingQueueBlockWithGroupManagement_SendsQueueStatusWithGameTypesBack()
+    {
+        _manager.Block(A, "event", "a tournament match", DisableFlags.Queue);
+        _notifier.ClearRecorded();
+
+        _manager.Block(A, "event", "a tournament match", DisableFlags.GroupManagement);
+
+        ServerQueueConfigurationUpdateNotification sent = Assert.Single(QueueStatusesSentTo(A));
+        Assert.Equal(ActiveWithout(), Active(sent));
+    }
+
     [Fact]
     public void Unblock_SendsQueueStatusWithGameTypesBack()
     {

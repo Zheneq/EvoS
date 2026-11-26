@@ -26,7 +26,7 @@ design is described in docs 03–06.
 | 6 – Scenario tests | Not started | Everything; after 3f |
 | `tournaments` (decision 8) | A separate branch. Its plumbing is on this branch (plan 29, part 1, 2026-11-16): `MatchParameters` and the team shuffle in the queue, `Game.OnGameFinished` and `SkipEloUpdate`, the characters a match is started with, `ISessionRegistry.OnSessionStarted`, three small hooks, the per-player blocks service and the handlers that ask it. Nothing on this branch uses them. The branch is rebuilt on top (part 2: its managers static but handed their dependencies, the admin endpoints in `TournamentAdminController`; the old history kept on `tournaments-pre-rebase`), and the five forwarders kept for it are deleted | Rebase it after each later step; convert its managers on the branch (part 3); play a match and an event with a real client on both branches |
 
-Tests: 790 cases, all passing (run of 2026-11-24, after plan 29 part 1 and the rebase on master). New features mostly
+Tests: 791 cases, all passing (run of 2026-11-26, after plan 29 part 1 and the rebase on master). New features mostly
 came with tests, and the tests show where the seams are still missing: character
 selection and penalty tests subclass `PvpGame(null)` to reach protected members
 (`CharacterSelectionTest`, `QueuePenaltyIssueTest`), and only group changes are run
