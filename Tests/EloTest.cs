@@ -485,8 +485,35 @@ public class EloTest(ITestOutputHelper output) : EvosTest(output)
 
         Elo.OnGameEnded(
             MakeGameInfo(GameType.PvP),
-            MakeSummary(GameResult.TeamAWon, [p1.AccountId], [p2.AccountId]),
+            MakeSummary(GameResult.TeamAWon, Actors(p1.AccountId, 3), [p2.AccountId]),
             [MakeMatchPlayerDataWithChars(p1, 3), MakeMatchPlayerData(p2)],
+            DefaultConf(),
+            now,
+            id => id == p1.AccountId ? p1 : p2,
+            _ => history,
+            _ => { });
+
+        p1.ExperienceComponent.EloValues.GetElo(EloKey, out _, out int cf);
+        Assert.Equal(1, cf);
+    }
+
+    [Fact]
+    public void Confidence_ControlAllBotsMatches_CountedByActors()
+    {
+        // A ControlAllBots sub type (AllFourCharacters): the player is matched with one character and given the bots
+        // in the game, so the game summary and the history have 4 actors for them. Player at confidence=0 with 10
+        // recent such matches → level becomes 1
+        var now = DateTime.UtcNow;
+        var p1 = MakePlayer(1, "P1", 1500f, 0);
+        var p2 = MakePlayer(2, "P2", 1500f, 0);
+        var history = Enumerable.Range(0, 10)
+            .Select(_ => MakeMatch(GameType.PvP, now - TimeSpan.FromDays(1), numControlledCharacters: 4))
+            .ToList();
+
+        Elo.OnGameEnded(
+            MakeGameInfo(GameType.PvP),
+            MakeSummary(GameResult.TeamAWon, Actors(p1.AccountId, 4), Actors(p2.AccountId, 4)),
+            [MakeMatchPlayerData(p1), MakeMatchPlayerData(p2)],
             DefaultConf(),
             now,
             id => id == p1.AccountId ? p1 : p2,
@@ -809,7 +836,7 @@ public class EloTest(ITestOutputHelper output) : EvosTest(output)
             MakeGameInfo(GameType.PvP),
             MakeSummary(
                 GameResult.TeamAWon,
-                [multiCharPlayer.AccountId, others[0].AccountId],
+                [..Actors(multiCharPlayer.AccountId, 3), others[0].AccountId],
                 others.Skip(1).Select(p => p.AccountId).ToArray()),
             [MakeMatchPlayerDataWithChars(multiCharPlayer, 3), ..others.Select(MakeMatchPlayerData)],
             DefaultConf(),
@@ -942,6 +969,11 @@ public class EloTest(ITestOutputHelper output) : EvosTest(output)
         }
     };
 
+    // A player's ids for MakeSummary: the game server reports a summary for each character a player controls
+    private static long[] Actors(long accountId, int numControlledCharacters) =>
+        Enumerable.Repeat(accountId, numControlledCharacters).ToArray();
+
+    // teamAIds, teamBIds: an id for each summary (Actors)
     private static LobbyGameSummary MakeSummary(GameResult result, long[] teamAIds, long[] teamBIds)
     {
         var summary = new LobbyGameSummary { GameResult = result };

@@ -56,6 +56,7 @@ public static class Elo
                 data => data.AccountId,
                 data => UpdateConfidence(
                     data,
+                    GetNumControlledCharacters(gameSummary, data.AccountId),
                     gameInfo.GameConfig.GameType,
                     gameInfo.GameConfig.SelectedSubType.LocalizedName,
                     gameInfo.GameServerProcessCode,
@@ -71,9 +72,11 @@ public static class Elo
         }
     }
 
-    // Returns the confidence level the game leaves, as the account has it
+    // Returns the confidence level the game leaves, as the account has it.
+    // numControlledCharacters: the player's in this game, as its match history entry will have it
     private static int UpdateConfidence(
         MatchPlayerData player,
+        int numControlledCharacters,
         GameType gameType,
         string subType,
         string processCode,
@@ -86,12 +89,13 @@ public static class Elo
         PersistedAccountData account = accountProvider(player.AccountId);
         // The player's previous matches in the role this key rates: of the subtype as recorded (an asymmetric game is
         // recorded as its base subtype), controlling as many characters. Otherwise playing one role would build up
-        // the confidence of another.
+        // the confidence of another. Counted from the game summary, not player.NumControlledCharacters, which leaves
+        // out the bots a ControlAllBots sub type gives the player.
         List<PersistedCharacterMatchData> matches = matchHistoryProvider(player.AccountId)
             .Where(m => processCode is null || m.GameServerProcessCode != processCode)
             .Where(m => m.MatchComponent.GameType == gameType
                         && m.MatchComponent.SubTypeLocTag == subType
-                        && GetNumControlledCharacters(m.MatchComponent) == player.NumControlledCharacters)
+                        && GetNumControlledCharacters(m.MatchComponent) == numControlledCharacters)
             .ToList();
         PersistedCharacterMatchData lastMatch = matches.FirstOrDefault();
 
@@ -131,11 +135,17 @@ public static class Elo
         return Math.Max(newConfLevel, 0);
     }
 
-    // The game server reports an actor for each character a player controls. A match recorded without actors
-    // counts as one.
+    // The game server reports an actor for each character a player controls, the bots of a ControlAllBots sub type
+    // included. A match recorded without actors counts as one.
     private static int GetNumControlledCharacters(MatchComponent match)
     {
         return Math.Max(1, match.Actors?.Count(actor => actor.IsPlayer) ?? 0);
+    }
+
+    // As the match's history entry counts them (MatchComponent): one actor for each of the player's summaries
+    private static int GetNumControlledCharacters(LobbyGameSummary gameSummary, long accountId)
+    {
+        return Math.Max(1, gameSummary.PlayerGameSummaryList.Count(pgs => pgs.AccountId == accountId));
     }
 
     public static float GetTeamElo(List<MatchPlayerData> team)
