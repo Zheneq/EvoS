@@ -242,6 +242,23 @@ public class SessionManagerTest : EvosTest
         Assert.NotNull(Sessions.GetClientConnection(otherAccountId));
     }
 
+    // The session is registered when OnSessionStarted is raised, so a handler that fails is logged and the login goes
+    // on: the other handlers run, and the player is online
+    [Fact]
+    public void Login_SessionStartedHandlerThrows_StillLogsInAndRunsTheOthers()
+    {
+        long accountId = MakeOwnAccount();
+        Sessions.OnSessionStarted += _ => throw new InvalidOperationException("handler failed");
+        List<IClientConnection> started = RecordSessionsStarted();
+        using LogCapture log = new();
+
+        RecordingClientConnection conn = _lobby.LogIn(_sessions, accountId);
+
+        Assert.Equal([conn], started);
+        Assert.Same(conn, Sessions.GetClientConnection(accountId));
+        Assert.Single(log.ErrorsAbout(accountId));
+    }
+
     [Fact]
     public void RejectedLogin_DoesNotRaiseSessionStarted()
     {

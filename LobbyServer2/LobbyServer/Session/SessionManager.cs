@@ -214,7 +214,7 @@ namespace CentralServer.LobbyServer.Session
                 ConnectingSessions.TryRemove(client.AccountId, out _);
             }
 
-            OnSessionStarted?.Invoke(client);
+            OnSessionStarted.InvokeEach(client, $"Failed to handle the start of the session of {client.AccountId}");
         }
 
         private void OnPlayerDisconnectCore(IClientConnection client)
@@ -379,23 +379,7 @@ namespace CentralServer.LobbyServer.Session
         // does, so one that fails is logged, and the other handlers and the rest of the teardown still run.
         private void RaiseSessionEnded(long accountId)
         {
-            Action<long> handlers = OnSessionEnded;
-            if (handlers is null)
-            {
-                return;
-            }
-
-            foreach (Action<long> handler in handlers.GetInvocationList().Cast<Action<long>>())
-            {
-                try
-                {
-                    handler(accountId);
-                }
-                catch (Exception e)
-                {
-                    log.Error($"Failed to handle the end of the session of {accountId}", e);
-                }
-            }
+            OnSessionEnded.InvokeEach(accountId, $"Failed to handle the end of the session of {accountId}");
         }
 
         private static long GenerateToken(string a)

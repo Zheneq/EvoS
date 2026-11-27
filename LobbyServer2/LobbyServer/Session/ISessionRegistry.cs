@@ -18,7 +18,8 @@ public interface ISessionRegistry
     /// <summary>
     /// A player's session has started: their connection is registered, so <see cref="GetClientConnection"/> returns
     /// it. Raised after the session lock is released, so a handler may call back into the registry. Not raised when
-    /// <see cref="OnPlayerConnect"/> rejects the connection.
+    /// <see cref="OnPlayerConnect"/> rejects the connection. A handler that throws is logged; the other handlers still
+    /// run and the login succeeds.
     /// </summary>
     event Action<IClientConnection> OnSessionStarted;
 

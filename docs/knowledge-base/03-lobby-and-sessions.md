@@ -61,7 +61,10 @@ listens to it; it is where master raised `SessionManager.OnPlayerConnected`, whi
 `tournaments` branch's managers use (plan 29). A listener of `OnSessionEnded` that throws
 is logged and does not stop the teardown (the other listeners, `LastLogout`, closing a
 killed session's connection, the login that killed it): the session is gone by then. A
-listener of `OnSessionStarting` that throws fails the registration. `SessionManager` calls
+listener of `OnSessionStarted` that throws is logged as well; the other listeners run and the
+login succeeds, since the session is registered by then. Both events call each listener on its
+own through `Extensions.InvokeEach` (`EvoS.Framework`). A listener of `OnSessionStarting` that
+throws fails the registration. `SessionManager` calls
 no other manager:
 `LobbyShutdown` stops the games before `NotifyServerShutdown` tells the sessions.
 

@@ -1,5 +1,6 @@
 ﻿using System;
 using System.IO;
+using System.Linq;
 using System.Net;
 using System.Text;
 using System.Threading.Tasks;
@@ -124,7 +125,31 @@ namespace EvoS.Framework
                 log.Error($"Task failed: {task}", e);
             }
         }
-        
+
+        /// <summary>
+        /// Calls each of the event's handlers on its own, so that one that throws is logged with
+        /// <paramref name="failure"/> and the others still run. Does nothing when there are none.
+        /// </summary>
+        public static void InvokeEach<T>(this Action<T> handlers, T arg, string failure)
+        {
+            if (handlers is null)
+            {
+                return;
+            }
+
+            foreach (Action<T> handler in handlers.GetInvocationList().Cast<Action<T>>())
+            {
+                try
+                {
+                    handler(arg);
+                }
+                catch (Exception e)
+                {
+                    log.Error(failure, e);
+                }
+            }
+        }
+
         public static string Truncate(this string value, int length) => value[..int.Min(length, value.Length)];
     }
 }

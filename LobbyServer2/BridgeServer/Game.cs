@@ -191,14 +191,7 @@ public abstract class Game : IDraftHost
             }
         }
 
-        try
-        {
-            OnGameFinished(this);
-        }
-        catch (Exception e)
-        {
-            log.Error($"Error in {nameof(OnGameFinished)} handler", e);
-        }
+        OnGameFinished.InvokeEach(this, $"Error in {nameof(OnGameFinished)} handler");
 
         if (GameInfo is not null) // we can end up here before the game started assembling
         {

@@ -139,6 +139,21 @@ public class GameEndedTest(ITestOutputHelper output) : EvosTest(output)
         Assert.Equal(GameStatus.Stopped, game.GameStatus);
     }
 
+    // Each handler is called on its own: one that throws does not keep the others from running
+    [Fact]
+    public void OnGameFinished_ThrowingHandler_OtherHandlersStillRun()
+    {
+        using ClientNotifierScope _ = new();
+        (EndingGame game, MatchPlayerData teamA, MatchPlayerData teamB) = StartGame();
+        game.OnGameFinished += _ => throw new InvalidOperationException("handler failed");
+        int raised = 0;
+        game.OnGameFinished += _ => raised++;
+
+        game.End(Won(teamA, teamB));
+
+        Assert.Equal(1, raised);
+    }
+
     [Fact]
     public void GameEnded_UpdatesElo()
     {

@@ -64,8 +64,9 @@ state, handle disconnect/reconnect/dodge, and finalize results (stats, Elo, Disc
 5. End: `ServerGameSummaryNotification` → `OnGameEnded` → `FinalizeGame`: persists match
    history, updates Elo (`MatchmakingManager.OnGameEnded` → queue → `Elo`; skipped when
    `SkipEloUpdate` is set), raises `Game.OnGameFinished` (after the summary is set and Elo
-   is updated, before the status becomes `Stopped`; a throwing handler is logged and the
-   rest of the end still runs; nothing subscribes on the refactoring branch, the game
+   is updated, before the status becomes `Stopped`; each handler is called on its own
+   (`Extensions.InvokeEach`), so a throwing one is logged and the other handlers and the
+   rest of the end still run; nothing subscribes on the refactoring branch, the game
    factory step is meant to move the Elo update onto it, doc 12, 3d), pardons leavers
    when there's no result, they came back, or the match was won right after they left
    (`QueuePenaltyManager.OnGameEnded`), Trust War

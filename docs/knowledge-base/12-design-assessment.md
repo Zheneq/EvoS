@@ -26,7 +26,7 @@ design is described in docs 03–06.
 | 6 – Scenario tests | Not started | Everything; after 3f |
 | `tournaments` (decision 8) | A separate branch. Its plumbing is on this branch (plan 29, part 1, 2026-11-16): `MatchParameters` and the team shuffle in the queue, `Game.OnGameFinished` and `SkipEloUpdate`, the characters a match is started with, `ISessionRegistry.OnSessionStarted`, three small hooks, the per-player blocks service and the handlers that ask it. Nothing on this branch uses them. The branch is rebuilt on top (part 2: its managers static but handed their dependencies, the admin endpoints in `TournamentAdminController`; the old history kept on `tournaments-pre-rebase`), and the five forwarders kept for it are deleted | Rebase it after each later step; convert its managers on the branch (part 3); play a match and an event with a real client on both branches |
 
-Tests: 798 cases, all passing (run of 2026-11-27, after plan 29 part 1 and the rebase on master). New features mostly
+Tests: 800 cases, all passing (run of 2026-11-27, after plan 29 part 1 and the rebase on master). New features mostly
 came with tests, and the tests show where the seams are still missing: character
 selection and penalty tests subclass `PvpGame(null)` to reach protected members
 (`CharacterSelectionTest`, `QueuePenaltyIssueTest`), and only group changes are run
@@ -402,6 +402,14 @@ while a player is in a game (plan 29; tournaments review, D5).
 
 #### Fixed
 
+- **A failing `OnSessionStarted` handler failed the login** (minor; found in the review of
+  2026-11-26, fixed 2026-11-27). The event was raised with a plain `Invoke` after the session
+  was registered, so a handler that threw left the player registered while their login
+  failed, and the remaining handlers did not run. `SessionManager` now calls each handler on
+  its own, logs a failure and goes on, as it does for `OnSessionEnded`
+  (`SessionManagerTest`). The loop is `Extensions.InvokeEach` in `EvoS.Framework`, which
+  `Game.OnGameFinished` uses too: it had one `try` around all its handlers, so one that
+  threw skipped the rest (`GameEndedTest`).
 - **A `Games` block did not keep a player out of matchmade games** (major on
   `tournaments`; found in the review of 2026-11-26, fixed 2026-11-27). Blocks were
   checked only in the request handlers, and only for the player sending the request, so a
