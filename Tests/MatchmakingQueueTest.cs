@@ -482,6 +482,35 @@ public class MatchmakingQueueTest : EvosTest
         Assert.Null(CoopQueue().FindAsymmetricDescriptor(Deathmatch, 2));
     }
 
+    // ---- RegisterAsymmetricSubType ----
+
+    // Named like its base, GetConf would follow it to itself forever; named like another sub type, it would pass
+    // that one off as asymmetric. Registered twice as on two ticks, logged once.
+    [Theory]
+    [InlineData(Deathmatch, Deathmatch)]
+    [InlineData(Asymmetric2Deathmatch, RankedCustom)]
+    public void RegisterAsymmetricSubType_NameTaken_IgnoredWithOneError(string name, string baseSubType)
+    {
+        MatchmakingQueue queue = PvPQueue();
+        List<GameSubType> subTypes = queue.MatchmakingQueueInfo.GameConfig.SubTypes.ToList();
+        Dictionary<string, AsymmetricSubTypeDescriptor> descriptors = new();
+        int count = subTypes.Count;
+        AsymmetricSubTypeConfig config = new()
+        {
+            LocalizedName = name,
+            BaseSubTypeName = baseSubType,
+            NumControlledCharacters = 2,
+        };
+
+        using LogCapture logs = new();
+        queue.RegisterAsymmetricSubType(subTypes, descriptors, config);
+        queue.RegisterAsymmetricSubType(subTypes, descriptors, config);
+
+        Assert.Equal(count, subTypes.Count);
+        Assert.Empty(descriptors);
+        Assert.Single(logs.Errors(), e => e.RenderedMessage.Contains($"Cannot register asymmetric subtype {name}"));
+    }
+
     // ---- Asymmetric matchmaking ----
 
     // The config is reloaded on every tick; the first asymmetric sub type of a base keeps matching the base's pool.

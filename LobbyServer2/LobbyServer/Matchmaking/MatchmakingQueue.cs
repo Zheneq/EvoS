@@ -32,6 +32,8 @@ namespace CentralServer.LobbyServer.Matchmaking
         private readonly Dictionary<string, Matchmaker> Matchmakers;
         // Sub types already reported as having no matchmaker, so that each is logged once, not on every tick
         private readonly HashSet<string> _subTypesWithoutMatchmaker = new();
+        // Errors in the asymmetric sub type configs already reported, so that each is logged once, not on every tick
+        private readonly HashSet<string> _asymmetricConfigErrors = new();
         // Replaced as a whole on every config reload
         private Dictionary<string, AsymmetricSubTypeDescriptor> AsymmetricDescriptors = new();
         
@@ -229,16 +231,27 @@ namespace CentralServer.LobbyServer.Matchmaking
                     : new MatchmakerFifo(_accounts, GameType, st);
         }
 
-        // Adds the asymmetric sub type to the sub types and descriptors being loaded
-        private void RegisterAsymmetricSubType(
+        // Adds the asymmetric sub type to the sub types and descriptors being loaded. Internal for MatchmakingQueueTest.
+        internal void RegisterAsymmetricSubType(
             List<GameSubType> subTypes,
             Dictionary<string, AsymmetricSubTypeDescriptor> descriptors,
             AsymmetricSubTypeConfig config)
         {
+            // Descriptors are found by name, so one named like a sub type before it would pass that sub type off as
+            // asymmetric. GetConf follows a descriptor to its base: one named like its base would loop forever,
+            // overflowing the stack, which can't be caught and takes the lobby down.
+            if (subTypes.Any(st => st.LocalizedName == config.LocalizedName))
+            {
+                ReportAsymmetricConfigError($"Cannot register asymmetric subtype {config.LocalizedName}: "
+                                            + "there already is a subtype with that name");
+                return;
+            }
+
             int baseIndex = subTypes.FindIndex(st => st.LocalizedName == config.BaseSubTypeName);
             if (baseIndex < 0)
             {
-                log.Error($"Cannot register asymmetric subtype {config.LocalizedName}: base subtype '{config.BaseSubTypeName}' not found");
+                ReportAsymmetricConfigError($"Cannot register asymmetric subtype {config.LocalizedName}: "
+                                            + $"base subtype '{config.BaseSubTypeName}' not found");
                 return;
             }
             // The first descriptor registered for a given base owns the active matchmaker pool.
@@ -266,6 +279,15 @@ namespace CentralServer.LobbyServer.Matchmaking
                 log.Info($"Registered asymmetric subtype '{advertised.LocalizedName}' "
                          + $"(N={descriptor.NumControlledCharacters}, skip mm={descriptor.SkipMatchmaking}) "
                          + $"derived from '{descriptor.BaseSubTypeName}'");
+            }
+        }
+
+        // Until a restart: an entry fixed and broken again the same way is not reported again
+        private void ReportAsymmetricConfigError(string error)
+        {
+            if (_asymmetricConfigErrors.Add(error))
+            {
+                log.Error(error);
             }
         }
 
