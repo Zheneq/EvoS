@@ -56,7 +56,9 @@ The session events are `OnSessionStarting` (before the session is registered) an
 the session lock; a listener that takes its own lock nests it inside the session lock. The
 group manager listens to both. A third, `OnSessionStarted(IClientConnection)`, is raised
 once the session is registered and the lock released, so a handler may call back into the
-registry; it is not raised for a rejected connection. Nothing on the refactoring branch
+registry; it is not raised for a rejected connection. It is raised inside `OnPlayerConnect`,
+before `LoginModule` sends `RegisterGameClientResponse` and `LobbyServerReadyNotification`, so
+anything a listener sends reaches a client that has not finished logging in. Nothing on the refactoring branch
 listens to it; it is where master raised `SessionManager.OnPlayerConnected`, which the
 `tournaments` branch's managers use (plan 29). A listener of `OnSessionEnded` that throws
 is logged and does not stop the teardown (the other listeners, `LastLogout`, closing a

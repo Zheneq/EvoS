@@ -150,7 +150,9 @@ shuffled teams, and another caller (the tournament events of the `tournaments` b
 start a match directly. A direct call keeps the order of the teams it gives, and the
 characters in each `MatchPlayerData.SelectedCharacters` are played (doc 04). The optional
 `MatchParameters` say how such a match differs: `SkipEloUpdate` (the result changes no one's
-Elo, doc 04) and `PreselectedMap` (played instead of a map from the sub type's pool; the
+Elo or Elo confidence, doc 04; the match is still recorded in the match history as one of its
+sub type, so it counts for the confidence of that sub type's later rated games;
+and `PreselectedMap` (played instead of a map from the sub type's pool; the
 caller validates it, `PvpGame` only warns when it is not in the pool). `IQueueHost` has no
 parameters: a queue match always uses the defaults. `MatchmakingQueue.FindAsymmetricDescriptor`
 finds the asymmetric sub type for a base sub type and a character count, for a caller that
