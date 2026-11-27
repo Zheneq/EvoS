@@ -11,6 +11,7 @@ public class EloTest(ITestOutputHelper output) : EvosTest(output)
     private const string EloKey = "pvp";
     private const string OtherKey = "other";
     private const string SubType = "testSubType";
+    private const string ProcessCode = "test"; // of the game being rated
 
     // --- GetPrediction (public, testable directly) ---
 
@@ -318,6 +319,61 @@ public class EloTest(ITestOutputHelper output) : EvosTest(output)
             MakeSummary(GameResult.TeamAWon, [p1.AccountId], [p2.AccountId]),
             [MakeMatchPlayerData(p1), MakeMatchPlayerData(p2)],
             new MatchmakingConfiguration(),
+            now,
+            id => id == p1.AccountId ? p1 : p2,
+            _ => history,
+            _ => { });
+
+        p1.ExperienceComponent.EloValues.GetElo(EloKey, out _, out int cf);
+        Assert.Equal(0, cf);
+    }
+
+    [Fact]
+    public void Confidence_RatedGameInHistory_NotThePreviousMatch()
+    {
+        // Game saves the match to the history before it is rated. Player at confidence=2; the match before this one
+        // was 200 days ago → decay delta=-2 → level becomes 0
+        var now = DateTime.UtcNow;
+        var p1 = MakePlayer(1, "P1", 1500f, 2);
+        var p2 = MakePlayer(2, "P2", 1500f, 0);
+        var history = new List<PersistedCharacterMatchData>
+        {
+            MakeMatch(GameType.PvP, now, ProcessCode),
+            MakeMatch(GameType.PvP, now - TimeSpan.FromDays(200))
+        };
+
+        Elo.OnGameEnded(
+            MakeGameInfo(GameType.PvP),
+            MakeSummary(GameResult.TeamAWon, [p1.AccountId], [p2.AccountId]),
+            [MakeMatchPlayerData(p1), MakeMatchPlayerData(p2)],
+            DefaultConf(),
+            now,
+            id => id == p1.AccountId ? p1 : p2,
+            _ => history,
+            _ => { });
+
+        p1.ExperienceComponent.EloValues.GetElo(EloKey, out _, out int cf);
+        Assert.Equal(0, cf);
+    }
+
+    [Fact]
+    public void Confidence_OldMatches_NotCountedForUpgrade()
+    {
+        // Player at confidence=0: the last match was a day ago, the 10 before it 60 days ago (>EloConfidenceRetention[0]
+        // =30d) → 1 recent match, under the threshold of 10 → no upgrade
+        var now = DateTime.UtcNow;
+        var p1 = MakePlayer(1, "P1", 1500f, 0);
+        var p2 = MakePlayer(2, "P2", 1500f, 0);
+        var history = Enumerable.Range(0, 10)
+            .Select(_ => MakeMatch(GameType.PvP, now - TimeSpan.FromDays(60)))
+            .Prepend(MakeMatch(GameType.PvP, now - TimeSpan.FromDays(1)))
+            .ToList();
+
+        Elo.OnGameEnded(
+            MakeGameInfo(GameType.PvP),
+            MakeSummary(GameResult.TeamAWon, [p1.AccountId], [p2.AccountId]),
+            [MakeMatchPlayerData(p1), MakeMatchPlayerData(p2)],
+            DefaultConf(),
             now,
             id => id == p1.AccountId ? p1 : p2,
             _ => history,
@@ -744,7 +800,7 @@ public class EloTest(ITestOutputHelper output) : EvosTest(output)
 
     private static LobbyGameInfo MakeGameInfo(GameType gameType) => new()
     {
-        GameServerProcessCode = "test",
+        GameServerProcessCode = ProcessCode,
         GameConfig = new LobbyGameConfig
         {
             GameType = gameType,
@@ -788,8 +844,10 @@ public class EloTest(ITestOutputHelper output) : EvosTest(output)
         EloConfidenceUpgrade = [10, 25]
     };
 
-    private static PersistedCharacterMatchData MakeMatch(GameType gameType, DateTime time) => new()
+    // processCode: the game server's; ProcessCode for the game being rated
+    private static PersistedCharacterMatchData MakeMatch(GameType gameType, DateTime time, string? processCode = null) => new()
     {
+        GameServerProcessCode = processCode,
         MatchComponent = new MatchComponent { GameType = gameType, MatchTime = time, SubTypeLocTag = SubType }
     };
 }

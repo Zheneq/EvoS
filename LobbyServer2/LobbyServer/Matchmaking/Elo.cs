@@ -55,6 +55,7 @@ public static class Elo
                     data,
                     gameInfo.GameConfig.GameType,
                     gameInfo.GameConfig.SelectedSubType.LocalizedName,
+                    gameInfo.GameServerProcessCode,
                     conf,
                     now,
                     accountProvider,
@@ -72,6 +73,7 @@ public static class Elo
         MatchPlayerData player,
         GameType gameType,
         string subType,
+        string processCode,
         MatchmakingConfiguration conf,
         DateTime now,
         IAccountProvider accountProvider,
@@ -79,7 +81,9 @@ public static class Elo
         IAccountUpdater accountUpdater)
     {
         PersistedAccountData account = accountProvider(player.AccountId);
-        List<PersistedCharacterMatchData> matches = matchHistoryProvider(player.AccountId);
+        List<PersistedCharacterMatchData> matches = matchHistoryProvider(player.AccountId)
+            .Where(m => processCode is null || m.GameServerProcessCode != processCode)
+            .ToList();
         PersistedCharacterMatchData lastMatch = matches
             .FirstOrDefault(m =>
                 m.MatchComponent.GameType == gameType 
@@ -104,7 +108,7 @@ public static class Elo
             {
                 int num = matches
                     .Count(m => m.MatchComponent.GameType == gameType
-                                && now - lastMatch.MatchComponent.MatchTime < conf.EloConfidenceRetention[0]);
+                                && now - m.MatchComponent.MatchTime < conf.EloConfidenceRetention[0]);
                 if (num >= conf.EloConfidenceUpgrade[eloConfidenceLevel])
                 {
                     confidenceLevelDelta = 1;
