@@ -40,7 +40,12 @@ Elo, and apply queue penalties (dodging, leaving) and priorities.
    tick, so one added while the server runs has none) is skipped with one error until a
    restart:
    - `GetAndConvertQueuedGroups` per sub-type (respecting each group's sub-type mask and
-     asymmetric descriptors),
+     asymmetric descriptors). The asymmetric sub types of a base share one pool (their groups
+     plus the base's), matched by the first one in `AsymmetricPvP.json`; the others match
+     nothing. `ReloadConfig` builds the sub types and descriptors aside and swaps them in,
+     so nothing of the previous tick's load decides this. `MatchmakerRanked` seeds each
+     pooled player's Elo under the key they are rated by, their own sub type's, from the
+     game type's Elo,
    - each sub-type's `Matchmaker` scores candidate matches,
    - `StartBestMatch` picks the globally best `ScoredMatchWithSubType`, removes the groups,
      and asks its host, the manager, to start the game (`IQueueHost.StartGameAsync`; checks

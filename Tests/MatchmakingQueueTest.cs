@@ -33,6 +33,9 @@ public class MatchmakingQueueTest : EvosTest
     // PvP
     private const string Deathmatch = "Deathmatch@SubTypes"; // the first one
     private const string Asymmetric2Deathmatch = "Asymmetric2Deathmatch@SubTypes"; // VIP only
+    private const string Asymmetric3Deathmatch = "Asymmetric3Deathmatch@SubTypes";
+    private const string RankedCustom = "RankedCustom@SubTypes"; // Draft
+    private const string Asymmetric2Draft = "Asymmetric2Draft@SubTypes";
 
     private readonly FakeTimeProvider _time = new(new DateTimeOffset(2026, 1, 1, 12, 0, 0, TimeSpan.Zero));
     private readonly ReadHookAccountDao _accountDao = new(DB.CreateInMemory().AccountDao);
@@ -477,6 +480,54 @@ public class MatchmakingQueueTest : EvosTest
     public void FindAsymmetricDescriptor_OtherQueue_Null()
     {
         Assert.Null(CoopQueue().FindAsymmetricDescriptor(Deathmatch, 2));
+    }
+
+    // ---- Asymmetric matchmaking ----
+
+    // The config is reloaded on every tick; the first asymmetric sub type of a base keeps matching the base's pool.
+    // Each one used to see its own copy from the previous tick and step down, so the pool went round to the next one
+    // and, a tick in four, to none.
+    [Theory]
+    [InlineData(Deathmatch, Asymmetric2Deathmatch)]
+    [InlineData(RankedCustom, Asymmetric2Draft)]
+    public void Update_FirstAsymmetricSubTypeKeepsMatchmaking(string baseSubType, string expectedOwner)
+    {
+        MatchmakingQueue queue = PvPQueue();
+
+        AssertOwner();
+        for (int tick = 0; tick < 4; tick++)
+        {
+            queue.Update();
+            AssertOwner();
+        }
+
+        void AssertOwner()
+        {
+            List<string> owners = Enumerable.Range(2, 3)
+                .Select(numControlledCharacters => queue.FindAsymmetricDescriptor(baseSubType, numControlledCharacters))
+                .Where(descriptor => descriptor is { SkipMatchmaking: false })
+                .Select(descriptor => descriptor!.LocalizedName)
+                .ToList();
+            Assert.Equal(expectedOwner, Assert.Single(owners));
+        }
+    }
+
+    // Asymmetric2Deathmatch matches the pool, in which the player is rated as the sub type they queued for
+    [Fact]
+    public void Update_SeedsAsymmetricPlayersEloUnderTheirOwnSubType()
+    {
+        MatchmakingQueue queue = PvPQueue();
+        GroupInfo group = MakeGroup(Mask(queue, Asymmetric3Deathmatch), A);
+        PersistedAccountData account = _accountDao.GetAccount(A);
+        account.ExperienceComponent.EloValues.UpdateElo("PvP", 1700, 3);
+        _accountDao.UpdateAccount(account);
+        Enqueue(queue, group);
+
+        queue.Update();
+
+        Dictionary<string, EloDatum> eloValues = _accountDao.GetAccount(A).ExperienceComponent.EloValues.Values;
+        Assert.Equal($"PvP${Asymmetric3Deathmatch}", Assert.Single(eloValues.Keys, key => key.Contains("Asymmetric")));
+        Assert.Equal(1700, eloValues[$"PvP${Asymmetric3Deathmatch}"].Elo);
     }
 
     // ---- Metrics ----

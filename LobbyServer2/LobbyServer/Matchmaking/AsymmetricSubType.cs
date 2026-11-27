@@ -26,12 +26,13 @@ namespace CentralServer.LobbyServer.Matchmaking;
   to the mod list. Its requirements are the base subtype's, then the descriptor's own (from config), then VIP access.
   This is what the client sees in the queue.
 
-  At startup, you call MatchmakingQueue.RegisterAsymmetricSubType(descriptor), which appends the advertised
-  GameSubType to the queue's subtype list (giving it a new bit in the SubTypeMask), creates a matchmaker for it,
-  and stores the descriptor internally.
+  MatchmakingQueue.ReloadConfig loads them from Config/GameSubTypes/AsymmetricPvP.json with the sub types, on every
+  tick, into a fresh list and set of descriptors: RegisterAsymmetricSubType appends the advertised GameSubType to the
+  subtype list (giving it a new bit in the SubTypeMask) and stores the descriptor. The matchmakers are built once,
+  with the queue.
 
   Multiple asymmetric subtypes derived from the same base share ONE matchmaker pool. Only the first registered
-  descriptor for a given base (IsPrimaryForBase = true) runs the active matchmaker; subsequent ones (secondaries)
+  descriptor for a given base (SkipMatchmaking = false) runs the active matchmaker; subsequent ones (secondaries)
   are present in the subtype list for client-side bit selection but contribute an empty pool to matchmaking.
   The primary's pool combines all asymmetric variants of the base plus normal-queue fillers, so players with
   different ControlledCharacters values can match together.
@@ -107,6 +108,8 @@ namespace CentralServer.LobbyServer.Matchmaking;
   - Asymmetric players update their ELO under their specific descriptor's LocalizedName key
     (e.g. "PvP_Asymmetric_N3") so ratings are tracked separately per role.
   - Normal filler players update under the base "PvP" key as usual.
+  MatchmakerRanked seeds each pooled player's own key (the sub type they queued for, not the matchmaker's) from
+  their game type's Elo ("PvP") the first time they are in a pool; a key never seeded reads as 1500.
 
   The ELO change magnitude is still computed from base PvP ELOs for both teams (most data, most stable).
   Only the storage key differs. descriptor.EloCalculator can override the full calculation if non-null.

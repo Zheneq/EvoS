@@ -63,15 +63,16 @@ public class MatchmakerRanked : MatchmakerBase
         return base.GetMatchesRanked(queuedGroups.Take(12).ToList(), now);
     }
 
+    // Under the key each player is rated by, which is not this matchmaker's in an asymmetric sub type's pool: there,
+    // a player is rated as the sub type they queued for, an asymmetric one or the base
     private void InitElo(List<MatchmakingGroup> queuedGroups)
     {
-        string eloKey = Elo.GetEloKey(_gameType, _subType);
-        IEnumerable<long> accountIds = queuedGroups
+        IEnumerable<(long AccountId, string EloKey)> eloKeys = queuedGroups
             .SelectMany(g => g.Members)
-            .Select(data => data.AccountId)
+            .Select(data => (data.AccountId, data.EloKey))
             .Distinct();
 
-        foreach (long accountId in accountIds)
+        foreach ((long accountId, string eloKey) in eloKeys)
         {
             Elo.InitElo(accountId, eloKey, _accountDao.GetAccount, _accountDao.UpdateExperienceComponent);
         }

@@ -32,7 +32,8 @@ namespace CentralServer.LobbyServer.Matchmaking
         private readonly Dictionary<string, Matchmaker> Matchmakers;
         // Sub types already reported as having no matchmaker, so that each is logged once, not on every tick
         private readonly HashSet<string> _subTypesWithoutMatchmaker = new();
-        private readonly Dictionary<string, AsymmetricSubTypeDescriptor> AsymmetricDescriptors = new();
+        // Replaced as a whole on every config reload
+        private Dictionary<string, AsymmetricSubTypeDescriptor> AsymmetricDescriptors = new();
         
         private readonly ConcurrentDictionary<long, DateTime> QueuedGroups = new();
         public readonly LobbyMatchmakingQueueInfo MatchmakingQueueInfo;
@@ -221,41 +222,39 @@ namespace CentralServer.LobbyServer.Matchmaking
                     : new MatchmakerFifo(_accounts, GameType, st);
         }
 
-        public void RegisterAsymmetricSubType(
-            string localizedName,
-            string baseSubTypeName,
-            int numControlledCharacters,
-            TimeSpan turnTime,
-            RequirementCollection requirements)
+        // Adds the asymmetric sub type to the sub types and descriptors being loaded
+        private void RegisterAsymmetricSubType(
+            List<GameSubType> subTypes,
+            Dictionary<string, AsymmetricSubTypeDescriptor> descriptors,
+            AsymmetricSubTypeConfig config)
         {
-            List<GameSubType> subTypes = MatchmakingQueueInfo.GameConfig.SubTypes;
-            int baseIndex = subTypes.FindIndex(st => st.LocalizedName == baseSubTypeName);
+            int baseIndex = subTypes.FindIndex(st => st.LocalizedName == config.BaseSubTypeName);
             if (baseIndex < 0)
             {
-                log.Error($"Cannot register asymmetric subtype {localizedName}: base subtype '{baseSubTypeName}' not found");
+                log.Error($"Cannot register asymmetric subtype {config.LocalizedName}: base subtype '{config.BaseSubTypeName}' not found");
                 return;
             }
             // The first descriptor registered for a given base owns the active matchmaker pool.
-            bool hasPrimary = AsymmetricDescriptors.Values.Any(d => d.BaseSubTypeIndex == baseIndex && !d.SkipMatchmaking);
+            bool hasPrimary = descriptors.Values.Any(d => d.BaseSubTypeIndex == baseIndex && !d.SkipMatchmaking);
 
             var descriptor = new AsymmetricSubTypeDescriptor
             {
-                LocalizedName = localizedName,
-                BaseSubTypeName = baseSubTypeName,
-                NumControlledCharacters = numControlledCharacters,
+                LocalizedName = config.LocalizedName,
+                BaseSubTypeName = config.BaseSubTypeName,
+                NumControlledCharacters = config.NumControlledCharacters,
                 BaseSubTypeIndex = baseIndex,
                 SkipMatchmaking = hasPrimary,
-                TurnTime = turnTime,
-                Requirements = requirements,
+                TurnTime = config.TurnTime,
+                Requirements = config.Requirements,
             };
             GameSubType advertised = descriptor.CreateAdvertisedSubType(subTypes[baseIndex]);
             subTypes.Add(advertised);
             descriptor.SubTypeIndex = subTypes.Count - 1;
             //
             // Matchmakers[advertised.LocalizedName] = MatchmakerFactory(advertised);
-            bool suppressLog = AsymmetricDescriptors.ContainsKey(advertised.LocalizedName);
-            AsymmetricDescriptors[advertised.LocalizedName] = descriptor;
-            if (!suppressLog)
+            descriptors[advertised.LocalizedName] = descriptor;
+            // The config is reloaded on every tick, only the sub types the previous load did not have are logged
+            if (!AsymmetricDescriptors.ContainsKey(advertised.LocalizedName))
             {
                 log.Info($"Registered asymmetric subtype '{advertised.LocalizedName}' "
                          + $"(N={descriptor.NumControlledCharacters}, skip mm={descriptor.SkipMatchmaking}) "
@@ -263,20 +262,22 @@ namespace CentralServer.LobbyServer.Matchmaking
             }
         }
 
+        // Loads the sub types and the asymmetric descriptors aside and swaps them in at the end: the descriptors
+        // decide which of them owns the matchmaking among themselves, without the previous load's, and other threads
+        // never see a sub type list that is still being filled
         private void ReloadConfig()
         {
-            MatchmakingQueueInfo.GameConfig.SubTypes = GameModeManager.LoadSubTypesForGameType(GameType);
+            List<GameSubType> subTypes = GameModeManager.LoadSubTypesForGameType(GameType);
             ReloadMatchmakingConfig(GameType);
 
+            Dictionary<string, AsymmetricSubTypeDescriptor> descriptors = new();
             foreach (AsymmetricSubTypeConfig config in GameModeManager.LoadAsymmetricSubTypesForGameType(GameType))
             {
-                RegisterAsymmetricSubType(
-                    config.LocalizedName,
-                    config.BaseSubTypeName,
-                    config.NumControlledCharacters,
-                    config.TurnTime,
-                    config.Requirements);
+                RegisterAsymmetricSubType(subTypes, descriptors, config);
             }
+
+            MatchmakingQueueInfo.GameConfig.SubTypes = subTypes;
+            AsymmetricDescriptors = descriptors;
         }
 
         private void ReloadMatchmakingConfig(GameType gameType)
