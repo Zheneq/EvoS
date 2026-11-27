@@ -185,7 +185,8 @@ outside a game: the ready state is reset), `MatchmakingManager.AddGroupToQueue` 
 into the queue, group ready-up included, where a member's ready state can predate their block:
 the leader is told why and the group's ready state is reset, as for a queue penalty),
 `GameLifecycleModule` (join game and create game, every game type including Practice and
-Tutorial; the same failure and a system message), `GroupModule` (promote, kick, invite, join,
+Tutorial; the same failure and a system message; accepting a custom game invite, which the block
+may postdate: a system message, and the inviter is told the player failed to join), `GroupModule` (promote, kick, invite, join,
 accepting an invite or request, leave; rejecting is allowed), and `LoginModule` (the queue status
 at login, `GetQueueStatus`). Nothing on the refactoring branch sets a block; the `tournaments`
 branch does (events, admin endpoints).

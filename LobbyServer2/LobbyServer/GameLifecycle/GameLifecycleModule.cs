@@ -137,7 +137,7 @@ public class GameLifecycleModule : ILobbyModule
                 LocalizedFailure = GameTypeAvailabilityManager.LocalizedFailure,
                 Success = false
             });
-            _conn.SendSystemMessage($"You cannot join matches due to {joinGameDisableReason}");
+            _conn.SendSystemMessage($"You cannot join matches due to {joinGameDisableReason}.");
             return;
         }
 
@@ -533,6 +533,19 @@ public class GameLifecycleModule : ILobbyModule
             log.Info($"{_conn.Handle} accepted game invite {invite.InviteId} to {invite.ProcessCode} from {inviterHandle} "
                      + "while in a queue");
             _conn.SendSystemMessage(CustomGameMessages.OtherPlayerAlreadyQueueing(_conn.AccountId));
+            _notifier.SendSystemMessage(
+                invite.InviterAccountId,
+                CustomGameMessages.FailedToJoinGame(_conn.AccountId));
+            return;
+        }
+
+        // The block can be set after the invite was sent
+        string joinGameDisableReason = _availability.GetBlockReason(_conn.AccountId, DisableFlags.Games);
+        if (joinGameDisableReason is not null)
+        {
+            log.Info($"{_conn.Handle} accepted game invite {invite.InviteId} to {invite.ProcessCode} from {inviterHandle} "
+                     + "while blocked from games");
+            _conn.SendSystemMessage($"You cannot join matches due to {joinGameDisableReason}.");
             _notifier.SendSystemMessage(
                 invite.InviterAccountId,
                 CustomGameMessages.FailedToJoinGame(_conn.AccountId));

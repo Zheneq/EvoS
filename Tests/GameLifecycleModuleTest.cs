@@ -428,7 +428,7 @@ public class GameLifecycleModuleTest : EvosTest
             var response = Assert.IsType<JoinGameResponse>(Assert.Single(conn.Sent));
             Assert.False(response.Success);
             AssertLocalization(response.LocalizedFailure, "GameModeUnavailable", "Global");
-            Assert.Equal(["You cannot join matches due to a tournament match"], conn.TextSystemMessages);
+            Assert.Equal(["You cannot join matches due to a tournament match."], conn.TextSystemMessages);
             Assert.Null(module.CurrentGame);
             Assert.DoesNotContain(game.TeamInfo.TeamPlayerInfo, p => p.AccountId == accountId);
             Assert.Equal(1, conn.ResetReadyStateCalls);
@@ -722,6 +722,36 @@ public class GameLifecycleModuleTest : EvosTest
             Assert.Null(module.CurrentGame);
             Assert.DoesNotContain(game.TeamInfo.TeamPlayerInfo, p => p.AccountId == accountId);
             AssertLocalization(Assert.Single(conn.SystemMessages), "OtherPlayerAlreadyQueueing", "Invite");
+            var (inviter, message) = Assert.Single(scope.Notifier.SystemMessages);
+            Assert.Equal(owner, inviter);
+            AssertLocalization(message, "FailedToJoinGame", "Invite");
+        }
+        finally
+        {
+            CustomGameManager.DeleteGame(owner);
+        }
+    }
+
+    // Blocked from games (GameTypeAvailabilityManager) after the invite was sent
+    [Fact]
+    public void GameInviteConfirmationResponse_AcceptedWhileBlocked_DoesNotJoin()
+    {
+        using var scope = new ClientNotifierScope();
+        long owner = MakeAccount();
+        long accountId = MakeAccount();
+        var (module, conn, registry) = MakeModuleWithRegistry(accountId);
+        Game game = CreateCustomGame(owner);
+        try
+        {
+            CustomGameInvite invite = CustomGameManager.Invites.Create(owner, accountId, game.ProcessCode, 5);
+            _lobby.Availability.Block(accountId, "event", "a tournament match", DisableFlags.Games);
+
+            RespondToInvite(registry, invite, true);
+
+            Assert.Null(module.CurrentGame);
+            Assert.DoesNotContain(game.TeamInfo.TeamPlayerInfo, p => p.AccountId == accountId);
+            Assert.Equal(["You cannot join matches due to a tournament match."], conn.TextSystemMessages);
+            Assert.Empty(conn.SystemMessages);
             var (inviter, message) = Assert.Single(scope.Notifier.SystemMessages);
             Assert.Equal(owner, inviter);
             AssertLocalization(message, "FailedToJoinGame", "Invite");
