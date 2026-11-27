@@ -199,7 +199,8 @@ public static class Elo
 
     private static void AwardEloTeam(List<MatchPlayerData> team, MatchmakingConfiguration conf, float eloDelta, IAccountProvider accountProvider, IAccountUpdater accountUpdater)
     {
-        float avgConf = team.Select(p => GetEloConfidenceFactor(p, conf)).Sum() / team.Count;
+        float avgConf = team.Select(p => GetEloConfidenceFactor(p, conf) * p.NumControlledCharacters).Sum()
+                        / team.Select(p => p.NumControlledCharacters).Sum();
         foreach (MatchPlayerData data in team)
         {
             AwardElo(data, data.EloKey, eloDelta * GetEloConfidenceFactor(data, conf) * data.NumControlledCharacters / avgConf, accountProvider, accountUpdater);

@@ -742,6 +742,47 @@ public class EloTest(ITestOutputHelper output) : EvosTest(output)
         Assert.Equal(0f, gainA.Sum() + gainB.Sum(), precision: 3);
     }
 
+    [Theory]
+    [InlineData(0, 2)]
+    [InlineData(2, 0)]
+    public void EloChange_PlayerControllingSeveralWithOtherConfidence_TotalEloConserved(
+        int multiCharConfidence,
+        int othersConfidence)
+    {
+        // Team A: a player controlling 3 characters and one controlling 1; team B: 4 players
+        var now = DateTime.UtcNow;
+        var multiCharPlayer = MakePlayer(1, "Multi", 1500f, multiCharConfidence);
+        PersistedAccountData[] others = Enumerable.Range(2, 5)
+            .Select(id => MakePlayer(id, $"P{id}", 1500f, othersConfidence))
+            .ToArray();
+        PersistedAccountData[] allPlayers = [multiCharPlayer, ..others];
+        Dictionary<long, float> before = allPlayers.ToDictionary(p => p.AccountId, GetElo);
+
+        Elo.OnGameEnded(
+            MakeGameInfo(GameType.PvP),
+            MakeSummary(
+                GameResult.TeamAWon,
+                [multiCharPlayer.AccountId, others[0].AccountId],
+                others.Skip(1).Select(p => p.AccountId).ToArray()),
+            [MakeMatchPlayerDataWithChars(multiCharPlayer, 3), ..others.Select(MakeMatchPlayerData)],
+            DefaultConf(),
+            now,
+            id => allPlayers.Single(p => p.AccountId == id),
+            // A recent match in each player's role, so that no confidence changes
+            id => [MakeMatch(GameType.PvP, now - TimeSpan.FromHours(1), numControlledCharacters: id == multiCharPlayer.AccountId ? 3 : 1)],
+            _ => { });
+
+        multiCharPlayer.ExperienceComponent.EloValues.GetElo(EloKey, out _, out int cf);
+        Assert.Equal(multiCharConfidence, cf);
+        Assert.Equal(0f, allPlayers.Sum(p => GetElo(p) - before[p.AccountId]), precision: 3);
+
+        static float GetElo(PersistedAccountData player)
+        {
+            player.ExperienceComponent.EloValues.GetElo(EloKey, out float elo, out _);
+            return elo;
+        }
+    }
+
     // --- fixture helpers ---
 
     private static PersistedAccountData MakePlayer(long id, string name, float elo, int confidence)
