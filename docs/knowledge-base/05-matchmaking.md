@@ -42,7 +42,8 @@ Elo, and apply queue penalties (dodging, leaving) and priorities.
    - `GetAndConvertQueuedGroups` per sub-type (respecting each group's sub-type mask and
      asymmetric descriptors). The asymmetric sub types of a base share one pool (their groups
      plus the base's), matched by the first one in `AsymmetricPvP.json`; the others match
-     nothing. `ReloadConfig` builds the sub types and descriptors aside and swaps them in,
+     nothing. An asymmetric sub type without a matchmaking config of its own (`PvP.json`)
+     has its base's (`GetConf`). `ReloadConfig` builds the sub types and descriptors aside and swaps them in,
      so nothing of the previous tick's load decides this. `MatchmakerRanked` seeds each
      pooled player's Elo under the key they are rated by, their own sub type's, if the
      account has none: an asymmetric one from the base sub type's, any other from the game

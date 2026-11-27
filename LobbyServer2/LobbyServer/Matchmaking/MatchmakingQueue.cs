@@ -145,12 +145,19 @@ namespace CentralServer.LobbyServer.Matchmaking
             return QueuedGroups.TryGetValue(groupId, out time);
         }
 
+        // An asymmetric sub type without a config of its own has its base sub type's
         public MatchmakingConfiguration GetConf(string subType)
         {
             if (Conf.subTypes.TryGetValue(subType, out var config))
             {
                 return config;
             }
+
+            if (AsymmetricDescriptors.TryGetValue(subType, out AsymmetricSubTypeDescriptor descriptor))
+            {
+                return GetConf(descriptor.BaseSubTypeName);
+            }
+            
             return Conf.Default;
         }
 

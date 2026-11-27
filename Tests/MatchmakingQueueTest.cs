@@ -532,6 +532,49 @@ public class MatchmakingQueueTest : EvosTest
         Assert.Equal(1800, eloValues[$"PvP${Asymmetric3Deathmatch}"].Elo);
     }
 
+    // ---- GetConf ----
+
+    // Holds until the queue's next update, which reloads the config from the file
+    private static void SetConf(MatchmakingQueue queue, MatchmakingConfigBundle conf)
+    {
+        typeof(MatchmakingQueue)
+            .GetField("Conf", BindingFlags.NonPublic | BindingFlags.Instance)!
+            .SetValue(queue, conf);
+    }
+
+    [Fact]
+    public void GetConf_AsymmetricSubType_InheritsBaseSubTypes()
+    {
+        MatchmakingQueue queue = PvPQueue();
+        MatchmakingConfiguration deathmatchConf = new();
+        SetConf(queue, new MatchmakingConfigBundle { subTypes = { [Deathmatch] = deathmatchConf } });
+
+        Assert.Same(deathmatchConf, queue.GetConf(Asymmetric2Deathmatch));
+    }
+
+    [Fact]
+    public void GetConf_AsymmetricSubTypeWithItsOwn_UsesItsOwn()
+    {
+        MatchmakingQueue queue = PvPQueue();
+        MatchmakingConfiguration asymmetricConf = new();
+        SetConf(queue, new MatchmakingConfigBundle
+        {
+            subTypes = { [Deathmatch] = new MatchmakingConfiguration(), [Asymmetric2Deathmatch] = asymmetricConf }
+        });
+
+        Assert.Same(asymmetricConf, queue.GetConf(Asymmetric2Deathmatch));
+    }
+
+    [Fact]
+    public void GetConf_NeitherHasItsOwn_Default()
+    {
+        MatchmakingQueue queue = PvPQueue();
+        MatchmakingConfigBundle bundle = new();
+        SetConf(queue, bundle);
+
+        Assert.Same(bundle.Default, queue.GetConf(Asymmetric2Deathmatch));
+    }
+
     // ---- Metrics ----
 
     [Fact]
