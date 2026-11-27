@@ -80,7 +80,7 @@ public class MatchmakingModule : ILobbyModule
             }
 
             // The leader's blocks only; the members' are not checked
-            string queueDisableReason = _availability.GetBlockReason(_conn.AccountId, DisableFlags.Queue);
+            string queueDisableReason = _availability.GetBlockReason(_conn.AccountId, DisableFlags.Games);
             if (queueDisableReason is not null)
             {
                 _conn.Send(new JoinMatchmakingQueueResponse
@@ -188,7 +188,7 @@ public class MatchmakingModule : ILobbyModule
         // Readying up outside a game queues the group once every member is ready (UpdateGroupReadyState)
         if (contextualReadyState.ReadyState == ReadyState.Ready && _conn.CurrentGame == null)
         {
-            string disableReason = _availability.GetBlockReason(_conn.AccountId, DisableFlags.Queue);
+            string disableReason = _availability.GetBlockReason(_conn.AccountId, DisableFlags.Games);
             if (disableReason is not null)
             {
                 ResetReadyState();

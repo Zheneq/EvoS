@@ -128,7 +128,7 @@ public class GameLifecycleModule : ILobbyModule
     {
         _conn.ResetReadyState();
 
-        string joinGameDisableReason = _availability.GetBlockReason(_conn.AccountId, DisableFlags.CustomGames);
+        string joinGameDisableReason = _availability.GetBlockReason(_conn.AccountId, DisableFlags.Games);
         if (joinGameDisableReason is not null)
         {
             _conn.Send(new JoinGameResponse
@@ -174,8 +174,10 @@ public class GameLifecycleModule : ILobbyModule
     {
         _conn.ResetReadyState();
 
-        // Every game type, Practice and Tutorial included (tournaments review, L6)
-        string createGameDisableReason = _availability.GetBlockReason(_conn.AccountId, DisableFlags.CustomGames);
+        // Every game type, Practice and Tutorial included: a blocked player plays nothing. The stock client takes a
+        // refused tutorial badly, which is accepted: with no AllowRetry it enters the landing page that the tutorial
+        // loading screen took down (see HandleCreateTutorialGameRequest); AllowRetry would keep it re-requesting.
+        string createGameDisableReason = _availability.GetBlockReason(_conn.AccountId, DisableFlags.Games);
         if (createGameDisableReason is not null)
         {
             _conn.Send(new CreateGameResponse
@@ -184,10 +186,7 @@ public class GameLifecycleModule : ILobbyModule
                 LocalizedFailure = GameTypeAvailabilityManager.LocalizedFailure,
                 Success = false
             });
-            if (createGameRequest.GameConfig?.GameType == GameType.Custom)
-            {
-                _conn.SendSystemMessage($"You cannot create matches due to {createGameDisableReason}.");
-            }
+            _conn.SendSystemMessage($"You cannot create matches due to {createGameDisableReason}.");
             return;
         }
 

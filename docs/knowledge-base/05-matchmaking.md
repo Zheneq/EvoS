@@ -148,20 +148,30 @@ directly (plan 29).
 
 `GameTypeAvailabilityManager` (`LobbyServer/GameMode`, a container singleton on an
 `IClientNotifier`) keeps blocks per player: each from a source (a tournament event, an admin)
-with a reason shown to the player and `DisableFlags`: `Queue` (joining the queue, readying up
-outside a game; in the queue status every game type but Custom and Tutorial), `CustomGames`
-(creating or joining a game outside the queue; the Custom game type) and `GroupManagement`.
-A player is blocked from something while any of their blocks covers it; one lock guards the
-blocks, and the queue status a block or unblock changes is sent after it is released, to an
-online player only. Blocks are in memory only.
+with a reason shown to the player and `DisableFlags`: `Games` (joining the queue, readying up
+outside a game, creating or joining any game; in the queue status every game type) and
+`GroupManagement`. A blocked player plays nothing, the tutorial included: until plan 29 the
+queue and custom games were two flags, which nothing ever set apart. A player is blocked from
+something while any of their blocks covers it; one lock guards the blocks, and the queue status
+a block or unblock changes is sent after it is released, to an online player only. Blocks are
+in memory only, and only take effect on new requests: a player already in a game or in the
+queue when the block is set stays there.
 
 Who asks: `MatchmakingModule` (join queue: a failed response with `GameModeUnavailable@Global`
 and a system message; ready up outside a game: the ready state is reset), `GameLifecycleModule`
-(join game and create game, every game type including Practice and Tutorial — open, tournaments
-review L6), `GroupModule` (promote, kick, invite, join, accepting an invite or request, leave;
-rejecting is allowed), and `LoginModule` (the queue status at login, `GetQueueStatus`). The
-queue check looks at the requester only, not the other members of their group. Nothing on the
-refactoring branch sets a block; the `tournaments` branch does (events, admin endpoints).
+(join game and create game, every game type including Practice and Tutorial; the same failure
+and a system message), `GroupModule` (promote, kick, invite, join, accepting an invite or
+request, leave; rejecting is allowed), and `LoginModule` (the queue status at login,
+`GetQueueStatus`). The queue check looks at the requester only, not the other members of their
+group. Nothing on the refactoring branch sets a block; the `tournaments` branch does (events,
+admin endpoints).
+
+What the stock client makes of it: its play menu greys out Practice, Coop, PvP and Ranked from
+the queue status; the Custom button and the tutorial buttons (escape menu, landing page,
+new-player screen) do not read it, so those are refused only when requested. A refused tutorial
+leaves the client on a broken landing page (no `AllowRetry`; with it, the client would re-request
+every 5 s), which is accepted. Replays are played by the client alone and cannot be blocked
+from the lobby.
 
 ## Observations
 

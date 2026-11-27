@@ -247,11 +247,11 @@ public class MatchmakingModuleTest : EvosTest
         Assert.NotNull(MatchmakingManager.GetQueue(GameType.PvP));
     }
 
-    // ---- Blocked from the queue (GameTypeAvailabilityManager) ----
+    // ---- Blocked from games (GameTypeAvailabilityManager) ----
 
-    private void BlockQueue(long accountId)
+    private void BlockGames(long accountId)
     {
-        _lobby.Availability.Block(accountId, "event", "a tournament match", DisableFlags.Queue);
+        _lobby.Availability.Block(accountId, "event", "a tournament match", DisableFlags.Games);
     }
 
     [Fact]
@@ -259,7 +259,7 @@ public class MatchmakingModuleTest : EvosTest
     {
         long accountId = TestIds.Next();
         _lobby.Groups.CreateGroup(accountId);
-        BlockQueue(accountId);
+        BlockGames(accountId);
         var (_, conn, registry) = MakeModuleWithRegistry(accountId);
 
         registry.Dispatch(new JoinMatchmakingQueueRequest { GameType = GameType.PvP, RequestId = 9 });
@@ -278,7 +278,7 @@ public class MatchmakingModuleTest : EvosTest
     {
         long accountId = TestIds.Next();
         _lobby.Groups.CreateGroup(accountId);
-        BlockQueue(accountId);
+        BlockGames(accountId);
         var (module, conn) = MakeModule(accountId);
 
         module.SetContextualReadyState(new ContextualReadyState
@@ -297,8 +297,7 @@ public class MatchmakingModuleTest : EvosTest
     {
         long accountId = TestIds.Next();
         _lobby.Groups.CreateGroup(accountId);
-        _lobby.Availability.Block(accountId, "event", "a tournament match",
-            DisableFlags.CustomGames | DisableFlags.GroupManagement);
+        _lobby.Availability.Block(accountId, "event", "a tournament match", DisableFlags.GroupManagement);
         var (module, conn) = MakeModule(accountId);
 
         module.SetContextualReadyState(new ContextualReadyState

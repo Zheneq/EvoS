@@ -379,19 +379,21 @@ public class GameLifecycleModuleTest : EvosTest
         Assert.Equal(expectedTerm, response.LocalizedFailure.Term);
     }
 
-    // Blocked from custom games (GameTypeAvailabilityManager). Only the Custom game type is tested: the check also
-    // refuses Practice and Tutorial, which is open (tournaments review, L6).
-    [Fact]
-    public void CreateGameRequest_Custom_Blocked_FailsWithReason()
+    // Blocked from games (GameTypeAvailabilityManager): every game type, the solo ones included
+    [Theory]
+    [InlineData(GameType.Custom)]
+    [InlineData(GameType.Practice)]
+    [InlineData(GameType.Tutorial)]
+    public void CreateGameRequest_Blocked_FailsWithReason(GameType gameType)
     {
         using var scope = new ClientNotifierScope();
         long accountId = MakeAccount();
         _lobby.Groups.CreateGroup(accountId);
-        _lobby.Availability.Block(accountId, "event", "a tournament match", DisableFlags.CustomGames);
+        _lobby.Availability.Block(accountId, "event", "a tournament match", DisableFlags.Games);
         var (module, conn, registry) = MakeModuleWithRegistry(accountId);
         try
         {
-            CreateGameResponse response = CreateGame(conn, registry, GameType.Custom);
+            CreateGameResponse response = CreateGame(conn, registry, gameType);
 
             Assert.False(response.Success);
             AssertLocalization(response.LocalizedFailure, "GameModeUnavailable", "Global");
@@ -412,7 +414,7 @@ public class GameLifecycleModuleTest : EvosTest
         long owner = MakeAccount();
         long accountId = MakeAccount();
         Game game = CreateCustomGame(owner);
-        _lobby.Availability.Block(accountId, "event", "a tournament match", DisableFlags.CustomGames);
+        _lobby.Availability.Block(accountId, "event", "a tournament match", DisableFlags.Games);
         var (module, conn, registry) = MakeModuleWithRegistry(accountId);
         try
         {

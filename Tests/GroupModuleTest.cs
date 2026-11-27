@@ -411,7 +411,7 @@ public class GroupModuleTest : EvosTest
     {
         var (groups, _, sessions, group) = MakeOwnGroup();
         GameTypeAvailabilityManager availability = new(new RecordingClientNotifier());
-        availability.Block(Leader, "event", BlockReason, DisableFlags.Queue | DisableFlags.CustomGames);
+        availability.Block(Leader, "event", BlockReason, DisableFlags.Games);
 
         RecordingClientConnection conn = DispatchFrom(Leader, groups, sessions, availability,
             new GroupPromoteRequest { Name = $"player#{Member}", RequestId = 15 });

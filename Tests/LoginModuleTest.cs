@@ -72,7 +72,7 @@ public class LoginModuleTest(ITestOutputHelper output) : EvosTest(output)
     public void Login_Blocked_QueueStatusShowsTheBlock()
     {
         long accountId = MakeAccount();
-        _lobby.Availability.Block(accountId, "event", "a tournament match", DisableFlags.Queue);
+        _lobby.Availability.Block(accountId, "event", "a tournament match", DisableFlags.Games);
 
         Dictionary<GameType, bool> active = Active(Register(accountId));
 

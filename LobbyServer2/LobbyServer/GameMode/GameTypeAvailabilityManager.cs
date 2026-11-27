@@ -15,23 +15,23 @@ namespace CentralServer.LobbyServer.Gamemode;
 public enum DisableFlags
 {
     None            = 0,
-    Queue           = 1 << 0, // the queue and readying up outside a game; every game type but Custom and Tutorial
-    CustomGames     = 1 << 1, // creating or joining a game outside the queue; the Custom game type
-    GroupManagement = 1 << 2, // inviting, joining, leaving, kicking, promoting
+    Games           = 1 << 0, // queueing, readying up outside a game, creating or joining any game; every game type
+    GroupManagement = 1 << 1, // inviting, joining, leaving, kicking, promoting
 }
 
 /// <summary>
 /// Per-player blocks, each set by a source (e.g. a tournament event) with a reason shown to the player. The lobby's
 /// handlers ask before a player queues, readies up, creates or joins a game, or changes their group (MatchmakingModule,
-/// GameLifecycleModule, GroupModule), and the queue status a player gets shows the blocked game types as unavailable.
-/// A player is blocked from something while any of their blocks covers it. Blocks are kept in memory only.
+/// GameLifecycleModule, GroupModule), and the queue status a player gets shows every game type as unavailable while
+/// they are blocked from games. A player is blocked from something while any of their blocks covers it. Blocks are
+/// kept in memory only. Replays are not covered: the client plays them without asking the lobby.
 /// </summary>
 public class GameTypeAvailabilityManager(IClientNotifier notifier)
 {
     private static readonly ILog log = LogManager.GetLogger(typeof(GameTypeAvailabilityManager));
 
     // Blocks that change which game types a player sees as available, so the player gets a new queue status
-    private const DisableFlags NotifyFlags = DisableFlags.Queue | DisableFlags.CustomGames;
+    private const DisableFlags NotifyFlags = DisableFlags.Games;
 
     private readonly Lock _lock = new();
     // account id -> source -> block
@@ -142,9 +142,9 @@ public class GameTypeAvailabilityManager(IClientNotifier notifier)
     private ServerQueueConfigurationUpdateNotification BuildQueueStatus(long accountId)
     {
         Dictionary<GameType, GameTypeAvailability> availabilities = GameModeManager.GetGameTypeAvailabilities();
-        foreach ((GameType gameType, GameTypeAvailability availability) in availabilities)
+        if (GetBlockReasonLocked(accountId, DisableFlags.Games) is not null)
         {
-            if (GetBlockReasonLocked(accountId, GameTypeFlags(gameType)) is not null)
+            foreach (GameTypeAvailability availability in availabilities.Values)
             {
                 availability.IsActive = false;
             }
@@ -159,11 +159,4 @@ public class GameTypeAvailabilityManager(IClientNotifier notifier)
             NewPlayerPvPQueueDuration = 0,
         };
     }
-
-    private static DisableFlags GameTypeFlags(GameType gameType) => gameType switch
-    {
-        GameType.Custom => DisableFlags.CustomGames,
-        GameType.Tutorial => DisableFlags.None,
-        _ => DisableFlags.Queue,
-    };
 }

@@ -39,11 +39,18 @@ public class GameTypeAvailabilityManagerTest : EvosTest
         return status.GameTypeAvailabilies.ToDictionary(kv => kv.Key, kv => kv.Value.IsActive);
     }
 
-    // The lobby's availabilities with the game types the flags cover turned off
-    private Dictionary<GameType, bool> ActiveWithout(params GameType[] blocked)
+    // The lobby's availabilities, as a player with no block sees them
+    private Dictionary<GameType, bool> LobbyActive()
     {
-        return Active(_manager.GetQueueStatus(Offline))
-            .ToDictionary(kv => kv.Key, kv => kv.Value && !blocked.Contains(kv.Key));
+        return Active(_manager.GetQueueStatus(Offline));
+    }
+
+    // Every game type the lobby has, each inactive
+    private void AssertAllInactive(ServerQueueConfigurationUpdateNotification status)
+    {
+        Dictionary<GameType, bool> active = Active(status);
+        Assert.Equal(LobbyActive().Keys, active.Keys);
+        Assert.All(active.Values, Assert.False);
     }
 
     // ---- Blocks and reasons ----
@@ -51,71 +58,70 @@ public class GameTypeAvailabilityManagerTest : EvosTest
     [Fact]
     public void NoBlock_NoReason()
     {
-        Assert.Null(_manager.GetBlockReason(A, DisableFlags.Queue | DisableFlags.CustomGames | DisableFlags.GroupManagement));
+        Assert.Null(_manager.GetBlockReason(A, DisableFlags.Games | DisableFlags.GroupManagement));
         Assert.Empty(_manager.GetBlocks(A));
     }
 
     [Fact]
     public void Block_ReasonForItsFlagsOnly()
     {
-        _manager.Block(A, "event", "a tournament match", DisableFlags.Queue | DisableFlags.GroupManagement);
+        _manager.Block(A, "event", "a tournament match", DisableFlags.Games);
 
-        Assert.Equal("a tournament match", _manager.GetBlockReason(A, DisableFlags.Queue));
-        Assert.Equal("a tournament match", _manager.GetBlockReason(A, DisableFlags.GroupManagement));
-        Assert.Equal("a tournament match", _manager.GetBlockReason(A, DisableFlags.CustomGames | DisableFlags.Queue));
-        Assert.Null(_manager.GetBlockReason(A, DisableFlags.CustomGames));
-        Assert.Null(_manager.GetBlockReason(B, DisableFlags.Queue));
+        Assert.Equal("a tournament match", _manager.GetBlockReason(A, DisableFlags.Games));
+        Assert.Equal("a tournament match", _manager.GetBlockReason(A, DisableFlags.Games | DisableFlags.GroupManagement));
+        Assert.Null(_manager.GetBlockReason(A, DisableFlags.GroupManagement));
+        Assert.Null(_manager.GetBlockReason(B, DisableFlags.Games));
         Assert.Equal(
-            [new GameTypeAvailabilityManager.BlockInfo("event", "a tournament match", DisableFlags.Queue | DisableFlags.GroupManagement)],
+            [new GameTypeAvailabilityManager.BlockInfo("event", "a tournament match", DisableFlags.Games)],
             _manager.GetBlocks(A));
     }
 
     [Fact]
     public void Block_SameSourceAgain_Replaced()
     {
-        _manager.Block(A, "event", "first", DisableFlags.Queue);
+        _manager.Block(A, "event", "first", DisableFlags.Games);
 
-        _manager.Block(A, "event", "second", DisableFlags.CustomGames);
+        _manager.Block(A, "event", "second", DisableFlags.GroupManagement);
 
-        Assert.Null(_manager.GetBlockReason(A, DisableFlags.Queue));
-        Assert.Equal("second", _manager.GetBlockReason(A, DisableFlags.CustomGames));
+        Assert.Null(_manager.GetBlockReason(A, DisableFlags.Games));
+        Assert.Equal("second", _manager.GetBlockReason(A, DisableFlags.GroupManagement));
         Assert.Single(_manager.GetBlocks(A));
     }
 
     [Fact]
     public void Unblock_OneOfTwoSources_KeepsTheOther()
     {
-        _manager.Block(A, "event", "a tournament match", DisableFlags.Queue);
-        _manager.Block(A, "admin", "an admin's block", DisableFlags.Queue | DisableFlags.CustomGames);
+        _manager.Block(A, "event", "a tournament match", DisableFlags.Games);
+        _manager.Block(A, "admin", "an admin's block", DisableFlags.Games | DisableFlags.GroupManagement);
 
         _manager.Unblock(A, "event");
 
-        Assert.Equal("an admin's block", _manager.GetBlockReason(A, DisableFlags.Queue));
+        Assert.Equal("an admin's block", _manager.GetBlockReason(A, DisableFlags.Games));
         Assert.Equal(["admin"], _manager.GetBlocks(A).Select(block => block.Source));
     }
 
     [Fact]
     public void Unblock_LastSource_NothingLeft()
     {
-        _manager.Block(A, "event", "a tournament match", DisableFlags.Queue);
+        _manager.Block(A, "event", "a tournament match", DisableFlags.Games);
 
         _manager.Unblock(A, "event");
 
         Assert.Empty(_manager.GetBlocks(A));
-        Assert.Null(_manager.GetBlockReason(A, DisableFlags.Queue));
+        Assert.Null(_manager.GetBlockReason(A, DisableFlags.Games));
     }
 
     [Fact]
     public void Unblock_NoSuchBlock_LogsErrorAndSendsNothing()
     {
-        _manager.Block(A, "admin", "an admin's block", DisableFlags.Queue);
+        _manager.Block(A, "admin", "an admin's block", DisableFlags.Games);
         _notifier.ClearRecorded();
         using LogCapture logs = new();
 
         _manager.Unblock(A, "event");
         _manager.Unblock(B, "event");
 
-        Assert.Equal("an admin's block", _manager.GetBlockReason(A, DisableFlags.Queue));
+        Assert.Equal("an admin's block", _manager.GetBlockReason(A, DisableFlags.Games));
         Assert.Empty(_notifier.Sent);
         Assert.Single(logs.ErrorsAbout(A));
         Assert.Single(logs.ErrorsAbout(B));
@@ -123,38 +129,17 @@ public class GameTypeAvailabilityManagerTest : EvosTest
 
     // ---- Queue status ----
 
+    // Tutorial, Practice and Custom included
     [Fact]
-    public void GetQueueStatus_BlockedGameTypesInactive()
+    public void GetQueueStatus_GamesBlocked_EveryGameTypeInactive()
     {
-        _manager.Block(A, "event", "a tournament match", DisableFlags.Queue);
+        _manager.Block(A, "event", "a tournament match", DisableFlags.Games);
 
-        Dictionary<GameType, bool> active = Active(_manager.GetQueueStatus(A));
-
-        Assert.Equal(ActiveWithout(GameType.Practice, GameType.Coop, GameType.PvP, GameType.Ranked), active);
-        Assert.True(ActiveWithout()[GameType.PvP]); // active in the test config, so the block shows
-        Assert.False(active[GameType.PvP]);
-    }
-
-    [Fact]
-    public void GetQueueStatus_CustomGamesBlocked_OnlyCustomInactive()
-    {
-        _manager.Block(A, "event", "a tournament match", DisableFlags.CustomGames);
-
-        Dictionary<GameType, bool> active = Active(_manager.GetQueueStatus(A));
-
-        Assert.Equal(ActiveWithout(GameType.Custom), active);
-        Assert.True(ActiveWithout()[GameType.Custom]);
-        Assert.False(active[GameType.Custom]);
-    }
-
-    // The tutorial is never blocked
-    [Fact]
-    public void GetQueueStatus_EverythingBlocked_TutorialStillActive()
-    {
-        _manager.Block(A, "event", "a tournament match",
-            DisableFlags.Queue | DisableFlags.CustomGames | DisableFlags.GroupManagement);
-
-        Assert.True(Active(_manager.GetQueueStatus(A))[GameType.Tutorial]);
+        AssertAllInactive(_manager.GetQueueStatus(A));
+        // Active for a player with no block, so the block shows
+        Assert.True(LobbyActive()[GameType.Tutorial]);
+        Assert.True(LobbyActive()[GameType.PvP]);
+        Assert.True(LobbyActive()[GameType.Custom]);
     }
 
     [Fact]
@@ -162,17 +147,18 @@ public class GameTypeAvailabilityManagerTest : EvosTest
     {
         _manager.Block(A, "event", "a tournament match", DisableFlags.GroupManagement);
 
-        Assert.Equal(ActiveWithout(), Active(_manager.GetQueueStatus(A)));
+        Assert.Equal(LobbyActive(), Active(_manager.GetQueueStatus(A)));
     }
 
     // Each status is built anew, so one player's block does not show in another's
     [Fact]
     public void GetQueueStatus_OtherAccountUnaffected()
     {
-        _manager.Block(A, "event", "a tournament match", DisableFlags.Queue | DisableFlags.CustomGames);
+        _manager.Block(A, "event", "a tournament match", DisableFlags.Games);
         _manager.GetQueueStatus(A);
 
-        Assert.Equal(ActiveWithout(), Active(_manager.GetQueueStatus(B)));
+        Assert.Contains(true, Active(_manager.GetQueueStatus(B)).Values);
+        Assert.Equal(LobbyActive(), Active(_manager.GetQueueStatus(B)));
     }
 
     [Fact]
@@ -189,16 +175,13 @@ public class GameTypeAvailabilityManagerTest : EvosTest
     // ---- Notifications ----
 
     [Theory]
-    [InlineData(DisableFlags.Queue)]
-    [InlineData(DisableFlags.CustomGames)]
-    [InlineData(DisableFlags.Queue | DisableFlags.GroupManagement)]
-    public void Block_ChangingAvailableGameTypes_SendsQueueStatus(DisableFlags flags)
+    [InlineData(DisableFlags.Games)]
+    [InlineData(DisableFlags.Games | DisableFlags.GroupManagement)]
+    public void Block_Games_SendsQueueStatus(DisableFlags flags)
     {
         _manager.Block(A, "event", "a tournament match", flags);
 
-        ServerQueueConfigurationUpdateNotification sent = Assert.Single(QueueStatusesSentTo(A));
-        Assert.Equal(Active(_manager.GetQueueStatus(A)), Active(sent));
-        Assert.Contains(false, Active(sent).Values);
+        AssertAllInactive(Assert.Single(QueueStatusesSentTo(A)));
         Assert.Empty(QueueStatusesSentTo(B));
     }
 
@@ -211,35 +194,35 @@ public class GameTypeAvailabilityManagerTest : EvosTest
         Assert.Empty(_notifier.Sent);
     }
 
-    // The replaced block covered the queue, so the player gets the game types back
+    // The replaced block covered games, so the player gets the game types back
     [Fact]
-    public void Block_ReplacingQueueBlockWithGroupManagement_SendsQueueStatusWithGameTypesBack()
+    public void Block_ReplacingGamesBlockWithGroupManagement_SendsQueueStatusWithGameTypesBack()
     {
-        _manager.Block(A, "event", "a tournament match", DisableFlags.Queue);
+        _manager.Block(A, "event", "a tournament match", DisableFlags.Games);
         _notifier.ClearRecorded();
 
         _manager.Block(A, "event", "a tournament match", DisableFlags.GroupManagement);
 
         ServerQueueConfigurationUpdateNotification sent = Assert.Single(QueueStatusesSentTo(A));
-        Assert.Equal(ActiveWithout(), Active(sent));
+        Assert.Equal(LobbyActive(), Active(sent));
     }
 
     [Fact]
     public void Unblock_SendsQueueStatusWithGameTypesBack()
     {
-        _manager.Block(A, "event", "a tournament match", DisableFlags.Queue);
+        _manager.Block(A, "event", "a tournament match", DisableFlags.Games);
         _notifier.ClearRecorded();
 
         _manager.Unblock(A, "event");
 
         ServerQueueConfigurationUpdateNotification sent = Assert.Single(QueueStatusesSentTo(A));
-        Assert.Equal(ActiveWithout(), Active(sent));
+        Assert.Equal(LobbyActive(), Active(sent));
     }
 
     [Fact]
     public void Block_OfflineAccount_SendsNothing()
     {
-        _manager.Block(Offline, "event", "a tournament match", DisableFlags.Queue);
+        _manager.Block(Offline, "event", "a tournament match", DisableFlags.Games);
         _manager.Unblock(Offline, "event");
 
         Assert.Empty(_notifier.Sent);
