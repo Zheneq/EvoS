@@ -445,6 +445,45 @@ public class GameLifecycleModuleTest : EvosTest
         }
     }
 
+    // A custom game would take a member out of the game they are in
+    [Fact]
+    public void CreateGameRequest_CustomWithMemberInGame_FailsNamingMember()
+    {
+        using var scope = new ClientNotifierScope();
+        long accountId = MakeAccount();
+        long member = MakeAccount();
+        _lobby.LogIn(member).InGame = true;
+        _lobby.Groups.CreateGroup(accountId);
+        _lobby.Groups.JoinGroup(_lobby.Groups.GetGroupID(accountId), member);
+        var (module, conn, registry) = MakeModuleWithRegistry(accountId);
+        try
+        {
+            registry.Dispatch(new CreateGameRequest
+            {
+                RequestId = 11,
+                GameConfig = new LobbyGameConfig
+                {
+                    GameType = GameType.Custom,
+                    TeamAPlayers = 4,
+                    TeamBPlayers = 4,
+                    SubTypes = new List<GameSubType> { new GameSubType() }
+                }
+            });
+
+            var response = Assert.IsType<CreateGameResponse>(Assert.Single(conn.Sent));
+            Assert.False(response.Success);
+            AssertLocalization(response.LocalizedFailure, "OtherPlayerInGame", "Invite");
+            Assert.False(response.AllowRetry);
+            Assert.Empty(conn.TextSystemMessages);
+            Assert.Null(CustomGameManager.GetMyGame(accountId));
+            Assert.Null(module.CurrentGame);
+        }
+        finally
+        {
+            CustomGameManager.DeleteGame(accountId);
+        }
+    }
+
     [Fact]
     public void JoinGameRequest_Blocked_FailsAndNotInGame()
     {

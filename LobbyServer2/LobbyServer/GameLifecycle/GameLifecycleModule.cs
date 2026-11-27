@@ -206,8 +206,11 @@ public class GameLifecycleModule : ILobbyModule
 
     private void HandleCreateCustomGameRequest(CreateGameRequest createGameRequest)
     {
-        // The game takes in the creator's whole group (CustomGame), so a member blocked from games keeps it from being
-        // created. The creator's own block is checked in HandleCreateGameRequest.
+        // The game takes in the creator's whole group (CustomGame), so it is not created unless every member can join
+        // it: not blocked from games (the creator's own block is checked in HandleCreateGameRequest), and not in a game
+        // already. Joining this one would take a player out of their game on the lobby's side while their client stays
+        // in it: a match not launched yet would be cancelled with them as the dodger, and one in progress would lose
+        // their chat. The stock client offers Custom whatever the members are doing.
         foreach (long groupMember in _groupRegistry.GetPlayerGroup(_conn.AccountId).Members)
         {
             string memberDisableReason = _availability.GetBlockReason(groupMember, DisableFlags.Games);
@@ -221,6 +224,20 @@ public class GameLifecycleModule : ILobbyModule
                 });
                 _conn.SendSystemMessage(
                     $"{LobbyServerUtils.GetHandle(groupMember)} cannot join matches due to {memberDisableReason}.");
+                return;
+            }
+
+            if (_sessionRegistry.GetClientConnection(groupMember)?.IsInGame() == true)
+            {
+                log.Info($"{_conn.Handle} attempted to create a custom game "
+                         + $"while {LobbyServerUtils.GetHandle(groupMember)} is in a game");
+                // The client shows the failure in a popup
+                _conn.Send(new CreateGameResponse
+                {
+                    ResponseId = createGameRequest.RequestId,
+                    LocalizedFailure = CustomGameMessages.OtherPlayerInGame(groupMember),
+                    Success = false
+                });
                 return;
             }
         }

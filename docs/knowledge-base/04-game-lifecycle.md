@@ -88,6 +88,17 @@ acknowledged; `MatchmakingModule.UpdateGroupReadyState` doesn't queue non-queuea
 `SoloGame.Start` refuses players in a group of more than one (`BadGroupSizeForQueue@Matchmaking`); the
 client already hides both modes from grouped players.
 
+## Creating a custom game
+
+A custom game takes in the creator's whole group: `CustomGame` puts every member in team A, and
+`GameLifecycleModule` joins each member's connection to it. `JoinGame` replaces whatever game the
+connection was in, so a member who is in a game keeps the game from being created
+(`OtherPlayerInGame@Invite`, which the client shows in a popup). Otherwise the lobby would take
+them out of their game while their client stays in it: a match not launched yet would be cancelled
+with them as the dodger, and in one in progress their chat would go to the custom game. The stock
+client offers Custom whatever the members are doing; it only shows a ring for a member in a game.
+A member blocked from games keeps it from being created too (doc 05, "Per-player blocks").
+
 ## Custom game invites
 
 `GameLifecycleModule` handles both messages. Anyone in a custom game lobby can invite with
