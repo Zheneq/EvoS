@@ -13,111 +13,101 @@ namespace CentralServer.LobbyServer.Matchmaking;
   total character count (e.g. 4v4) — the asymmetry is only in who controls what.
 
   ---
-  Registration (AsymmetricSubType.cs + startup code)
+  Registration (MatchmakingQueue.ReloadConfig, AsymmetricSubTypeDescriptor)
 
-  An asymmetric subtype is described by an AsymmetricSubTypeDescriptor:
-  - ControlledCharacters — how many characters the asymmetric player controls
-  - BaseSubTypeName — the existing GameSubType to derive from
-  - AllowedAccountIds — which accounts can play the asymmetric role
-  - EloCalculator — optional override for post-match ELO math (null = same math as normal)
+  Each entry of Config/GameSubTypes/AsymmetricPvP.json (AsymmetricSubTypeConfig) names an asymmetric subtype, its
+  base subtype, the number of characters its player controls (NumControlledCharacters), a turn time and extra
+  requirements. MatchmakingQueue.ReloadConfig loads them with the subtypes, on every tick, into a fresh list and
+  set of descriptors: RegisterAsymmetricSubType appends the advertised GameSubType to the subtype list (giving it
+  a new bit in the SubTypeMask) and stores its AsymmetricSubTypeDescriptor. The matchmakers are built once, with
+  the queue, one for each subtype, the asymmetric ones included.
 
   AsymmetricSubTypeDescriptor.CreateAdvertisedSubType() builds the GameSubType the server registers:
-  it copies the base subtype, sets TeamABots = 0 / TeamBBots = 0, and adds ControlAllBots + NotAllowedForGroups
-  to the mod list. Its requirements are the base subtype's, then the descriptor's own (from config), then VIP access.
-  This is what the client sees in the queue.
-
-  MatchmakingQueue.ReloadConfig loads them from Config/GameSubTypes/AsymmetricPvP.json with the sub types, on every
-  tick, into a fresh list and set of descriptors: RegisterAsymmetricSubType appends the advertised GameSubType to the
-  subtype list (giving it a new bit in the SubTypeMask) and stores the descriptor. The matchmakers are built once,
-  with the queue.
-
-  Multiple asymmetric subtypes derived from the same base share ONE matchmaker pool. Only the first registered
-  descriptor for a given base (SkipMatchmaking = false) runs the active matchmaker; subsequent ones (secondaries)
-  are present in the subtype list for client-side bit selection but contribute an empty pool to matchmaking.
-  The primary's pool combines all asymmetric variants of the base plus normal-queue fillers, so players with
-  different ControlledCharacters values can match together.
+  it copies the base subtype, sets TeamABots = 0 / TeamBBots = 0, adds ControlAllBots + NotAllowedForGroups
+  to the mod list and overrides the turn time. Its requirements are the base subtype's, then the descriptor's own
+  (from config), then VIP access. This is what the client sees in the queue.
 
   ---
-  Queue Eligibility (MatchmakingQueue.FilterSubTypeMaskForGroup)
+  Queue Eligibility (MatchmakingQueue.FilterSubTypeMask)
 
-  When a player joins the queue, their selected subtype bitmask is filtered. For each asymmetric subtype bit,
-  descriptor.IsAvailableFor(leader) is checked. If the player is not in AllowedAccountIds, that bit is cleared —
-  they cannot queue as the asymmetric role. Groups always have the bit cleared via NotAllowedForGroups
-  (only solo players can be asymmetric).
-
-  ---
-  Matchmaking — Slot Counting (Matchmaker.cs, MatchmakerBase.cs)
-
-  MatchmakingGroup has an EffectiveSlots field (default = Members.Count). The recursive match-finder in
-  MatchmakerBase.MatchScratch.Team uses EffectiveSlots — not Players — when checking and incrementing team
-  capacity. So an asymmetric player with ControlledCharacters=3 occupies 3 of the team's 4 slots while being 1 human.
+  When a group's selected subtypes are filtered, a group loses the asymmetric bits through NotAllowedForGroups
+  (only solo players can be asymmetric), and FilterSubTypeMaskForEligibility clears them for a leader below VIP.
+  The server enforces no other requirement: the client checks them.
 
   ---
-  Matchmaking — Combined Pool (MatchmakingQueue.GetQueuedGroupsBySubtype)
+  Matchmaking — Shared Pool (MatchmakingQueue.GetAndConvertQueuedGroups)
 
-  For the primary asymmetric subtype of a given base, the pool fed to the matchmaker combines all variants:
+  The asymmetric subtypes of one base share ONE pool. Only the first one registered for the base
+  (SkipMatchmaking = false, the primary) runs its matchmaker on it; the others (secondaries) are in the subtype list
+  for the client to select but match nothing. The pool holds:
+  - the groups queued for any asymmetric subtype of the base, each player controlling that subtype's
+    NumControlledCharacters characters,
+  - the groups queued for the base subtype, as fillers controlling one character each.
+  So players with different NumControlledCharacters values can match together. A group that selected several of
+  them is in the pool once for each; a match takes it at most once (MatchmakerBase.MatchScratch).
 
-  ┌──────────────────────────────────────────────┬────────────────────────────────┐
-  │                    Source                    │        EffectiveSlots          │
-  ├──────────────────────────────────────────────┼────────────────────────────────┤
-  │ Groups with any asymmetric bit for this base │ descriptor.ControlledCharacters│
-  │ AND eligible (IsAvailableFor)                │ for that descriptor            │
-  ├──────────────────────────────────────────────┼────────────────────────────────┤
-  │ Groups with any asymmetric bit for this base │ 1 (filler)                     │
-  │ but NOT eligible                             │                                │
-  ├──────────────────────────────────────────────┼────────────────────────────────┤
-  │ Groups with the base subtype bit set         │ 1 (filler)                     │
-  │ (normal queue)                               │                                │
-  └──────────────────────────────────────────────┴────────────────────────────────┘
-
-  Secondary asymmetric subtypes (same base, registered later) return an empty pool and run no matches.
+  The primary's matchmaker uses the base subtype's matchmaking config (Config/Matchmaking/PvP.json), unless the
+  config has an entry for the asymmetric subtype itself (MatchmakingQueue.GetConf). Asymmetric subtypes are matched
+  only on ticks where no other subtype found a match (MatchmakingQueue.FindMatches).
 
   ---
-  Match Formation → Game Creation (MatchmakingQueue.StartMatch, MatchmakingManager, PvpGame)
+  Matchmaking — Slot Counting (Matchmaker.cs, MatchmakerBase.cs, MatchmakerRanked.cs)
 
-  Once the matchmaker finds a complete match, StartMatch builds two dicts from groups with EffectiveSlots > 1:
-  - asymmetricSlots: Dictionary<long, int>    (accountId → ControlledCharacters)
-  - asymmetricEloKeys: Dictionary<long, string> (accountId → their specific descriptor's LocalizedName)
-
-  Both are threaded through MatchmakingManager.StartGameAsync → PvpGame.StartGameAsync and stored on Game.
-
-  In PvpGame, the shared GameSubType is cloned for the specific match, and TeamABots/TeamBBots are set to the
-  actual proxy count per team. This gives the game server the correct slot count without mutating the shared object.
+  Each player in the pool carries their NumControlledCharacters (QueuePlayerData), and MatchmakingGroup.Slots is
+  their sum. The recursive match-finder in MatchmakerBase.MatchScratch.Team fills a team by Slots, not Players,
+  so an asymmetric player controlling 3 characters occupies 3 of the team's 4 slots while being 1 human.
+  MatchmakerRanked.GetAsymmetricFactor (weighted by AsymmetricWeight) prefers matches with fewer extra characters,
+  in total and for any one player.
 
   ---
-  Team Filling — Proxy Assignment (Game.cs)
+  Match Formation → Game Creation (MatchmakingQueue.StartMatch, PvpGame, Game)
 
-  FillTeam has an optional asymmetricSlots parameter. When non-null:
+  StartMatch starts the game as the base subtype (descriptor.BaseSubTypeIndex). Each player's MatchPlayerData keeps
+  what is asymmetric about them: the subtype they queued for (SubTypeIndex), the number of characters they control
+  and the characters to play (the account's last character and last remote characters,
+  AccountComponent.GetLastCharacters).
 
-  1. Each human player is added normally.
-  2. Immediately after, if that player appears in asymmetricSlots with N > 1, AddAsymmetricProxy is called N−1
-     times to add proxy slots controlled by them.
-  3. The static bot loop is skipped (proxies are added inline instead).
+  Each player is shown the game as their own subtype (Game.SendGameAssignmentNotification, and the
+  InstanceSubTypeBit of their GameInfoNotification). The game's turn time is the longest among its players'
+  subtypes (Game.BuildGameInfo).
 
-  AddAsymmetricProxy creates a LobbyServerPlayerInfo with:
+  ---
+  Team Filling — Proxy Assignment (Game.FillTeam, Game.AddBot)
+
+  Right after each player controlling N characters, FillTeam adds N−1 proxies, and expects that many fewer human
+  players in the team. AddBot, given the player as the controlling player, creates a proxy LobbyServerPlayerInfo:
   - IsNPCBot = false (it's human-controlled)
   - AccountId / Handle = the controlling player's
   - ControllingPlayerId = the controlling player's PlayerId
-  - Character picked from account.LastRemoteCharacters[proxyNr] (same as ControlAllBots coop mode)
+  - Character: the one the match was started with for that slot, else the account's LastRemoteCharacters entry for
+    it, else a picked one
   - The proxy's PlayerId is added to controllingPlayer.ProxyPlayerIds
+
+  In a draft, the player acts for whichever of their slots is on deck (DraftController.GetDraftActingSlot).
 
   ---
   ELO (MatchmakingQueue.OnGameEnded, Elo.cs)
 
-  When a game ends, asymmetricEloKeys (stored on the Game object) provides per-player ELO key overrides:
-  - Asymmetric players update their ELO under their specific descriptor's LocalizedName key
-    (e.g. "PvP_Asymmetric_N3") so ratings are tracked separately per role.
-  - Normal filler players update under the base "PvP" key as usual.
-  MatchmakerRanked seeds each pooled player's own key (the sub type they queued for, not the matchmaker's) the first
-  time they are in a pool: an asymmetric key from the base sub type's Elo, if the account has one. Otherwise it stays
-  unset, which reads as the default 1500.
+  Each player is rated under the ELO key of the subtype they queued for, which the queue puts in their
+  QueuePlayerData and the game keeps in their MatchPlayerData:
+  - an asymmetric player under the asymmetric subtype's (e.g. "PvP$Asymmetric3Deathmatch@SubTypes"), so that
+    ratings are tracked separately per role; their base subtype's ELO does not change,
+  - a filler under the base subtype's (e.g. "PvP$Deathmatch@SubTypes").
+  MatchmakerRanked seeds each pooled player's own key (the subtype they queued for, not the matchmaker's) the first
+  time they are in a pool: an asymmetric key from the base subtype's ELO and confidence, if the account has them.
+  Otherwise it stays unset, which reads as the default 1500.
 
-  The ELO change magnitude is still computed from base PvP ELOs for both teams (most data, most stable).
-  Only the storage key differs. descriptor.EloCalculator can override the full calculation if non-null.
+  A team's ELO is the average of its players' own ELO, an asymmetric player's weighted by the number of characters
+  they control, and their share of the team's change is scaled by it too. The game is started as the base subtype,
+  so the change is computed with the base subtype's matchmaking config.
 
   Elo.OnGameEnded deduplicates team lists by AccountId before computing ratings (proxy slots share the
-  controlling player's account ID and would otherwise skew averages). The ControlAllBots early-exit only fires
-  when no calculator is wired — preserving backward compatibility with existing coop fourlancer games.
+  controlling player's account ID and would otherwise skew averages).
+
+  Confidence quirk: the game is recorded in the match history as the base subtype too, and Elo.UpdateConfidence
+  judges a key's decay by the player's last match of the game's subtype. So an asymmetric key's decay is judged by
+  the player's games of the base subtype, asymmetric ones included, and an asymmetric game counts as a game of the
+  base subtype when the base key's decay is judged next.
  */
 public class AsymmetricSubTypeConfig
 {
