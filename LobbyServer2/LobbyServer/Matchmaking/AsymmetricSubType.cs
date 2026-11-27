@@ -108,8 +108,9 @@ namespace CentralServer.LobbyServer.Matchmaking;
   - Asymmetric players update their ELO under their specific descriptor's LocalizedName key
     (e.g. "PvP_Asymmetric_N3") so ratings are tracked separately per role.
   - Normal filler players update under the base "PvP" key as usual.
-  MatchmakerRanked seeds each pooled player's own key (the sub type they queued for, not the matchmaker's) from
-  their game type's Elo ("PvP") the first time they are in a pool; a key never seeded reads as 1500.
+  MatchmakerRanked seeds each pooled player's own key (the sub type they queued for, not the matchmaker's) the first
+  time they are in a pool: an asymmetric key from the base sub type's Elo, if the account has one. Otherwise it stays
+  unset, which reads as the default 1500.
 
   The ELO change magnitude is still computed from base PvP ELOs for both teams (most data, most stable).
   Only the storage key differs. descriptor.EloCalculator can override the full calculation if non-null.

@@ -478,7 +478,11 @@ namespace CentralServer.LobbyServer.Matchmaking
 
         private List<Matchmaker.MatchmakingGroup> GetAndConvertRawQueuedGroups(int subTypeIndex, int numControlledCharacters)
         {
-            string eloKey = Elo.GetEloKey(GameType, GetSubType(subTypeIndex));
+            GameSubType subType = GetSubType(subTypeIndex);
+            string eloKey = Elo.GetEloKey(GameType, subType);
+            string baseEloKey = AsymmetricDescriptors.TryGetValue(subType.LocalizedName, out AsymmetricSubTypeDescriptor descriptor)
+                ? Elo.GetEloKey(GameType, GetSubType(descriptor.BaseSubTypeIndex))
+                : null;
             return GetRawQueuedGroups(subTypeIndex)
                 .Select(groupId =>
                 {
@@ -498,7 +502,7 @@ namespace CentralServer.LobbyServer.Matchmaking
                     return new Matchmaker.MatchmakingGroup(
                         group.GroupId,
                         group.Members
-                            .Select(id => new QueuePlayerData(id, eloKey, subTypeIndex, numControlledCharacters))
+                            .Select(id => new QueuePlayerData(id, eloKey, baseEloKey, subTypeIndex, numControlledCharacters))
                             .ToList(),
                         queueTime);
                 })

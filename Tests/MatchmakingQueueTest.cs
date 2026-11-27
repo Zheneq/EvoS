@@ -512,14 +512,16 @@ public class MatchmakingQueueTest : EvosTest
         }
     }
 
-    // Asymmetric2Deathmatch matches the pool, in which the player is rated as the sub type they queued for
+    // Asymmetric2Deathmatch matches the pool, in which the player is rated as the sub type they queued for, starting
+    // from the base's Elo, not from the game type's (the Elo from before each sub type had its own)
     [Fact]
-    public void Update_SeedsAsymmetricPlayersEloUnderTheirOwnSubType()
+    public void Update_SeedsAsymmetricPlayersEloUnderTheirOwnSubTypeFromTheBase()
     {
         MatchmakingQueue queue = PvPQueue();
         GroupInfo group = MakeGroup(Mask(queue, Asymmetric3Deathmatch), A);
         PersistedAccountData account = _accountDao.GetAccount(A);
         account.ExperienceComponent.EloValues.UpdateElo("PvP", 1700, 3);
+        account.ExperienceComponent.EloValues.UpdateElo($"PvP${Deathmatch}", 1800, 4);
         _accountDao.UpdateAccount(account);
         Enqueue(queue, group);
 
@@ -527,7 +529,7 @@ public class MatchmakingQueueTest : EvosTest
 
         Dictionary<string, EloDatum> eloValues = _accountDao.GetAccount(A).ExperienceComponent.EloValues.Values;
         Assert.Equal($"PvP${Asymmetric3Deathmatch}", Assert.Single(eloValues.Keys, key => key.Contains("Asymmetric")));
-        Assert.Equal(1700, eloValues[$"PvP${Asymmetric3Deathmatch}"].Elo);
+        Assert.Equal(1800, eloValues[$"PvP${Asymmetric3Deathmatch}"].Elo);
     }
 
     // ---- Metrics ----

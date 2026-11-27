@@ -162,7 +162,10 @@ public static class Elo
         accountUpdater(acc);
     }
 
-    public static void InitElo(long accountId, string eloKey, IAccountProvider accountProvider, IAccountUpdater accountUpdater)
+    // Seeds the Elo under eloKey if the account has none. An asymmetric sub type's starts from its base sub type's
+    // (baseEloKey), any other's (baseEloKey is null) from the game type's, the Elo from before each sub type had its
+    // own. If the account has no Elo to start from, the key stays unset, which reads as the default.
+    public static void InitElo(long accountId, string eloKey, string baseEloKey, IAccountProvider accountProvider, IAccountUpdater accountUpdater)
     {
         PersistedAccountData account = accountProvider(accountId);
         EloValues eloValues = account.ExperienceComponent.EloValues;
@@ -171,9 +174,9 @@ public static class Elo
         {
             return;
         }
-        
-        string fallbackEloKey = GetFallbackEloKey(eloKey);
-        if (!eloValues.Values.TryGetValue(fallbackEloKey, out EloDatum fallbackValue))
+
+        string fallbackEloKey = baseEloKey ?? GetFallbackEloKey(eloKey);
+        if (fallbackEloKey is null || !eloValues.Values.TryGetValue(fallbackEloKey, out EloDatum fallbackValue))
         {
             return;
         }

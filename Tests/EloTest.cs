@@ -390,7 +390,7 @@ public class EloTest(ITestOutputHelper output) : EvosTest(output)
     {
         var account = MakePlayer(1, "P1", 1500f, 2);
         int updaterCount = 0;
-        Elo.InitElo(account.AccountId, EloKey, _ => account, _ => updaterCount++);
+        Elo.InitElo(account.AccountId, EloKey, null, _ => account, _ => updaterCount++);
         Assert.Equal(0, updaterCount);
         account.ExperienceComponent.EloValues.GetElo(EloKey, out float elo, out _);
         Assert.Equal(1500f, elo);
@@ -402,7 +402,7 @@ public class EloTest(ITestOutputHelper output) : EvosTest(output)
         // "PvP$ranked" absent; fallback "PvP" also absent (account only has lowercase "pvp" key)
         var account = MakePlayer(1, "P1", 1500f, 2);
         int updaterCount = 0;
-        Elo.InitElo(account.AccountId, "PvP$ranked", _ => account, _ => updaterCount++);
+        Elo.InitElo(account.AccountId, "PvP$ranked", null, _ => account, _ => updaterCount++);
         Assert.Equal(0, updaterCount);
         Assert.False(account.ExperienceComponent.EloValues.Values.ContainsKey("PvP$ranked"));
     }
@@ -413,7 +413,7 @@ public class EloTest(ITestOutputHelper output) : EvosTest(output)
         var account = MakePlayer(1, "P1", 1500f, 0);
         account.ExperienceComponent.EloValues.UpdateElo("PvP", 1800f, 1);
         int updaterCount = 0;
-        Elo.InitElo(account.AccountId, "PvP$ranked", _ => account, _ => updaterCount++);
+        Elo.InitElo(account.AccountId, "PvP$ranked", null, _ => account, _ => updaterCount++);
         Assert.Equal(1, updaterCount);
         account.ExperienceComponent.EloValues.GetElo("PvP$ranked", out float elo, out int cf);
         Assert.Equal(1800f, elo);
@@ -426,11 +426,37 @@ public class EloTest(ITestOutputHelper output) : EvosTest(output)
         // EloDatum.Clone() must produce an independent copy so mutating the fallback doesn't affect the new key
         var account = MakePlayer(1, "P1", 1500f, 0);
         account.ExperienceComponent.EloValues.UpdateElo("PvP", 1800f, 1);
-        Elo.InitElo(account.AccountId, "PvP$ranked", _ => account, _ => { });
+        Elo.InitElo(account.AccountId, "PvP$ranked", null, _ => account, _ => { });
         account.ExperienceComponent.EloValues.UpdateElo("PvP", 2000f, 0);
         account.ExperienceComponent.EloValues.GetElo("PvP$ranked", out float elo, out int cf);
         Assert.Equal(1800f, elo);
         Assert.Equal(1, cf);
+    }
+
+    [Fact]
+    public void InitElo_AsymmetricWithBaseKey_CopiesBaseNotGameType()
+    {
+        var account = MakePlayer(1, "P1", 1500f, 0);
+        account.ExperienceComponent.EloValues.UpdateElo("PvP", 1800f, 1);
+        account.ExperienceComponent.EloValues.UpdateElo("PvP$base", 1900f, 2);
+        int updaterCount = 0;
+        Elo.InitElo(account.AccountId, "PvP$asymmetric", "PvP$base", _ => account, _ => updaterCount++);
+        Assert.Equal(1, updaterCount);
+        account.ExperienceComponent.EloValues.GetElo("PvP$asymmetric", out float elo, out int cf);
+        Assert.Equal(1900f, elo);
+        Assert.Equal(2, cf);
+    }
+
+    [Fact]
+    public void InitElo_AsymmetricWithoutBaseKey_StaysDefault()
+    {
+        // The game type's Elo is not a fallback for an asymmetric sub type
+        var account = MakePlayer(1, "P1", 1500f, 0);
+        account.ExperienceComponent.EloValues.UpdateElo("PvP", 1800f, 1);
+        int updaterCount = 0;
+        Elo.InitElo(account.AccountId, "PvP$asymmetric", "PvP$base", _ => account, _ => updaterCount++);
+        Assert.Equal(0, updaterCount);
+        Assert.False(account.ExperienceComponent.EloValues.Values.ContainsKey("PvP$asymmetric"));
     }
 
     // --- GetEloKey format ---

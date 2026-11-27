@@ -262,7 +262,7 @@ public class MatchmakerTest : EvosTest
             });
 
         DateTime now = DateTime.UtcNow;
-        List<Matchmaker.MatchmakingGroup> queuedGroups = [new(0, [new QueuePlayerData(23, EloKey, 1, 2)], now)];
+        List<Matchmaker.MatchmakingGroup> queuedGroups = [new(0, [new QueuePlayerData(23, EloKey, null, 1, 2)], now)];
         for (int i = 1; i <= 6; i++)
         {
             queuedGroups.Add(new(i, Players([i]), now));
@@ -379,6 +379,6 @@ public class MatchmakerTest : EvosTest
 
     private static List<QueuePlayerData> Players(List<long> ids)
     {
-        return ids.Select(id => new QueuePlayerData(id, EloKey, 1, 1)).ToList();
+        return ids.Select(id => new QueuePlayerData(id, EloKey, null, 1, 1)).ToList();
     }
 }
