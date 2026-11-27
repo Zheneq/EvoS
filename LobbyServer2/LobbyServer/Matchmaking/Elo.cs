@@ -49,9 +49,12 @@ public static class Elo
 
         lock (EloLock)
         {
-            foreach (MatchPlayerData data in teamA.Concat(teamB))
-            {
-                UpdateConfidence(
+            // The rewards are scaled by the confidence levels the game leaves, not by the levels at the match's start:
+            // a level the game changes applies from this game on, so that the first game after a break, or in a new
+            // role, already counts at the decayed level
+            Dictionary<long, int> confidenceLevels = teamA.Concat(teamB).ToDictionary(
+                data => data.AccountId,
+                data => UpdateConfidence(
                     data,
                     gameInfo.GameConfig.GameType,
                     gameInfo.GameConfig.SelectedSubType.LocalizedName,
@@ -60,16 +63,16 @@ public static class Elo
                     now,
                     accountProvider,
                     matchHistoryProvider,
-                    accountUpdater);
-            }
+                    accountUpdater));
             int result = gameSummary.GameResult == GameResult.TeamAWon ? 1 : 0;
-            float eloChange = GetEloChange(teamA, teamB, conf, result);
-            AwardEloTeam(teamA, conf, eloChange, accountProvider, accountUpdater);
-            AwardEloTeam(teamB, conf, -eloChange, accountProvider, accountUpdater);
+            float eloChange = GetEloChange(teamA, teamB, confidenceLevels, conf, result);
+            AwardEloTeam(teamA, confidenceLevels, conf, eloChange, accountProvider, accountUpdater);
+            AwardEloTeam(teamB, confidenceLevels, conf, -eloChange, accountProvider, accountUpdater);
         }
     }
 
-    private static void UpdateConfidence(
+    // Returns the confidence level the game leaves, as the account has it
+    private static int UpdateConfidence(
         MatchPlayerData player,
         GameType gameType,
         string subType,
@@ -123,6 +126,9 @@ public static class Elo
         
         account.ExperienceComponent.EloValues.ApplyDelta(player.EloKey, 0, confidenceLevelDelta);
         accountUpdater(account);
+
+        account.ExperienceComponent.EloValues.GetElo(player.EloKey, out _, out int newConfLevel);
+        return Math.Max(newConfLevel, 0);
     }
 
     // The game server reports an actor for each character a player controls. A match recorded without actors
@@ -141,11 +147,12 @@ public static class Elo
     private static float GetEloChange(
         List<MatchPlayerData> teamA,
         List<MatchPlayerData> teamB,
+        Dictionary<long, int> confidenceLevels,
         MatchmakingConfiguration conf,
         int result)
     {
-        float k = conf.EloBasePot * (teamA.Select(p => GetEloConfidenceFactor(p, conf)).Sum() / (2 * teamA.Count) +
-                                  teamB.Select(p => GetEloConfidenceFactor(p, conf)).Sum() / (2 * teamB.Count));
+        float k = conf.EloBasePot * (teamA.Select(p => GetEloConfidenceFactor(confidenceLevels[p.AccountId], conf)).Sum() / (2 * teamA.Count) +
+                                  teamB.Select(p => GetEloConfidenceFactor(confidenceLevels[p.AccountId], conf)).Sum() / (2 * teamB.Count));
         return k * (result - GetPrediction(teamA, teamB));
     }
 
@@ -159,10 +166,9 @@ public static class Elo
         return 1.0f / (1 + MathF.Pow(10, (teamBElo - teamAElo) / 400.0f));
     }
 
-    private static float GetEloConfidenceFactor(MatchPlayerData data, MatchmakingConfiguration conf)
+    private static float GetEloConfidenceFactor(int confidenceLevel, MatchmakingConfiguration conf)
     {
-        int cf = data.GetEloConfidenceLevel();
-        return conf.EloConfidenceFactor[Math.Clamp(cf, 0, conf.EloConfidenceFactor.Count-1)];
+        return conf.EloConfidenceFactor[Math.Clamp(confidenceLevel, 0, conf.EloConfidenceFactor.Count-1)];
     }
 
     private static void AwardElo(MatchPlayerData data, string eloKey, float delta, IAccountProvider accountProvider, IAccountUpdater accountUpdater)
@@ -197,13 +203,15 @@ public static class Elo
         accountUpdater(account);
     }
 
-    private static void AwardEloTeam(List<MatchPlayerData> team, MatchmakingConfiguration conf, float eloDelta, IAccountProvider accountProvider, IAccountUpdater accountUpdater)
+    private static void AwardEloTeam(List<MatchPlayerData> team, Dictionary<long, int> confidenceLevels, MatchmakingConfiguration conf, float eloDelta, IAccountProvider accountProvider, IAccountUpdater accountUpdater)
     {
-        float avgConf = team.Select(p => GetEloConfidenceFactor(p, conf) * p.NumControlledCharacters).Sum()
+        float Factor(MatchPlayerData data) => GetEloConfidenceFactor(confidenceLevels[data.AccountId], conf);
+
+        float avgConf = team.Select(p => Factor(p) * p.NumControlledCharacters).Sum()
                         / team.Select(p => p.NumControlledCharacters).Sum();
         foreach (MatchPlayerData data in team)
         {
-            AwardElo(data, data.EloKey, eloDelta * GetEloConfidenceFactor(data, conf) * data.NumControlledCharacters / avgConf, accountProvider, accountUpdater);
+            AwardElo(data, data.EloKey, eloDelta * Factor(data) * data.NumControlledCharacters / avgConf, accountProvider, accountUpdater);
         }
     }
 

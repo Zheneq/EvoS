@@ -383,6 +383,40 @@ public class EloTest(ITestOutputHelper output) : EvosTest(output)
         Assert.Equal(0, cf);
     }
 
+    // The reward is scaled by the confidence the game leaves, also when the match's Elo values are a snapshot of their
+    // own, not the account's (the account was reloaded during the game)
+    [Fact]
+    public void Confidence_ChangedByTheGame_ScalesItsReward()
+    {
+        // 1v1 at 1500, both at confidence=2 (factor 0.5). P1's previous match was 200 days ago → level 0 (factor 1.0),
+        // P2's an hour ago → stays 2. k = 64 * (1.0/2 + 0.5/2) = 48 → P1 wins 48 * 0.5 = 24, not 16 at the old level
+        var now = DateTime.UtcNow;
+        var p1 = MakePlayer(1, "P1", 1500f, 2);
+        var p2 = MakePlayer(2, "P2", 1500f, 2);
+
+        Elo.OnGameEnded(
+            MakeGameInfo(GameType.PvP),
+            MakeSummary(GameResult.TeamAWon, [p1.AccountId], [p2.AccountId]),
+            [Snapshot(p1), Snapshot(p2)],
+            DefaultConf(),
+            now,
+            id => id == p1.AccountId ? p1 : p2,
+            id => [MakeMatch(GameType.PvP, now - (id == p1.AccountId ? TimeSpan.FromDays(200) : TimeSpan.FromHours(1)))],
+            _ => { });
+
+        p1.ExperienceComponent.EloValues.GetElo(EloKey, out float elo, out int cf);
+        Assert.Equal(0, cf);
+        Assert.Equal(1524f, elo, precision: 3);
+
+        static MatchPlayerData Snapshot(PersistedAccountData player)
+        {
+            player.ExperienceComponent.EloValues.GetElo(EloKey, out float elo, out int confidence);
+            EloValues eloValues = new();
+            eloValues.UpdateElo(EloKey, elo, confidence);
+            return MakeMatchPlayerData(player) with { EloValues = eloValues };
+        }
+    }
+
     // A key's confidence is judged by the player's matches in the role it rates: the subtype, controlling as many
     // characters
 
