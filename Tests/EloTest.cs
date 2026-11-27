@@ -383,6 +383,86 @@ public class EloTest(ITestOutputHelper output) : EvosTest(output)
         Assert.Equal(0, cf);
     }
 
+    // A key's confidence is judged by the player's matches in the role it rates: the subtype, controlling as many
+    // characters
+
+    [Fact]
+    public void Confidence_OtherSubTypeMatches_NotCounted()
+    {
+        // Player at confidence=0: 1 recent match of the subtype, 10 of another → under the threshold of 10
+        var now = DateTime.UtcNow;
+        var p1 = MakePlayer(1, "P1", 1500f, 0);
+        var p2 = MakePlayer(2, "P2", 1500f, 0);
+        var history = Enumerable.Range(0, 10)
+            .Select(_ => MakeMatch(GameType.PvP, now - TimeSpan.FromDays(1), subType: "otherSubType"))
+            .Prepend(MakeMatch(GameType.PvP, now - TimeSpan.FromDays(1)))
+            .ToList();
+
+        Elo.OnGameEnded(
+            MakeGameInfo(GameType.PvP),
+            MakeSummary(GameResult.TeamAWon, [p1.AccountId], [p2.AccountId]),
+            [MakeMatchPlayerData(p1), MakeMatchPlayerData(p2)],
+            DefaultConf(),
+            now,
+            id => id == p1.AccountId ? p1 : p2,
+            _ => history,
+            _ => { });
+
+        p1.ExperienceComponent.EloValues.GetElo(EloKey, out _, out int cf);
+        Assert.Equal(0, cf);
+    }
+
+    [Fact]
+    public void Confidence_MatchesControllingOtherNumberOfCharacters_NotCounted()
+    {
+        // Player at confidence=0 has only played asymmetric games, recorded as the same subtype, controlling 3
+        // characters → no previous match controlling 1 → level stays 0
+        var now = DateTime.UtcNow;
+        var p1 = MakePlayer(1, "P1", 1500f, 0);
+        var p2 = MakePlayer(2, "P2", 1500f, 0);
+        var history = Enumerable.Range(0, 10)
+            .Select(_ => MakeMatch(GameType.PvP, now - TimeSpan.FromDays(1), numControlledCharacters: 3))
+            .ToList();
+
+        Elo.OnGameEnded(
+            MakeGameInfo(GameType.PvP),
+            MakeSummary(GameResult.TeamAWon, [p1.AccountId], [p2.AccountId]),
+            [MakeMatchPlayerData(p1), MakeMatchPlayerData(p2)],
+            DefaultConf(),
+            now,
+            id => id == p1.AccountId ? p1 : p2,
+            _ => history,
+            _ => { });
+
+        p1.ExperienceComponent.EloValues.GetElo(EloKey, out _, out int cf);
+        Assert.Equal(0, cf);
+    }
+
+    [Fact]
+    public void Confidence_MatchesControllingAsManyCharacters_Counted()
+    {
+        // Player at confidence=0 controlling 3 characters, with 10 recent matches controlling 3 → level becomes 1
+        var now = DateTime.UtcNow;
+        var p1 = MakePlayer(1, "P1", 1500f, 0);
+        var p2 = MakePlayer(2, "P2", 1500f, 0);
+        var history = Enumerable.Range(0, 10)
+            .Select(_ => MakeMatch(GameType.PvP, now - TimeSpan.FromDays(1), numControlledCharacters: 3))
+            .ToList();
+
+        Elo.OnGameEnded(
+            MakeGameInfo(GameType.PvP),
+            MakeSummary(GameResult.TeamAWon, [p1.AccountId], [p2.AccountId]),
+            [MakeMatchPlayerDataWithChars(p1, 3), MakeMatchPlayerData(p2)],
+            DefaultConf(),
+            now,
+            id => id == p1.AccountId ? p1 : p2,
+            _ => history,
+            _ => { });
+
+        p1.ExperienceComponent.EloValues.GetElo(EloKey, out _, out int cf);
+        Assert.Equal(1, cf);
+    }
+
     // --- GetTeamElo ---
 
     [Fact]
@@ -651,41 +731,6 @@ public class EloTest(ITestOutputHelper output) : EvosTest(output)
         Assert.Equal(0, cf);
     }
 
-    [Fact]
-    public void Confidence_UpgradeCountIncludesAllGameTypeMatches()
-    {
-        // 1 correct-subtype match + 9 other-subtype PvP matches = 10 total PvP matches.
-        // The upgrade count query filters only by GameType, not SubTypeLocTag, so all 10 count.
-        // 10 >= EloConfidenceUpgrade[0]=10 → upgrade fires despite only 1 correct-subtype match.
-        var now = DateTime.UtcNow;
-        var p1 = MakePlayer(1, "P1", 1500f, 0);
-        var p2 = MakePlayer(2, "P2", 1500f, 0);
-        var history = new List<PersistedCharacterMatchData>
-        {
-            MakeMatch(GameType.PvP, now - TimeSpan.FromHours(1))
-        };
-        history.AddRange(Enumerable.Range(0, 9).Select(_ => new PersistedCharacterMatchData
-        {
-            MatchComponent = new MatchComponent
-            {
-                GameType = GameType.PvP,
-                MatchTime = now - TimeSpan.FromHours(1),
-                SubTypeLocTag = "otherSubType"
-            }
-        }));
-        Elo.OnGameEnded(
-            MakeGameInfo(GameType.PvP),
-            MakeSummary(GameResult.TeamAWon, [p1.AccountId], [p2.AccountId]),
-            [MakeMatchPlayerData(p1), MakeMatchPlayerData(p2)],
-            DefaultConf(),
-            now,
-            id => id == p1.AccountId ? p1 : p2,
-            _ => history,
-            _ => { });
-        p1.ExperienceComponent.EloValues.GetElo(EloKey, out _, out int cf);
-        Assert.Equal(1, cf);
-    }
-
     // --- ELO conservation ---
 
     [Fact]
@@ -844,10 +889,26 @@ public class EloTest(ITestOutputHelper output) : EvosTest(output)
         EloConfidenceUpgrade = [10, 25]
     };
 
-    // processCode: the game server's; ProcessCode for the game being rated
-    private static PersistedCharacterMatchData MakeMatch(GameType gameType, DateTime time, string? processCode = null) => new()
+    // processCode: the game server's; ProcessCode for the game being rated.
+    // numControlledCharacters: the player's actors, and an opponent's; none recorded if null.
+    private static PersistedCharacterMatchData MakeMatch(
+        GameType gameType,
+        DateTime time,
+        string? processCode = null,
+        string subType = SubType,
+        int? numControlledCharacters = null) => new()
     {
         GameServerProcessCode = processCode,
-        MatchComponent = new MatchComponent { GameType = gameType, MatchTime = time, SubTypeLocTag = SubType }
+        MatchComponent = new MatchComponent
+        {
+            GameType = gameType,
+            MatchTime = time,
+            SubTypeLocTag = subType,
+            Actors = numControlledCharacters is null
+                ? []
+                : Enumerable.Repeat(new MatchComponent.Actor { IsPlayer = true }, numControlledCharacters.Value)
+                    .Append(new MatchComponent.Actor { IsPlayer = false })
+                    .ToList()
+        }
     };
 }

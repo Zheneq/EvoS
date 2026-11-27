@@ -81,13 +81,16 @@ public static class Elo
         IAccountUpdater accountUpdater)
     {
         PersistedAccountData account = accountProvider(player.AccountId);
+        // The player's previous matches in the role this key rates: of the subtype as recorded (an asymmetric game is
+        // recorded as its base subtype), controlling as many characters. Otherwise playing one role would build up
+        // the confidence of another.
         List<PersistedCharacterMatchData> matches = matchHistoryProvider(player.AccountId)
             .Where(m => processCode is null || m.GameServerProcessCode != processCode)
+            .Where(m => m.MatchComponent.GameType == gameType
+                        && m.MatchComponent.SubTypeLocTag == subType
+                        && GetNumControlledCharacters(m.MatchComponent) == player.NumControlledCharacters)
             .ToList();
-        PersistedCharacterMatchData lastMatch = matches
-            .FirstOrDefault(m =>
-                m.MatchComponent.GameType == gameType 
-                && m.MatchComponent.SubTypeLocTag == subType);
+        PersistedCharacterMatchData lastMatch = matches.FirstOrDefault();
 
         int confidenceLevelDelta = -100;
         if (lastMatch is not null)
@@ -106,9 +109,7 @@ public static class Elo
             int eloConfidenceLevel = player.GetEloConfidenceLevel();
             if (eloConfidenceLevel < conf.EloConfidenceUpgrade.Count)
             {
-                int num = matches
-                    .Count(m => m.MatchComponent.GameType == gameType
-                                && now - m.MatchComponent.MatchTime < conf.EloConfidenceRetention[0]);
+                int num = matches.Count(m => now - m.MatchComponent.MatchTime < conf.EloConfidenceRetention[0]);
                 if (num >= conf.EloConfidenceUpgrade[eloConfidenceLevel])
                 {
                     confidenceLevelDelta = 1;
@@ -122,6 +123,13 @@ public static class Elo
         
         account.ExperienceComponent.EloValues.ApplyDelta(player.EloKey, 0, confidenceLevelDelta);
         accountUpdater(account);
+    }
+
+    // The game server reports an actor for each character a player controls. A match recorded without actors
+    // counts as one.
+    private static int GetNumControlledCharacters(MatchComponent match)
+    {
+        return Math.Max(1, match.Actors?.Count(actor => actor.IsPlayer) ?? 0);
     }
 
     public static float GetTeamElo(List<MatchPlayerData> team)
