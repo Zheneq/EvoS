@@ -171,7 +171,8 @@ the queue status; the Custom button and the tutorial buttons (escape menu, landi
 new-player screen) do not read it, so those are refused only when requested. A refused tutorial
 leaves the client on a broken landing page (no `AllowRetry`; with it, the client would re-request
 every 5 s), which is accepted. Replays are played by the client alone and cannot be blocked
-from the lobby.
+from the lobby. The client changes that would close both gaps, and the queue not being left on
+a block, are open issues in doc 12, B9 ("Open: per-player blocks").
 
 ## Observations
 

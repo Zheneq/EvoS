@@ -238,12 +238,13 @@ dictionary because the field is not serialized.
 - The connection registry in `WebSocketBehaviorBase` is static, so `Broadcast` reaches
   the connections of every object graph in the process (it matters for per-test graphs).
 
-### B9. Known defects (reviews of 2026-11-15, 2026-11-16 and 2026-11-22)
+### B9. Known defects (reviews of 2026-11-15, 2026-11-16, 2026-11-22 and 2026-11-26)
 
 Two sources: the review of the work of plans 01–15 (2026-11-15), and the review of the
 refactoring branches against master before a public beta (2026-11-16); one more was found
 while writing the ratchet tests (plan 21), and one by a second review of Stage 0, before
-it was rebased on master (2026-11-22). Open defects
+it was rebased on master (2026-11-22). The per-player block entries come from the review
+of refactor-6 (2026-11-26); client behaviour there is read from the hc client source. Open defects
 first, then the fixed ones. Everything open comes from reading the code and was not
 reproduced; nothing was run with a live client or game server.
 
@@ -309,6 +310,42 @@ reproduced; nothing was run with a live client or game server.
   pins only the direct case, where nothing was paused. Fix: `LobbyShutdown` remembers that
   it paused the queue, set and cleared under its lock with the state, and `None` resumes
   whenever it did.
+
+#### Open: per-player blocks
+
+Nothing on the refactoring branch sets a block yet; the `tournaments` branch does (events,
+the admin endpoint). See doc 05, "Per-player blocks".
+
+- **A blocked player can still start a custom game or the tutorial from the client, and a
+  refused tutorial breaks the client** (client side; accepted for stock clients). Under
+  `Games` the server refuses every game type and shows them all as inactive in the queue
+  status, but the client reads that status only for the play menu's Practice, Coop, PvP
+  and Ranked buttons. These still send the request:
+  - the Custom button (`UIPlayCategoryMenu.SetMenuButtonsClickable` looks at the
+    navigation state only);
+  - the escape-menu Tutorial button (`UIMainMenu.TutorialClicked`) and the landing-page
+    one (`UILandingPageScreen.TutorialBtnClicked`);
+  - the new-player screen (`UITutorialInterstitial`) and the tutorial started at first
+    login (`AppState_FrontendLoadingScreen`), with no click.
+
+  A refused tutorial has no `AllowRetry`, so the client enters the landing page after the
+  tutorial loading screen took the frontend UI down. Fix in `hc` (`#if EVOS`): disable
+  those buttons and skip the automatic tutorials while the game type is inactive in the
+  queue status. Stock clients keep the current behaviour.
+- **Replays cannot be blocked** (client side). `ReplayPlayManager.StartReplay` plays the
+  file without asking the lobby. Fix in `hc` (`#if EVOS`), next to its existing queue and
+  game checks: refuse playback while PvP is inactive in the queue status (decided
+  2026-11-27). PvP is inactive under a `Games` block and when the lobby config turns PvP
+  off (`LobbyConfiguration.GetGameTypePvPAvailable`); replays are meant to be refused in
+  both cases, so no new message is needed.
+- **A block does not take a player out of the queue** (minor). The queue penalties do
+  (`QueueBlockApplied` → `MatchmakingManager.UnqueueBlockedPlayer`);
+  `GameTypeAvailabilityManager.Block` does not, so a player blocked through the admin
+  endpoint while queued stays queued and can still be matched. Tournament events are not
+  affected, since forming the team groups takes the players out of the queue. Nor does a
+  block take a player out of a game they are in; on `tournaments`, `MatchEventManager.StartMatch`
+  does not check that the players are free either (tournaments review, D5). Fix: unqueue
+  the player's group on a `Games` block, like `UnqueueBlockedPlayer`.
 
 #### Open: games and the draft
 
