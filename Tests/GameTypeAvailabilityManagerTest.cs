@@ -228,6 +228,36 @@ public class GameTypeAvailabilityManagerTest : EvosTest
         Assert.Empty(_notifier.Sent);
     }
 
+    // ---- GamesBlocked (MatchmakingManager takes the player's group out of the queue) ----
+
+    // Raised once the block is set, so that a handler finds it
+    [Theory]
+    [InlineData(DisableFlags.Games)]
+    [InlineData(DisableFlags.Games | DisableFlags.GroupManagement)]
+    public void Block_Games_RaisesGamesBlocked(DisableFlags flags)
+    {
+        List<(long AccountId, string? Reason)> raised = [];
+        _manager.GamesBlocked += accountId => raised.Add((accountId, _manager.GetBlockReason(accountId, DisableFlags.Games)));
+
+        _manager.Block(A, "event", "a tournament match", flags);
+
+        Assert.Equal([(A, "a tournament match")], raised);
+    }
+
+    [Fact]
+    public void GroupManagementBlockAndUnblock_DoNotRaiseGamesBlocked()
+    {
+        _manager.Block(A, "event", "a tournament match", DisableFlags.Games);
+        List<long> raised = [];
+        _manager.GamesBlocked += raised.Add;
+
+        _manager.Block(A, "other", "a tournament match", DisableFlags.GroupManagement);
+        _manager.Unblock(A, "event");
+        _manager.Unblock(A, "other");
+
+        Assert.Empty(raised);
+    }
+
     // ---- Concurrency ----
 
     // A source's block removed while another source's is added must not take the new one with it (tournaments

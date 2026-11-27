@@ -15,7 +15,7 @@ namespace CentralServer.LobbyServer.Gamemode;
 public enum DisableFlags
 {
     None            = 0,
-    Games           = 1 << 0, // queueing, readying up outside a game, creating or joining any game; every game type
+    Games           = 1 << 0, // being in the queue, readying up outside a game, creating or joining any game; every game type
     GroupManagement = 1 << 1, // inviting, joining, leaving, kicking, promoting
 }
 
@@ -23,12 +23,17 @@ public enum DisableFlags
 /// Per-player blocks, each set by a source (e.g. a tournament event) with a reason shown to the player. The lobby's
 /// handlers ask before a player queues, readies up, creates or joins a game, or changes their group (MatchmakingModule,
 /// GameLifecycleModule, GroupModule), and the queue status a player gets shows every game type as unavailable while
-/// they are blocked from games. A player is blocked from something while any of their blocks covers it. Blocks are
-/// kept in memory only. Replays are not covered: the client plays them without asking the lobby.
+/// they are blocked from games. MatchmakingManager keeps a group with a member blocked from games out of the queue,
+/// taking it out when the block is set (<see cref="GamesBlocked"/>). A player is blocked from something while any of
+/// their blocks covers it. Blocks are kept in memory only. By design, a game the player is already in is not affected:
+/// whoever sets the block handles that. Replays are not covered either: the client plays them without asking the lobby.
 /// </summary>
 public class GameTypeAvailabilityManager(IClientNotifier notifier)
 {
     private static readonly ILog log = LogManager.GetLogger(typeof(GameTypeAvailabilityManager));
+
+    /// <summary>Raised with the account after a block covering <see cref="DisableFlags.Games"/> is set, outside the lock.</summary>
+    public event Action<long> GamesBlocked = delegate { };
 
     // Blocks that change which game types a player sees as available, so the player gets a new queue status
     private const DisableFlags NotifyFlags = DisableFlags.Games;
@@ -68,6 +73,10 @@ public class GameTypeAvailabilityManager(IClientNotifier notifier)
             queueStatus = QueueStatusToSend(accountId, flags | replacedFlags);
         }
         Send(accountId, queueStatus);
+        if ((flags & DisableFlags.Games) != 0)
+        {
+            GamesBlocked(accountId);
+        }
     }
 
     public void Unblock(long accountId, string source)

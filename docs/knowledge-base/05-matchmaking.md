@@ -9,7 +9,7 @@ Elo, and apply queue penalties (dodging, leaving) and priorities.
 
 | Class | Location | Notes                                                                                                                                                                                                                                                                        |
 |-------|----------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `MatchmakingManager` | `Matchmaking/MatchmakingManager.cs` | Instance behind `IMatchmakingManager`: queue map (`Coop`, `PvP` active; Ranked/Custom commented out; Practice is a solo game, see doc 04), add/remove group, `StartGameAsync` (through `IGameRegistry.CreatePvpGame`), global `Enabled` flag. Owns sub-type mask reconciliation (`UpdateSelectedSubTypes`: the leader's requested mask for the group's game type, kept by the group manager, filtered by what the group can queue for in that game type, into `GroupInfo.SubTypeMask`; skipped while the leader has no connection in `ISessionRegistry`; the refresh after a change goes through that connection, not the notifier — doc 12, B9). Takes the session and group registries, the penalty and priority managers, the game registry, the server pool, the notifier, the account and match history DAOs and a `TimeProvider`; the priority manager, the server pool, the DAOs and the clock only to pass on to the queues it creates, for which it is the `IQueueHost`. Subscribes to `OnMembersChanged` (a group whose members or leader changed leaves the queue), `OnGameTypeChanged` (the group's sub types are filtered again) and `QueueBlockApplied` (the blocked player's group leaves the queue). Static forwarders remain for `Game`, `GameModeManager`, `DiscordBotWrapper`, `StatusController`, `AdminController`, `CentralServer` and `MatchmakingTask` |
+| `MatchmakingManager` | `Matchmaking/MatchmakingManager.cs` | Instance behind `IMatchmakingManager`: queue map (`Coop`, `PvP` active; Ranked/Custom commented out; Practice is a solo game, see doc 04), add/remove group, `StartGameAsync` (through `IGameRegistry.CreatePvpGame`), global `Enabled` flag. Owns sub-type mask reconciliation (`UpdateSelectedSubTypes`: the leader's requested mask for the group's game type, kept by the group manager, filtered by what the group can queue for in that game type, into `GroupInfo.SubTypeMask`; skipped while the leader has no connection in `ISessionRegistry`; the refresh after a change goes through that connection, not the notifier — doc 12, B9). Takes the session and group registries, the penalty manager, the per-player blocks (`GameTypeAvailabilityManager`), the priority manager, the game registry, the server pool, the notifier, the account and match history DAOs and a `TimeProvider`; the priority manager, the server pool, the DAOs and the clock only to pass on to the queues it creates, for which it is the `IQueueHost`. Subscribes to `OnMembersChanged` (a group whose members or leader changed leaves the queue), `OnGameTypeChanged` (the group's sub types are filtered again), `QueueBlockApplied` and `GamesBlocked` (the blocked player's group leaves the queue). Static forwarders remain for `Game`, `GameModeManager`, `DiscordBotWrapper`, `StatusController`, `AdminController`, `CentralServer` and `MatchmakingTask` |
 | `MatchmakingService` | `Matchmaking/MatchmakingService.cs` | Hosted `PeriodicService` calling `IMatchmakingManager.Update()` every 20 s (doc 01)                                                                                                                                                                                                               |
 | `MatchmakingQueue` | `Matchmaking/MatchmakingQueue.cs` | 819 lines. Per-game-type queue: queued groups w/ timestamps, sub-type mask handling, asymmetric sub-types (e.g. one player controlling 3 characters while others control one each), config hot-reload, match scoring across sub-types, queue-status notifications to clients. Built only by `MatchmakingManager` (internal constructor: game type, ranked flag, `IQueueHost`, group registry, server pool, priority manager, notifier, DAOs, `TimeProvider`). Static on purpose: `SelectMap` (also used by `PvpGame`), the Prometheus metrics, sub type loading through `GameModeManager`, configuration getters |
 | `IQueueHost` | `Matchmaking/IQueueHost.cs` | Internal. What a queue needs from the manager that owns it: `Enabled`, `StartGameAsync`, `UpdateSelectedSubTypes`, `OnGroupLeftQueue`. Replaces the queue's calls to its parent's statics |
@@ -77,7 +77,9 @@ Elo, and apply queue penalties (dodging, leaving) and priorities.
 PvP sub-type with `RankedFreelancerSelection`). Switched by `MatchAbandoningPenalty` in
 `lobby.yaml`. State lives in `AdminComponent.ActiveQueuePenalties[PvP]` (block timeout,
 offense count, parole timeout); `CheckQueuePenalties` refuses queueing for the player and
-tells their group.
+tells their group. A new block takes the player's group out of the queue (`QueueBlockApplied`).
+A block that lands while `MatchmakingManager.AddGroupToQueue` is running can be missed, as with
+per-player blocks (doc 12, B9).
 
 **When leaving is penalized** — `IssueQueuePenalties`, called from `Game.OnPlayerDisconnect`
 (the game server reports a lost connection) and `Game.CancelMatch` (the player whose
@@ -148,31 +150,45 @@ directly (plan 29).
 
 `GameTypeAvailabilityManager` (`LobbyServer/GameMode`, a container singleton on an
 `IClientNotifier`) keeps blocks per player: each from a source (a tournament event, an admin)
-with a reason shown to the player and `DisableFlags`: `Games` (joining the queue, readying up
+with a reason shown to the player and `DisableFlags`: `Games` (being in the queue, readying up
 outside a game, creating or joining any game; in the queue status every game type) and
 `GroupManagement`. A blocked player plays nothing, the tutorial included: until plan 29 the
 queue and custom games were two flags, which nothing ever set apart. A player is blocked from
 something while any of their blocks covers it; one lock guards the blocks, and the queue status
 a block or unblock changes is sent after it is released, to an online player only. Blocks are
-in memory only, and only take effect on new requests: a player already in a game or in the
-queue when the block is set stays there.
+in memory only. A `Games` block takes the player's group out of the queue: `Block` raises
+`GamesBlocked` after its lock, and `MatchmakingManager` handles it with `UnqueueBlockedPlayer`,
+as it does a queue penalty block. A block that lands while `AddGroupToQueue` is running can be
+missed: the check passes, the block's unqueue finds nothing to remove, and then the group is
+added. Queue penalty blocks have the same window. It is open in doc 12, B9.
 
-Who asks: `MatchmakingModule` (join queue: a failed response with `GameModeUnavailable@Global`
-and a system message; ready up outside a game: the ready state is reset), `GameLifecycleModule`
-(join game and create game, every game type including Practice and Tutorial; the same failure
-and a system message), `GroupModule` (promote, kick, invite, join, accepting an invite or
-request, leave; rejecting is allowed), and `LoginModule` (the queue status at login,
-`GetQueueStatus`). The queue check looks at the requester only, not the other members of their
-group. Nothing on the refactoring branch sets a block; the `tournaments` branch does (events,
-admin endpoints).
+By design, a block does not take a player out of a game they are already in. These all carry on:
+- a matchmade game in character select, the draft or in progress;
+- a custom game lobby, since readying up inside a game isn't checked and the game starts once
+  everyone in it is ready;
+- practice and the tutorial.
+
+Whoever sets the block handles a player who is busy. On `tournaments`, `MatchEventManager` has
+to (plan 29).
+
+Who asks: `MatchmakingModule` (join queue, for every member of the group: a failed response
+with `GameModeUnavailable@Global` and a system message naming the blocked member; ready up
+outside a game: the ready state is reset), `MatchmakingManager.AddGroupToQueue` (every path
+into the queue, group ready-up included, where a member's ready state can predate their block:
+the leader is told why and the group's ready state is reset, as for a queue penalty),
+`GameLifecycleModule` (join game and create game, every game type including Practice and
+Tutorial; the same failure and a system message), `GroupModule` (promote, kick, invite, join,
+accepting an invite or request, leave; rejecting is allowed), and `LoginModule` (the queue status
+at login, `GetQueueStatus`). Nothing on the refactoring branch sets a block; the `tournaments`
+branch does (events, admin endpoints).
 
 What the stock client makes of it: its play menu greys out Practice, Coop, PvP and Ranked from
 the queue status; the Custom button and the tutorial buttons (escape menu, landing page,
 new-player screen) do not read it, so those are refused only when requested. A refused tutorial
 leaves the client on a broken landing page (no `AllowRetry`; with it, the client would re-request
 every 5 s), which is accepted. Replays are played by the client alone and cannot be blocked
-from the lobby. The client changes that would close both gaps, and the queue not being left on
-a block, are open issues in doc 12, B9 ("Open: per-player blocks").
+from the lobby. The client changes that would close both gaps are open issues in doc 12, B9
+("Open: per-player blocks").
 
 ## Observations
 
@@ -180,7 +196,7 @@ a block, are open issues in doc 12, B9 ("Open: per-player blocks").
   already dependency-injected and covered by tests (`MatchmakerTest`, `EloTest`,
   `QueuePenaltyManagerTest`, `QueuePenaltyIssueTest`, `QueuePenaltyClockTest`,
   `QueuePriorityManagerTest`, `MatchmakingQueueTest`, `MatchmakingManagerTest`).
-- `MatchmakingQueue` and `MatchmakingManager` take ten constructor parameters each, which
+- `MatchmakingQueue` and `MatchmakingManager` take ten and eleven constructor parameters, which
   shows how much the queue does (doc 12, B2): bookkeeping, mask algebra, config reload,
   match orchestration and status notifications in one class. Splitting it is Stage 5.
 - Group data for matchmaking is pulled through `IGroupRegistry`; queue holds group ids

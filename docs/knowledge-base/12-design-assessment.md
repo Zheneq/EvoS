@@ -26,7 +26,7 @@ design is described in docs 03–06.
 | 6 – Scenario tests | Not started | Everything; after 3f |
 | `tournaments` (decision 8) | A separate branch. Its plumbing is on this branch (plan 29, part 1, 2026-11-16): `MatchParameters` and the team shuffle in the queue, `Game.OnGameFinished` and `SkipEloUpdate`, the characters a match is started with, `ISessionRegistry.OnSessionStarted`, three small hooks, the per-player blocks service and the handlers that ask it. Nothing on this branch uses them. The branch is rebuilt on top (part 2: its managers static but handed their dependencies, the admin endpoints in `TournamentAdminController`; the old history kept on `tournaments-pre-rebase`), and the five forwarders kept for it are deleted | Rebase it after each later step; convert its managers on the branch (part 3); play a match and an event with a real client on both branches |
 
-Tests: 790 cases, all passing (run of 2026-11-26, after plan 29 part 1 and the rebase on master). New features mostly
+Tests: 798 cases, all passing (run of 2026-11-27, after plan 29 part 1 and the rebase on master). New features mostly
 came with tests, and the tests show where the seams are still missing: character
 selection and penalty tests subclass `PvpGame(null)` to reach protected members
 (`CharacterSelectionTest`, `QueuePenaltyIssueTest`), and only group changes are run
@@ -314,7 +314,10 @@ reproduced; nothing was run with a live client or game server.
 #### Open: per-player blocks
 
 Nothing on the refactoring branch sets a block yet; the `tournaments` branch does (events,
-the admin endpoint). See doc 05, "Per-player blocks".
+the admin endpoint). See doc 05, "Per-player blocks". By design, a block does not take a
+player out of a game they are already in, so that case is not a defect here. Whoever sets
+the block handles it: on `tournaments`, `MatchEventManager.StartMatch` has to refuse or wait
+while a player is in a game (plan 29; tournaments review, D5).
 
 - **A blocked player can still start a custom game or the tutorial from the client, and a
   refused tutorial breaks the client** (client side; accepted for stock clients). Under
@@ -338,14 +341,12 @@ the admin endpoint). See doc 05, "Per-player blocks".
   2026-11-27). PvP is inactive under a `Games` block and when the lobby config turns PvP
   off (`LobbyConfiguration.GetGameTypePvPAvailable`); replays are meant to be refused in
   both cases, so no new message is needed.
-- **A block does not take a player out of the queue** (minor). The queue penalties do
-  (`QueueBlockApplied` → `MatchmakingManager.UnqueueBlockedPlayer`);
-  `GameTypeAvailabilityManager.Block` does not, so a player blocked through the admin
-  endpoint while queued stays queued and can still be matched. Tournament events are not
-  affected, since forming the team groups takes the players out of the queue. Nor does a
-  block take a player out of a game they are in; on `tournaments`, `MatchEventManager.StartMatch`
-  does not check that the players are free either (tournaments review, D5). Fix: unqueue
-  the player's group on a `Games` block, like `UnqueueBlockedPlayer`.
+- **A block that lands while `AddGroupToQueue` is running can be missed** (minor). This
+  applies to a `Games` block (`GamesBlocked`) and a queue penalty block
+  (`QueueBlockApplied`) alike. The check passes, the block is set and its unqueue finds
+  nothing to remove, and then the group is added. The group stays queued until it is
+  matched or changes. Fix: check again after adding, or put the check and the add under
+  one lock that the unqueue also takes.
 
 #### Open: games and the draft
 
@@ -400,6 +401,25 @@ the admin endpoint). See doc 05, "Per-player blocks".
   is kicked keeps the group's game type in their solo group; "kicked" is shown once.
 
 #### Fixed
+
+- **A `Games` block did not keep a player out of matchmade games** (major on
+  `tournaments`; found in the review of 2026-11-26, fixed 2026-11-27). Blocks were
+  checked only in the request handlers, and only for the player sending the request, so a
+  blocked player was still matched in three cases:
+  - their group was already queued. On `tournaments`, activation left a 1v1 player or a
+    premade team queued, because `FormTeamGroup` keeps a group that already has exactly
+    the team's members (review D5);
+  - their ready state predated the block, and the last other member readied up;
+  - their leader, who wasn't blocked, joined the queue.
+
+  `GameTypeAvailabilityManager.Block` now raises `GamesBlocked`, which `MatchmakingManager`
+  handles with `UnqueueBlockedPlayer`, as for a queue penalty block. `AddGroupToQueue`
+  refuses a group with a member blocked from games and resets the group's ready state,
+  telling the leader who is blocked and why. The queue join handler checks every member.
+  Tests: `MatchmakingManagerTest` (a queued group leaves the queue on a `Games` block but
+  not on a `GroupManagement` one; a blocked leader or member keeps the group out),
+  `MatchmakingModuleTest` (a member's block fails the leader's join request) and
+  `GameTypeAvailabilityManagerTest` (when `GamesBlocked` is raised).
 
 - **A group-leave handler that threw broke the session teardown** (part of "Group-leave
   notifications run under the session lock"; fixed 2026-11-21 on master, `580739b`). If

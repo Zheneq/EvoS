@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using CentralServer.BridgeServer;
+using CentralServer.LobbyServer.Gamemode;
 using CentralServer.LobbyServer.Group;
 using CentralServer.LobbyServer.Session;
 using EvoS.Framework.DataAccess;
@@ -26,13 +27,16 @@ namespace CentralServer.LobbyServer.Matchmaking
         private readonly ISessionRegistry _sessions;
         private readonly IGroupRegistry _groups;
         private readonly IQueuePenaltyManager _penalties;
+        private readonly GameTypeAvailabilityManager _availability;
         private readonly IGameRegistry _games;
         private readonly IClientNotifier _notifier;
+        private readonly AccountDao _accounts;
 
         public MatchmakingManager(
             ISessionRegistry sessions,
             IGroupRegistry groups,
             IQueuePenaltyManager penalties,
+            GameTypeAvailabilityManager availability,
             IQueuePriorityManager priority,
             IGameRegistry games,
             IServerPool servers,
@@ -44,8 +48,10 @@ namespace CentralServer.LobbyServer.Matchmaking
             _sessions = sessions;
             _groups = groups;
             _penalties = penalties;
+            _availability = availability;
             _games = games;
             _notifier = notifier;
+            _accounts = accounts;
             _queues = new Dictionary<GameType, MatchmakingQueue>
             {
                 { GameType.Coop, CreateQueue(GameType.Coop, false) },
@@ -56,17 +62,21 @@ namespace CentralServer.LobbyServer.Matchmaking
             groups.OnMembersChanged += UnqueueChangedGroup;
             groups.OnGameTypeChanged += UnqueueGroupWithNewGameType;
             penalties.QueueBlockApplied += UnqueueBlockedPlayer;
+            availability.GamesBlocked += UnqueueBlockedPlayer;
 
             MatchmakingQueue CreateQueue(GameType gameType, bool isRanked) =>
                 new(gameType, isRanked, this, groups, servers, priority, notifier, accounts, matchHistory, time);
         }
 
-        // Shared by tests, so it notifies through ClientNotifier.Ambient, which a ClientNotifierScope reaches
+        // Shared by tests, so it notifies through ClientNotifier.Ambient, which a ClientNotifierScope reaches.
+        // The block manager is its own, with no blocks; the server binds Instance to the container's manager, which
+        // shares the container's (LobbyServices.BindStaticInstances).
         public static MatchmakingManager Instance { get; internal set; } =
             new MatchmakingManager(
                 SessionManager.Instance,
                 GroupManager.Instance,
                 QueuePenaltyManager.Instance,
+                new GameTypeAvailabilityManager(ClientNotifier.Ambient),
                 QueuePriorityManager.Instance,
                 GameManager.Instance,
                 ServerManager.Instance,
@@ -159,14 +169,26 @@ namespace CentralServer.LobbyServer.Matchmaking
                 return false;
             }
 
-            // Penalties are also checked in HandleJoinMatchmakingQueueRequest for a proper response payload,
-            // but this is the only choke point for every path into the queue (e.g. group ready-up).
+            // Penalties and blocks are also checked in HandleJoinMatchmakingQueueRequest for a proper response payload,
+            // but this is the only choke point for every path into the queue (e.g. group ready-up, where a member's
+            // ready state can predate their block).
             foreach (long member in group.Members)
             {
                 LocalizationPayload penalty = _penalties.CheckQueuePenalties(member, gameType, group.Leader);
                 if (penalty is not null)
                 {
                     _notifier.SendSystemMessage(group.Leader, penalty);
+                    _notifier.BroadcastRefreshGroup(group.Leader, true);
+                    return false;
+                }
+            }
+            foreach (long member in group.Members)
+            {
+                string blockReason = _availability.GetBlockReason(member, DisableFlags.Games);
+                if (blockReason is not null)
+                {
+                    string blocked = member == group.Leader ? "You" : _accounts.GetAccount(member)?.Handle ?? "A group member";
+                    _notifier.SendSystemMessage(group.Leader, $"{blocked} cannot join queue due to {blockReason}.");
                     _notifier.BroadcastRefreshGroup(group.Leader, true);
                     return false;
                 }
@@ -302,7 +324,7 @@ namespace CentralServer.LobbyServer.Matchmaking
             UpdateSelectedSubTypes(groupInfo, resetReadyStateIfUpdated: false);
         }
 
-        // A player with a queue block cannot stay in the queue, and neither can their group
+        // A player with a queue penalty block, or blocked from games, cannot stay in the queue, and neither can their group
         private void UnqueueBlockedPlayer(long accountId)
         {
             GroupInfo groupInfo = _groups.GetPlayerGroup(accountId);

@@ -1,15 +1,11 @@
-using System;
-using System.Collections.Generic;
 using CentralServer.LobbyServer.Gamemode;
 using CentralServer.LobbyServer.Group;
 using CentralServer.LobbyServer.Matchmaking;
-using CentralServer.LobbyServer.Session;
 using EvoS.Framework.Constants.Enums;
+using EvoS.Framework.DataAccess;
 using EvoS.Framework.Network.NetworkMessages;
 using EvoS.Framework.Network.Static;
-using EvoS.Framework.Network.WebSocket;
 using Tests.Lib;
-using Xunit;
 using Xunit.Abstractions;
 
 namespace Tests;
@@ -271,6 +267,28 @@ public class MatchmakingModuleTest : EvosTest
         Assert.Equal(["You cannot join queue due to a tournament match."], conn.TextSystemMessages);
         Assert.False(_lobby.Groups.IsReady(accountId));
         Assert.False(_lobby.Matchmaking.IsQueued(_lobby.Groups.GetPlayerGroup(accountId)));
+    }
+
+    // Every member's blocks are checked, not only the leader's
+    [Fact]
+    public void JoinMatchmakingQueue_MemberBlocked_FailsAndNotQueued()
+    {
+        long leader = TestIds.Next();
+        long member = TestIds.Next();
+        DB.Get().AccountDao.CreateAccount(TestAccountHelper.MakeAccount(member, "bob", 1500, 0, "elo"));
+        _lobby.Groups.CreateGroup(leader);
+        _lobby.Groups.JoinGroup(_lobby.Groups.GetGroupID(leader), member);
+        BlockGames(member);
+        var (_, conn, registry) = MakeModuleWithRegistry(leader);
+
+        registry.Dispatch(new JoinMatchmakingQueueRequest { GameType = GameType.PvP, RequestId = 9 });
+
+        var response = Assert.IsType<JoinMatchmakingQueueResponse>(Assert.Single(conn.Sent));
+        Assert.False(response.Success);
+        Assert.Equal("GameModeUnavailable", response.LocalizedFailure.Term);
+        Assert.Equal([$"bob#{member} cannot join queue due to a tournament match."], conn.TextSystemMessages);
+        Assert.False(_lobby.Groups.IsReady(leader));
+        Assert.False(_lobby.Matchmaking.IsQueued(_lobby.Groups.GetPlayerGroup(leader)));
     }
 
     [Fact]

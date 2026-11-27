@@ -1,4 +1,5 @@
 using CentralServer.BridgeServer;
+using CentralServer.LobbyServer.Gamemode;
 using CentralServer.LobbyServer.Group;
 using CentralServer.LobbyServer.Matchmaking;
 using EvoS.Framework.DataAccess;
@@ -15,8 +16,8 @@ namespace Tests;
 /// <summary>
 /// Tests for <see cref="MatchmakingManager"/>, each on a manager of its own: a real <see cref="GroupManager"/> over a
 /// <see cref="FakeSessionRegistry"/> on which every player is online unless a test says otherwise, a mocked queue
-/// penalty manager, a <see cref="FakeServerPool"/>, a <see cref="RecordingClientNotifier"/> and a fake clock, so that
-/// they share no state with other tests. The queues load the repository's sub types (Config/GameSubTypes).
+/// penalty manager, a <see cref="GameTypeAvailabilityManager"/>, a <see cref="FakeServerPool"/>, a
+/// <see cref="RecordingClientNotifier"/> and a fake clock, so that they share no state with other tests. The queues load the repository's sub types (Config/GameSubTypes).
 /// When the group and penalty events are raised is tested in <see cref="GroupManagerTest"/> and
 /// <see cref="QueuePenaltyClockTest"/>.
 /// </summary>
@@ -34,6 +35,7 @@ public class MatchmakingManagerTest : EvosTest
     private readonly FakeSessionRegistry _sessions = new();
     private readonly RecordingClientNotifier _notifier = new();
     private readonly Mock<IQueuePenaltyManager> _penalties = new();
+    private readonly GameTypeAvailabilityManager _availability;
     private readonly IGroupRegistry _groups;
     private readonly IMatchmakingManager _matchmaking;
     private readonly FakeServerPool _servers = new();
@@ -43,8 +45,10 @@ public class MatchmakingManagerTest : EvosTest
     {
         AccountDao accounts = _accounts;
         _groups = new GroupManager(_sessions, _notifier, accounts, _time);
-        _matchmaking = new MatchmakingManager(_sessions, _groups, _penalties.Object, new QueuePriorityManager(_time),
-            Mock.Of<IGameRegistry>(), _servers, _notifier, accounts, Mock.Of<MatchHistoryDao>(), _time);
+        _availability = new GameTypeAvailabilityManager(_notifier);
+        _matchmaking = new MatchmakingManager(_sessions, _groups, _penalties.Object, _availability,
+            new QueuePriorityManager(_time), Mock.Of<IGameRegistry>(), _servers, _notifier, accounts,
+            Mock.Of<MatchHistoryDao>(), _time);
     }
 
     // A group of online players led by the first one, the others joining in order. Forgets the notifications this
@@ -123,6 +127,26 @@ public class MatchmakingManagerTest : EvosTest
 
         Assert.False(_matchmaking.IsQueued(group));
         Assert.Equal(new[] { (A, blocked) }, _notifier.SystemMessages);
+        Assert.Equal(new[] { (A, true) }, _notifier.GroupRefreshes);
+        Assert.Empty(_notifier.Sent);
+    }
+
+    // The leader's block or a member's. Group ready-up goes through this check: a member's ready state can predate
+    // their block, and the last member readying up would queue the group otherwise.
+    [Theory]
+    [InlineData(A, "You")]
+    [InlineData(B, "bob#2")]
+    public void AddGroupToQueue_MemberBlockedFromGames_NotQueuedAndLeaderToldWhy(long blocked, string named)
+    {
+        _accounts.CreateAccount(TestAccountHelper.MakeAccount(B, "bob", 1500, 0, "elo"));
+        GroupInfo group = MakeGroup(A, B);
+        _availability.Block(blocked, "event", "a tournament match", DisableFlags.Games);
+        _notifier.ClearRecorded();
+
+        Assert.False(_matchmaking.AddGroupToQueue(group));
+
+        Assert.False(_matchmaking.IsQueued(group));
+        Assert.Equal(new[] { (A, $"{named} cannot join queue due to a tournament match.") }, _notifier.SystemMessageTexts);
         Assert.Equal(new[] { (A, true) }, _notifier.GroupRefreshes);
         Assert.Empty(_notifier.Sent);
     }
@@ -234,6 +258,35 @@ public class MatchmakingManagerTest : EvosTest
         _penalties.Raise(penalties => penalties.QueueBlockApplied += null, B);
 
         Assert.False(_matchmaking.IsQueued(group));
+    }
+
+    [Fact]
+    public void QueuedGroup_MemberBlockedFromGames_LeavesQueueAndMembersTold()
+    {
+        GroupInfo group = MakeGroup(A, B);
+        Assert.True(_matchmaking.AddGroupToQueue(group));
+        _notifier.ClearRecorded();
+
+        _availability.Block(B, "event", "a tournament match", DisableFlags.Games);
+
+        Assert.False(_matchmaking.IsQueued(group));
+        foreach (long member in new[] { A, B })
+        {
+            MatchmakingQueueAssignmentNotification assignment =
+                Assert.Single(SentTo<MatchmakingQueueAssignmentNotification>(member));
+            Assert.Null(assignment.MatchmakingQueueInfo);
+        }
+    }
+
+    [Fact]
+    public void QueuedGroup_MemberBlockedFromGroupManagement_StaysQueued()
+    {
+        GroupInfo group = MakeGroup(A, B);
+        Assert.True(_matchmaking.AddGroupToQueue(group));
+
+        _availability.Block(B, "event", "a tournament match", DisableFlags.GroupManagement);
+
+        Assert.True(_matchmaking.IsQueued(group));
     }
 
     // Its sub type mask would be filtered for the new game type's queue while it waits in the old one's

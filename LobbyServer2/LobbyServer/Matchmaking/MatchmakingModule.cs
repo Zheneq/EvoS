@@ -79,18 +79,21 @@ public class MatchmakingModule : ILobbyModule
                 }
             }
 
-            // The leader's blocks only; the members' are not checked
-            string queueDisableReason = _availability.GetBlockReason(_conn.AccountId, DisableFlags.Games);
-            if (queueDisableReason is not null)
+            foreach (long groupMember in group.Members)
             {
-                _conn.Send(new JoinMatchmakingQueueResponse
+                string queueDisableReason = _availability.GetBlockReason(groupMember, DisableFlags.Games);
+                if (queueDisableReason is not null)
                 {
-                    ResponseId = request.RequestId,
-                    LocalizedFailure = GameTypeAvailabilityManager.LocalizedFailure,
-                    Success = false
-                });
-                _conn.SendSystemMessage($"You cannot join queue due to {queueDisableReason}.");
-                return;
+                    _conn.Send(new JoinMatchmakingQueueResponse
+                    {
+                        ResponseId = request.RequestId,
+                        LocalizedFailure = GameTypeAvailabilityManager.LocalizedFailure,
+                        Success = false
+                    });
+                    string blocked = groupMember == _conn.AccountId ? "You" : LobbyServerUtils.GetHandle(groupMember);
+                    _conn.SendSystemMessage($"{blocked} cannot join queue due to {queueDisableReason}.");
+                    return;
+                }
             }
 
             // The stock client sends the game type it shows, which is the group's, but nothing makes another client do
