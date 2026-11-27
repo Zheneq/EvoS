@@ -506,6 +506,25 @@ public class GroupModule : ILobbyModule
             return;
         }
 
+        // Accepting carries out what the requester asked for, which they may have been blocked from since: a blocked
+        // leader's invitation would bring someone into their group, a blocked player's request would take them out
+        // of theirs
+        if (response.Acceptance == GroupInviteResponseType.PlayerAccepted)
+        {
+            string requesterBlockReason = _availability.GetBlockReason(
+                groupRequestInfo.RequesterAccountId, DisableFlags.GroupManagement);
+            if (requesterBlockReason is not null)
+            {
+                log.Info($"{_conn.Handle} accepted {typeForLog} {response.ConfirmationNumber} from {requester.Handle} "
+                         + "who can no longer manage their group");
+                _conn.SendSystemMessage($"{requester.Handle} cannot manage their group due to {requesterBlockReason}.");
+                // The acceptance answers their invitation or request, which they are waiting on
+                requester.SendSystemMessage($"{_conn.Handle} accepted your {typeForLog}, "
+                                            + $"but you cannot manage your group due to {requesterBlockReason}.");
+                return;
+            }
+        }
+
         if (groupRequestInfo.IsInvitation)
         {
             if (groupRequestInfo.GroupId != requesterGroup.GroupId)
