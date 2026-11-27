@@ -618,11 +618,24 @@ public class EloTest(ITestOutputHelper output) : EvosTest(output)
     }
 
     [Fact]
-    public void InitElo_AsymmetricWithoutBaseKey_StaysDefault()
+    public void InitElo_AsymmetricWithoutBaseKey_CopiesGameType()
     {
-        // The game type's Elo is not a fallback for an asymmetric sub type
+        // What the base sub type's Elo would start from; the base's is not created
         var account = MakePlayer(1, "P1", 1500f, 0);
         account.ExperienceComponent.EloValues.UpdateElo("PvP", 1800f, 1);
+        int updaterCount = 0;
+        Elo.InitElo(account.AccountId, "PvP$asymmetric", "PvP$base", _ => account, _ => updaterCount++);
+        Assert.Equal(1, updaterCount);
+        account.ExperienceComponent.EloValues.GetElo("PvP$asymmetric", out float elo, out int cf);
+        Assert.Equal(1800f, elo);
+        Assert.Equal(1, cf);
+        Assert.False(account.ExperienceComponent.EloValues.Values.ContainsKey("PvP$base"));
+    }
+
+    [Fact]
+    public void InitElo_AsymmetricWithNeitherKey_StaysDefault()
+    {
+        var account = MakePlayer(1, "P1", 1500f, 0);
         int updaterCount = 0;
         Elo.InitElo(account.AccountId, "PvP$asymmetric", "PvP$base", _ => account, _ => updaterCount++);
         Assert.Equal(0, updaterCount);

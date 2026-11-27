@@ -49,9 +49,10 @@ Elo, and apply queue penalties (dodging, leaving) and priorities.
      overflowed, which takes the lobby down. It is ignored on every load, as is one whose base is not found,
      but each error is logged once until a restart. `MatchmakerRanked` seeds each
      pooled player's Elo under the key they are rated by, their own sub type's, if the
-     account has none: an asymmetric one from the base sub type's, any other from the game
-     type's (`PvP`, the Elo from before each sub type had its own, 2026-07-09). Without the
-     one to start from, the key stays unset, which reads as the default 1500,
+     account has none: any sub type's from the game type's (`PvP`, the Elo from before each
+     sub type had its own, 2026-07-09), and an asymmetric one from the base sub type's, or
+     from the game type's while the account has no Elo for the base. With nothing to start
+     from, the key stays unset, which reads as the default 1500,
    - each sub-type's `Matchmaker` scores candidate matches,
    - `StartBestMatch` picks the globally best `ScoredMatchWithSubType`, removes the groups,
      and asks its host, the manager, to start the game (`IQueueHost.StartGameAsync`; checks

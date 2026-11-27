@@ -180,9 +180,10 @@ public static class Elo
         accountUpdater(acc);
     }
 
-    // Seeds the Elo under eloKey if the account has none. An asymmetric sub type's starts from its base sub type's
-    // (baseEloKey), any other's (baseEloKey is null) from the game type's, the Elo from before each sub type had its
-    // own. If the account has no Elo to start from, the key stays unset, which reads as the default.
+    // Seeds the Elo under eloKey if the account has none. A sub type's (baseEloKey is null) starts from the game type's,
+    // the Elo from before each sub type had its own. An asymmetric sub type's starts from its base sub type's
+    // (baseEloKey), or, if the account has none yet, from what the base's would start from, the game type's. If the
+    // account has no Elo to start from, the key stays unset, which reads as the default.
     public static void InitElo(long accountId, string eloKey, string baseEloKey, IAccountProvider accountProvider, IAccountUpdater accountUpdater)
     {
         PersistedAccountData account = accountProvider(accountId);
@@ -193,14 +194,18 @@ public static class Elo
             return;
         }
 
-        string fallbackEloKey = baseEloKey ?? GetFallbackEloKey(eloKey);
-        if (fallbackEloKey is null || !eloValues.Values.TryGetValue(fallbackEloKey, out EloDatum fallbackValue))
+        string[] fallbackEloKeys = baseEloKey is null
+            ? [GetFallbackEloKey(eloKey)]
+            : [baseEloKey, GetFallbackEloKey(baseEloKey)];
+        foreach (string fallbackEloKey in fallbackEloKeys)
         {
-            return;
+            if (fallbackEloKey is not null && eloValues.Values.TryGetValue(fallbackEloKey, out EloDatum fallbackValue))
+            {
+                eloValues.Values[eloKey] = (EloDatum)fallbackValue.Clone();
+                accountUpdater(account);
+                return;
+            }
         }
-        
-        eloValues.Values[eloKey] = (EloDatum)fallbackValue.Clone();
-        accountUpdater(account);
     }
 
     private static void AwardEloTeam(List<MatchPlayerData> team, Dictionary<long, int> confidenceLevels, MatchmakingConfiguration conf, float eloDelta, IAccountProvider accountProvider, IAccountUpdater accountUpdater)

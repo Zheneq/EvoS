@@ -95,8 +95,9 @@ namespace CentralServer.LobbyServer.Matchmaking;
     ratings are tracked separately per role; their base subtype's ELO does not change,
   - a filler under the base subtype's (e.g. "PvP$Deathmatch@SubTypes").
   MatchmakerRanked seeds each pooled player's own key (the subtype they queued for, not the matchmaker's) the first
-  time they are in a pool: an asymmetric key from the base subtype's ELO and confidence, if the account has them.
-  Otherwise it stays unset, which reads as the default 1500.
+  time they are in a pool: an asymmetric key from the base subtype's ELO and confidence, or, if the account has none
+  yet, from the game type's ("PvP", which the base's would start from). Without either it stays unset, which reads
+  as the default 1500.
 
   A team's ELO is the average of its players' own ELO, an asymmetric player's weighted by the number of characters
   they control, and their share of the team's change is scaled by it too. The game is started as the base subtype,
