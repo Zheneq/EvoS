@@ -407,6 +407,44 @@ public class GameLifecycleModuleTest : EvosTest
         }
     }
 
+    // A custom game takes in the creator's group, so a member's block refuses it
+    [Fact]
+    public void CreateGameRequest_CustomWithBlockedMember_FailsNamingMember()
+    {
+        using var scope = new ClientNotifierScope();
+        long accountId = MakeAccount();
+        long member = MakeAccount();
+        _lobby.Groups.CreateGroup(accountId);
+        _lobby.Groups.JoinGroup(_lobby.Groups.GetGroupID(accountId), member);
+        _lobby.Availability.Block(member, "event", "a tournament match", DisableFlags.Games);
+        var (module, conn, registry) = MakeModuleWithRegistry(accountId);
+        try
+        {
+            registry.Dispatch(new CreateGameRequest
+            {
+                RequestId = 11,
+                GameConfig = new LobbyGameConfig
+                {
+                    GameType = GameType.Custom,
+                    TeamAPlayers = 4,
+                    TeamBPlayers = 4,
+                    SubTypes = new List<GameSubType> { new GameSubType() }
+                }
+            });
+
+            var response = Assert.IsType<CreateGameResponse>(Assert.Single(conn.Sent));
+            Assert.False(response.Success);
+            AssertLocalization(response.LocalizedFailure, "GameModeUnavailable", "Global");
+            Assert.Equal([$"Test#{member} cannot join matches due to a tournament match."], conn.TextSystemMessages);
+            Assert.Null(CustomGameManager.GetMyGame(accountId));
+            Assert.Null(module.CurrentGame);
+        }
+        finally
+        {
+            CustomGameManager.DeleteGame(accountId);
+        }
+    }
+
     [Fact]
     public void JoinGameRequest_Blocked_FailsAndNotInGame()
     {

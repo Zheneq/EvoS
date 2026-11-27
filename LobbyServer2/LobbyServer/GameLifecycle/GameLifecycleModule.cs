@@ -206,6 +206,25 @@ public class GameLifecycleModule : ILobbyModule
 
     private void HandleCreateCustomGameRequest(CreateGameRequest createGameRequest)
     {
+        // The game takes in the creator's whole group (CustomGame), so a member blocked from games keeps it from being
+        // created. The creator's own block is checked in HandleCreateGameRequest.
+        foreach (long groupMember in _groupRegistry.GetPlayerGroup(_conn.AccountId).Members)
+        {
+            string memberDisableReason = _availability.GetBlockReason(groupMember, DisableFlags.Games);
+            if (memberDisableReason is not null)
+            {
+                _conn.Send(new CreateGameResponse
+                {
+                    ResponseId = createGameRequest.RequestId,
+                    LocalizedFailure = GameTypeAvailabilityManager.LocalizedFailure,
+                    Success = false
+                });
+                _conn.SendSystemMessage(
+                    $"{LobbyServerUtils.GetHandle(groupMember)} cannot join matches due to {memberDisableReason}.");
+                return;
+            }
+        }
+
         Game game = CustomGameManager.CreateGame(_conn.AccountId, createGameRequest.GameConfig, out LocalizationPayload error);
         if (game == null)
         {
