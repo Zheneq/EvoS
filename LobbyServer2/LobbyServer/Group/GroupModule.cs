@@ -39,9 +39,12 @@ public class GroupModule : ILobbyModule
 
     // Whether the player is blocked from changing their group (GameTypeAvailabilityManager). If so, tells them why
     // and logs the attempt ("{handle} attempted to {attempt} while ...").
-    private bool IsGroupManagementBlocked(string attempt)
+    private bool IsGroupManagementBlocked(string attempt) => IsGroupManagementBlocked(attempt, out _);
+
+    // As above, with the block's reason
+    private bool IsGroupManagementBlocked(string attempt, out string reason)
     {
-        string reason = _availability.GetBlockReason(_conn.AccountId, DisableFlags.GroupManagement);
+        reason = _availability.GetBlockReason(_conn.AccountId, DisableFlags.GroupManagement);
         if (reason is null)
         {
             return false;
@@ -499,10 +502,12 @@ public class GroupModule : ILobbyModule
             return;
         }
 
-        // The request is used up either way
+        // The request is used up either way, so the requester, who is waiting on it, is told: it will not expire
         if (response.Acceptance == GroupInviteResponseType.PlayerAccepted
-            && IsGroupManagementBlocked($"accept {typeForLog} {response.ConfirmationNumber}"))
+            && IsGroupManagementBlocked($"accept {typeForLog} {response.ConfirmationNumber}", out string blockReason))
         {
+            requester.SendSystemMessage($"{_conn.Handle} accepted your {typeForLog}, "
+                                        + $"but cannot manage their group due to {blockReason}.");
             return;
         }
 

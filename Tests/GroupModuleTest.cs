@@ -359,13 +359,15 @@ public class GroupModuleTest : EvosTest
             GroupConfirmationRequest.JoinType.InviteToFormGroup, TimeSpan.FromMinutes(1));
     }
 
+    // The invitation is used up, so it will not expire: the leader, who is waiting on it, is told
     [Fact]
-    public void GroupInviteAccepted_Blocked_StaysSolo()
+    public void GroupInviteAccepted_Blocked_StaysSoloAndLeaderTold()
     {
         var (groups, _, sessions, group) = MakeOwnGroup();
         long inviteeId = TestIds.Next();
-        sessions.StartSession(inviteeId);
+        sessions.StartSession(new RecordingClientConnection { AccountId = inviteeId, Handle = $"player#{inviteeId}" });
         long confirmationNumber = InviteToGroup(groups, group, inviteeId);
+        RecordingClientConnection leader = (RecordingClientConnection)sessions.GetClientConnection(Leader)!;
 
         RecordingClientConnection conn = DispatchFrom(inviteeId, groups, sessions, BlockGroupManagement(inviteeId),
             new GroupConfirmationResponse
@@ -380,6 +382,38 @@ public class GroupModuleTest : EvosTest
         Assert.Equal(new[] { Leader, Member, Kicked }, group.Members);
         Assert.Equal([inviteeId], groups.GetPlayerGroup(inviteeId).Members);
         Assert.Equal([BlockedMessage], conn.TextSystemMessages);
+        Assert.Equal(
+            [$"player#{inviteeId} accepted your invitation, but cannot manage their group due to {BlockReason}."],
+            leader.TextSystemMessages);
+    }
+
+    // As above, for a request to join answered by a blocked leader
+    [Fact]
+    public void GroupJoinRequestAccepted_Blocked_StaysSoloAndRequesterTold()
+    {
+        var (groups, _, sessions, group) = MakeOwnGroup();
+        long joinerId = TestIds.Next();
+        RecordingClientConnection joiner = sessions.StartSession(
+            new RecordingClientConnection { AccountId = joinerId, Handle = $"player#{joinerId}" });
+        long confirmationNumber = groups.CreateGroupRequest(joinerId, Leader, group.GroupId,
+            GroupConfirmationRequest.JoinType.RequestToJoinGroup, TimeSpan.FromMinutes(1));
+
+        RecordingClientConnection conn = DispatchFrom(Leader, groups, sessions, BlockGroupManagement(Leader),
+            new GroupConfirmationResponse
+            {
+                ConfirmationNumber = confirmationNumber,
+                GroupId = group.GroupId,
+                JoinerAccountId = joinerId,
+                Acceptance = GroupInviteResponseType.PlayerAccepted,
+                RequestId = 17
+            });
+
+        Assert.Equal(new[] { Leader, Member, Kicked }, group.Members);
+        Assert.Equal([joinerId], groups.GetPlayerGroup(joinerId).Members);
+        Assert.Equal([BlockedMessage], conn.TextSystemMessages);
+        Assert.Equal(
+            [$"player#{Leader} accepted your request, but cannot manage their group due to {BlockReason}."],
+            joiner.TextSystemMessages);
     }
 
     // The leader was blocked after inviting: accepting would bring the invitee into their group

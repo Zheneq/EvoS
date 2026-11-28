@@ -200,7 +200,8 @@ group, so for one every member is asked, and the message names a blocked member;
 custom game invite, which the block may postdate: a system message, and the inviter is told the
 player failed to join), `GroupModule` (promote, kick, invite, join,
 accepting an invite or request, leave; rejecting is allowed; accepting also asks for the player
-who sent the invite or request, who may have been blocked since, and both are told why it failed;
+who sent the invite or request, who may have been blocked since; a refused acceptance uses the
+invite or request up, so both players are told why it failed whichever of them is blocked;
 a leader may still kick a blocked member), and `LoginModule` (the queue status
 at login, `GetQueueStatus`). Nothing on the refactoring branch sets a block; the `tournaments`
 branch does (events, admin endpoints).
