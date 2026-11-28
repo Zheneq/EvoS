@@ -46,7 +46,10 @@ Elo, and apply queue penalties (dodging, leaving) and priorities.
      has its base's (`GetConf`). `ReloadConfig` builds the sub types and descriptors aside and swaps them in,
      so nothing of the previous tick's load decides this. An entry named like a sub type before it (its
      base included) is ignored: `GetConf` would follow one named like its base to itself until the stack
-     overflowed, which takes the lobby down. It is ignored on every load, as is one whose base is not found,
+     overflowed, which takes the lobby down. So is one whose base is asymmetric (the game would start as
+     an advertised sub type, its players joining the pool as fillers), and one with the base and number of
+     characters of one before it (`FindAsymmetricDescriptor` and `Elo.UpdateConfidence` tell them apart by
+     nothing else). Such an entry is ignored on every load, as is one whose base is not found,
      but each error is logged once until a restart. `MatchmakerRanked` seeds each
      pooled player's Elo under the key they are rated by, their own sub type's, if the
      account has none: any sub type's from the game type's (`PvP`, the Elo from before each

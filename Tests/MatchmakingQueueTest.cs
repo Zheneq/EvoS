@@ -36,6 +36,7 @@ public class MatchmakingQueueTest : EvosTest
     private const string Asymmetric3Deathmatch = "Asymmetric3Deathmatch@SubTypes";
     private const string RankedCustom = "RankedCustom@SubTypes"; // Draft
     private const string Asymmetric2Draft = "Asymmetric2Draft@SubTypes";
+    private const string TestAsymmetric = "TestAsymmetric@SubTypes"; // in no config: registered by a test
 
     private readonly FakeTimeProvider _time = new(new DateTimeOffset(2026, 1, 1, 12, 0, 0, TimeSpan.Zero));
     private readonly ReadHookAccountDao _accountDao = new(DB.CreateInMemory().AccountDao);
@@ -508,6 +509,43 @@ public class MatchmakingQueueTest : EvosTest
 
         Assert.Equal(count, subTypes.Count);
         Assert.Empty(descriptors);
+        Assert.Single(logs.Errors(), e => e.RenderedMessage.Contains($"Cannot register asymmetric subtype {name}"));
+    }
+
+    // After an asymmetric sub type of Deathmatch for 2 characters: one based on it would start its games as an
+    // asymmetric sub type, and another for Deathmatch and 2 characters could not be told apart from it. Registered
+    // twice as on two ticks, logged once; the first one stays.
+    [Theory]
+    [InlineData(TestAsymmetric, 3)]
+    [InlineData(Deathmatch, 2)]
+    public void RegisterAsymmetricSubType_ClashesWithAsymmetricSubType_IgnoredWithOneError(
+        string baseSubType,
+        int numControlledCharacters)
+    {
+        const string name = "TestAsymmetricClash@SubTypes";
+        MatchmakingQueue queue = PvPQueue();
+        List<GameSubType> subTypes = queue.MatchmakingQueueInfo.GameConfig.SubTypes.ToList();
+        Dictionary<string, AsymmetricSubTypeDescriptor> descriptors = new();
+        queue.RegisterAsymmetricSubType(subTypes, descriptors, new AsymmetricSubTypeConfig
+        {
+            LocalizedName = TestAsymmetric,
+            BaseSubTypeName = Deathmatch,
+            NumControlledCharacters = 2,
+        });
+        int count = subTypes.Count;
+        AsymmetricSubTypeConfig config = new()
+        {
+            LocalizedName = name,
+            BaseSubTypeName = baseSubType,
+            NumControlledCharacters = numControlledCharacters,
+        };
+
+        using LogCapture logs = new();
+        queue.RegisterAsymmetricSubType(subTypes, descriptors, config);
+        queue.RegisterAsymmetricSubType(subTypes, descriptors, config);
+
+        Assert.Equal(count, subTypes.Count);
+        Assert.Equal(TestAsymmetric, Assert.Single(descriptors).Key);
         Assert.Single(logs.Errors(), e => e.RenderedMessage.Contains($"Cannot register asymmetric subtype {name}"));
     }
 

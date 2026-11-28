@@ -254,6 +254,29 @@ namespace CentralServer.LobbyServer.Matchmaking
                                             + $"base subtype '{config.BaseSubTypeName}' not found");
                 return;
             }
+
+            // The game is started as the base, and the base's groups join the pool as fillers controlling one character
+            // each: an asymmetric base would start it as an advertised sub type (ControlAllBots, no bots), and take its
+            // players in as fillers.
+            if (descriptors.ContainsKey(config.BaseSubTypeName))
+            {
+                ReportAsymmetricConfigError($"Cannot register asymmetric subtype {config.LocalizedName}: "
+                                            + $"base subtype '{config.BaseSubTypeName}' is asymmetric");
+                return;
+            }
+
+            // FindAsymmetricDescriptor looks them up by base and number of characters, and the match history tells
+            // their games apart by nothing else (Elo.UpdateConfidence)
+            AsymmetricSubTypeDescriptor sameRole = descriptors.Values.FirstOrDefault(d =>
+                d.BaseSubTypeIndex == baseIndex && d.NumControlledCharacters == config.NumControlledCharacters);
+            if (sameRole is not null)
+            {
+                ReportAsymmetricConfigError($"Cannot register asymmetric subtype {config.LocalizedName}: "
+                                            + $"{sameRole.LocalizedName} already has {config.NumControlledCharacters} "
+                                            + $"controlled characters on '{config.BaseSubTypeName}'");
+                return;
+            }
+
             // The first descriptor registered for a given base owns the active matchmaker pool.
             bool hasPrimary = descriptors.Values.Any(d => d.BaseSubTypeIndex == baseIndex && !d.SkipMatchmaking);
 
