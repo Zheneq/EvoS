@@ -121,7 +121,10 @@ namespace CentralServer.LobbyServer.Matchmaking
             }
         }
         bool IQueueHost.Enabled => _enabled;
-        bool IQueueHost.IsBlockedFromMatch(long accountId, GameType gameType)
+        bool IQueueHost.IsBlockedFromMatch(long accountId, GameType gameType) => IsBlockedFromMatch(accountId, gameType);
+
+        // Blocked from games, or a queue block for the game type; tells no one
+        private bool IsBlockedFromMatch(long accountId, GameType gameType)
             => _availability.GetBlockReason(accountId, DisableFlags.Games) is not null
                || _penalties.IsBlockedFromQueue(accountId, gameType);
         void IMatchmakingManager.OnGameEnded(LobbyGameInfo gameInfo, LobbyGameSummary gameSummary, GameSubType gameSubType, List<MatchPlayerData> players) => OnGameEndedCore(gameInfo, gameSummary, gameSubType, players);
@@ -199,6 +202,16 @@ namespace CentralServer.LobbyServer.Matchmaking
 
             // Add player to the queue
             LobbyMatchmakingQueueInfo info = queue.AddGroup(group.GroupId, out bool added);
+
+            // A block or a queue block stored after the checks above may have had its unqueue (GamesBlocked,
+            // QueueBlockApplied) run before the add, finding nothing to take out. It is stored before its unqueue
+            // runs, so it is found now. The group leaves the queue as it would have on the unqueue.
+            if (added && group.Members.Any(member => IsBlockedFromMatch(member, gameType)))
+            {
+                log.Info($"A member of group {group.GroupId} was blocked while it joined the {gameType} queue");
+                queue.RemoveGroup(group.GroupId);
+                return false;
+            }
 
             if (added)
             {

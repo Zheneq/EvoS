@@ -103,9 +103,9 @@ PvP sub-type with `RankedFreelancerSelection`). Switched by `MatchAbandoningPena
 offense count, parole timeout); `CheckQueuePenalties` refuses queueing for the player and
 tells their group. A new block takes the player's group out of the queue (`QueueBlockApplied`),
 and keeps a match the player is in from being taken from the queue (`IsBlockedFromQueue`, which
-tells no one; see "Per-player blocks" for the order).
-A block that lands while `MatchmakingManager.AddGroupToQueue` is running can be missed, as with
-per-player blocks (doc 12, B9).
+tells no one; see "Per-player blocks" for the order). A block that lands while
+`MatchmakingManager.AddGroupToQueue` is running is found by a second check after the add, as
+with per-player blocks.
 
 **When leaving is penalized** — `IssueQueuePenalties`, called from `Game.OnPlayerDisconnect`
 (the game server reports a lost connection) and `Game.CancelMatch` (the player whose
@@ -187,9 +187,12 @@ a block or unblock changes is sent after it is released, to an online player onl
 in memory only. A `Games` block takes the player's group out of the queue: `Block` raises
 `GamesBlocked` after its lock, calling each handler on its own (one that throws is logged, and
 the block stays set), and `MatchmakingManager` handles it with `UnqueueBlockedPlayer`, as it
-does a queue penalty block. A block that lands while `AddGroupToQueue` is running can be
-missed: the check passes, the block's unqueue finds nothing to remove, and then the group is
-added. Queue penalty blocks have the same window. It is open in doc 12, B9.
+does a queue penalty block. A block that lands while `AddGroupToQueue` is running, after its
+checks, can have its unqueue run before the group is added, finding nothing to remove; so
+`AddGroupToQueue` checks every member again after the add (blocked from games or queue-blocked,
+telling no one) and, if one is, takes the group out as the unqueue would have. The block is
+stored before its unqueue runs, so one the unqueue missed is found then. Queue penalty blocks
+are handled the same way.
 
 A match is checked just before its groups are taken from the queue
 (`MatchmakingQueue.TryTakeGroups`): a player blocked from games, or with a queue penalty block,

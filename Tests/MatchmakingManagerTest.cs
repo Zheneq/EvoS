@@ -131,6 +131,27 @@ public class MatchmakingManagerTest : EvosTest
         Assert.Empty(_notifier.Sent);
     }
 
+    // A queue block stored after the checks, its unqueue run before the add and finding nothing (not raised here): the
+    // group is added, then found blocked and taken out, its members told as on the unqueue, not that it was queued. A
+    // block from games is found the same way (IsBlockedFromMatch_GamesBlockOrQueueBlockForTheGameType).
+    [Fact]
+    public void AddGroupToQueue_MemberBlockedWhileAdded_LeavesQueue()
+    {
+        GroupInfo group = MakeGroup(A, B);
+        _penalties.Setup(penalties => penalties.IsBlockedFromQueue(B, GameType.PvP)).Returns(true);
+
+        Assert.False(_matchmaking.AddGroupToQueue(group));
+
+        Assert.False(_matchmaking.IsQueued(group));
+        foreach (long member in new[] { A, B })
+        {
+            MatchmakingQueueAssignmentNotification assignment =
+                Assert.Single(SentTo<MatchmakingQueueAssignmentNotification>(member));
+            Assert.Null(assignment.MatchmakingQueueInfo);
+            Assert.Empty(SentTo<MatchmakingQueueToPlayersNotification>(member));
+        }
+    }
+
     // The leader's block or a member's. Group ready-up goes through this check: a member's ready state can predate
     // their block, and the last member readying up would queue the group otherwise.
     [Theory]

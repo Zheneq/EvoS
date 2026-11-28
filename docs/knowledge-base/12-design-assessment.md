@@ -366,12 +366,6 @@ while a player is in a game (plan 29; tournaments review, D5).
   2026-11-27). PvP is inactive under a `Games` block and when the lobby config turns PvP
   off (`LobbyConfiguration.GetGameTypePvPAvailable`); replays are meant to be refused in
   both cases, so no new message is needed.
-- **A block that lands while `AddGroupToQueue` is running can be missed** (minor). This
-  applies to a `Games` block (`GamesBlocked`) and a queue penalty block
-  (`QueueBlockApplied`) alike. The check passes, the block is set and its unqueue finds
-  nothing to remove, and then the group is added. The group stays queued until it is
-  matched or changes. Fix: check again after adding, or put the check and the add under
-  one lock that the unqueue also takes.
 - **Creating a custom game reads the creator's group three times** (minor; found on
   2026-11-28). `HandleCreateCustomGameRequest` checks the members of one read (blocked
   from games, in a game already), `CustomGame`'s constructor builds the team from a
@@ -447,6 +441,15 @@ while a player is in a game (plan 29; tournaments review, D5).
   just before: a block is stored before its unqueue runs, so one stored before the check
   always stops the match (doc 05, "Per-player blocks"). `MatchmakingQueueTest`,
   `MatchmakingManagerTest`, `QueuePenaltyClockTest`.
+- **A block that landed while `AddGroupToQueue` was running could be missed** (minor;
+  found in the review of 2026-11-26, fixed 2026-11-28). This applied to a `Games` block
+  (`GamesBlocked`) and a queue penalty block (`QueueBlockApplied`) alike: the check
+  passed, the block was set and its unqueue found nothing to remove, and then the group
+  was added. It stayed queued until it was matched or changed. `AddGroupToQueue` now
+  checks every member again after the add, telling no one, and takes the group out as the
+  unqueue would have; the block is stored before its unqueue runs, so one the unqueue
+  missed is found. A match taken from the queue is checked the same way (above).
+  `MatchmakingManagerTest`.
 - **A failing `OnSessionStarted` handler failed the login** (minor; found in the review of
   2026-11-26, fixed 2026-11-27). The event was raised with a plain `Invoke` after the session
   was registered, so a handler that threw left the player registered while their login
