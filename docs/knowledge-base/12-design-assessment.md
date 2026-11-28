@@ -238,15 +238,17 @@ dictionary because the field is not serialized.
 - The connection registry in `WebSocketBehaviorBase` is static, so `Broadcast` reaches
   the connections of every object graph in the process (it matters for per-test graphs).
 
-### B9. Known defects (reviews of 2026-11-15, 2026-11-16, 2026-11-22 and 2026-11-26)
+### B9. Known defects (reviews of 2026-11-15, 2026-11-16, 2026-11-22, 2026-11-26 and 2026-11-28)
 
 Two sources: the review of the work of plans 01–15 (2026-11-15), and the review of the
 refactoring branches against master before a public beta (2026-11-16); one more was found
 while writing the ratchet tests (plan 21), and one by a second review of Stage 0, before
 it was rebased on master (2026-11-22). The per-player block entries come from the review
-of refactor-6 (2026-11-26); client behaviour there is read from the hc client source. Open defects
+of refactor-6 (2026-11-26); client behaviour there is read from the hc client source. Entries
+marked "found on 2026-11-28" come from a review of refactor-6 against master. Open defects
 first, then the fixed ones. Everything open comes from reading the code and was not
-reproduced; nothing was run with a live client or game server.
+reproduced, but for the matchmaking config lists, tried in a throwaway test; nothing was run
+with a live client or game server.
 
 #### Open: sessions and groups
 
@@ -299,6 +301,29 @@ reproduced; nothing was run with a live client or game server.
   members, and nothing is sent for a solo group that was disbanded.
 - **A queue size scrape can race a sub type reload**: the callback reads the number of
   sub types and then indexes while the tick swaps the list. The exception is swallowed.
+  The list does not need a config edit to shrink: a load of `AsymmetricPvP.json` that
+  fails, as one can while the file is being saved, leaves out every asymmetric sub type
+  for that tick (`LoadAsymmetricSubTypesForGameType` returns no entries). Other threads
+  can mix two loads the same way: `FilterSubTypeMaskForEligibility` takes the list once
+  but reads the descriptors anew for each sub type. Fix: take the list and the
+  descriptors once per call, or keep them in one object swapped as a whole.
+- **`Elo.OnGameEnded` throws when an account is on both teams** (minor; the current game
+  server never reports that; found on 2026-11-28). Each team is deduplicated by account
+  on its own, and the confidence levels the game leaves are then collected by account
+  (`ToDictionary`), which throws on the second entry. hc reports a player's proxies and
+  bots under the player's team, so it cannot happen now. With a server that did, the
+  confidence of the players up to the duplicate would be updated and nobody's Elo would
+  change (the exception is logged by `Game.OnGameEnded`); master rated that account
+  twice instead. Fix: deduplicate across both teams and log the duplicate.
+- **A list in the matchmaking config adds to the defaults instead of replacing them**
+  (on master too; no config sets one today; found on 2026-11-28). Json.NET fills a list
+  the class already creates (`ObjectCreationHandling.Auto`), so `EloConfidenceFactor:
+  [1, 0.8, 0.6]` in `PvP.json` gives `[1, 0.75, 0.5, 1, 0.8, 0.6]`, and
+  `EloConfidenceUpgrade: [5, 15]` gives `[10, 25, 5, 15]`, two more levels to upgrade
+  to. Confidence decays since 2026-11-28 (before, the game being rated was its player's
+  last match, so it never did), and a configured `EloConfidenceRetention` would decay by
+  up to five levels instead of two. Fix: `ObjectCreationHandling.Replace` on the
+  serializer in `ReloadMatchmakingConfig` (or on the three lists).
 - **Matchmaking can stay paused after a shutdown is called off** (minor; on master too;
   `LobbyShutdown` kept it; found on 2026-11-22). `WaitForGamesToEnd` pauses matchmaking
   and custom games, and `None` resumes them only when the state it replaces is
@@ -347,6 +372,14 @@ while a player is in a game (plan 29; tournaments review, D5).
   nothing to remove, and then the group is added. The group stays queued until it is
   matched or changes. Fix: check again after adding, or put the check and the add under
   one lock that the unqueue also takes.
+- **Creating a custom game reads the creator's group three times** (minor; found on
+  2026-11-28). `HandleCreateCustomGameRequest` checks the members of one read (blocked
+  from games, in a game already), `CustomGame`'s constructor builds the team from a
+  second, and the members of a third get `JoinGame`. A player who joins the group in
+  between is put on the team without those checks; one who joins after the constructor
+  has the game as their current game without being on its team, and one who leaves is
+  on the team without having joined it. Fix: read the members once and pass them to
+  `CustomGameManager.CreateGame`.
 
 #### Open: games and the draft
 
