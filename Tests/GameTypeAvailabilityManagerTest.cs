@@ -1,6 +1,8 @@
 using CentralServer.LobbyServer.Gamemode;
+using CentralServer.LobbyServer.Session;
 using EvoS.Framework.Network.NetworkMessages;
 using EvoS.Framework.Network.Static;
+using EvoS.Framework.Network.WebSocket;
 using Tests.Lib;
 using Xunit.Abstractions;
 
@@ -259,6 +261,51 @@ public class GameTypeAvailabilityManagerTest : EvosTest
 
         Assert.Equal([accountId], raised);
         Assert.Equal("a tournament match", _manager.GetBlockReason(accountId, DisableFlags.Games));
+        Assert.Single(log.ErrorsAbout(accountId));
+    }
+
+    // Every account is online, and every message fails to be sent
+    private sealed class FailingNotifier : IClientNotifier
+    {
+        public bool IsOnline(long accountId) => true;
+        public void Send(long accountId, WebSocketMessage message) => throw new InvalidOperationException("send failed");
+        public void SendSystemMessage(long accountId, LocalizationPayload message) { }
+        public void SendSystemMessage(long accountId, string text) { }
+        public void MarkFriendListForUpdate(long accountId) { }
+        public void RefreshFriendList(long accountId) { }
+        public void BroadcastRefreshGroup(long accountId, bool resetReadyState) { }
+        public void RefreshGroup(long accountId) { }
+    }
+
+    // A queue status that cannot be sent does not keep the player's group from being taken out of the queue
+    [Fact]
+    public void Block_QueueStatusFailsToSend_LogsAndStillRaisesGamesBlocked()
+    {
+        // Unique, so that the log line is this test's (LogCapture sees every test class)
+        long accountId = TestIds.Next();
+        GameTypeAvailabilityManager manager = new(new FailingNotifier());
+        List<long> raised = [];
+        manager.GamesBlocked += raised.Add;
+        using LogCapture log = new();
+
+        manager.Block(accountId, "event", "a tournament match", DisableFlags.Games);
+
+        Assert.Equal([accountId], raised);
+        Assert.Equal("a tournament match", manager.GetBlockReason(accountId, DisableFlags.Games));
+        Assert.Single(log.ErrorsAbout(accountId));
+    }
+
+    [Fact]
+    public void Unblock_QueueStatusFailsToSend_LogsAndUnblocks()
+    {
+        long accountId = TestIds.Next();
+        GameTypeAvailabilityManager manager = new(new FailingNotifier());
+        manager.Block(accountId, "event", "a tournament match", DisableFlags.Games);
+        using LogCapture log = new();
+
+        manager.Unblock(accountId, "event");
+
+        Assert.Null(manager.GetBlockReason(accountId, DisableFlags.Games));
         Assert.Single(log.ErrorsAbout(accountId));
     }
 

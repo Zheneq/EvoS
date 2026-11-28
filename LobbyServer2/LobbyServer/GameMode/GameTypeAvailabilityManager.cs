@@ -34,8 +34,9 @@ public class GameTypeAvailabilityManager(IClientNotifier notifier)
     private static readonly ILog log = LogManager.GetLogger(typeof(GameTypeAvailabilityManager));
 
     /// <summary>
-    /// Raised with the account after a block covering <see cref="DisableFlags.Games"/> is set, outside the lock. A
-    /// handler that throws is logged; the other handlers still run, and the block stays set.
+    /// Raised with the account after a block covering <see cref="DisableFlags.Games"/> is set, outside the lock, even
+    /// if the player's new queue status could not be sent. A handler that throws is logged; the other handlers still
+    /// run, and the block stays set.
     /// </summary>
     public event Action<long> GamesBlocked = delegate { };
 
@@ -138,16 +139,43 @@ public class GameTypeAvailabilityManager(IClientNotifier notifier)
     }
 
     // Under the lock, so that it is the status right after the change. Sent after the lock is released.
+    // Building or sending one can fail (GameModeManager reads a config file); that is logged, and the change it follows
+    // stands: a block is still followed by GamesBlocked, whose handlers take the player's group out of the queue.
     private ServerQueueConfigurationUpdateNotification? QueueStatusToSend(long accountId, DisableFlags changed)
     {
-        return (changed & NotifyFlags) != 0 ? BuildQueueStatus(accountId) : null;
+        if ((changed & NotifyFlags) == 0)
+        {
+            return null;
+        }
+
+        try
+        {
+            return BuildQueueStatus(accountId);
+        }
+        catch (Exception e)
+        {
+            log.Error($"Failed to build the queue status of {accountId} after a block change", e);
+            return null;
+        }
     }
 
     private void Send(long accountId, ServerQueueConfigurationUpdateNotification? queueStatus)
     {
-        if (queueStatus is not null && notifier.IsOnline(accountId))
+        if (queueStatus is null)
         {
-            notifier.Send(accountId, queueStatus);
+            return;
+        }
+
+        try
+        {
+            if (notifier.IsOnline(accountId))
+            {
+                notifier.Send(accountId, queueStatus);
+            }
+        }
+        catch (Exception e)
+        {
+            log.Error($"Failed to send the queue status to {accountId} after a block change", e);
         }
     }
 
