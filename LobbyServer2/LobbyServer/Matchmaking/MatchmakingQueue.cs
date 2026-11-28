@@ -3,6 +3,7 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
+using System.Threading;
 using CentralServer.BridgeServer;
 using CentralServer.LobbyServer.Gamemode;
 using CentralServer.LobbyServer.Group;
@@ -38,6 +39,9 @@ namespace CentralServer.LobbyServer.Matchmaking
         private Dictionary<string, AsymmetricSubTypeDescriptor> AsymmetricDescriptors = new();
         
         private readonly ConcurrentDictionary<long, DateTime> QueuedGroups = new();
+        // Held around every removal from QueuedGroups, so that a match's groups leave the queue together or not at
+        // all (TryTakeGroups). Nothing is called under it.
+        private readonly Lock _removalLock = new();
         public readonly LobbyMatchmakingQueueInfo MatchmakingQueueInfo;
         public GameType GameType => MatchmakingQueueInfo.GameType;
         private readonly string GameTypeString;
@@ -432,15 +436,66 @@ namespace CentralServer.LobbyServer.Matchmaking
 
         public bool RemoveGroup(long groupId)
         {
-            bool removed = QueuedGroups.TryRemove(groupId, out _);
+            bool removed;
+            lock (_removalLock)
+            {
+                removed = QueuedGroups.TryRemove(groupId, out _);
+            }
             if (removed)
             {
-                UpdateQueueInfo();
-                log.Info($"Removed group {groupId} from {GameType} queue");
-                log.Info($"{GetPlayerCount()} players in {GameType} queue ({QueuedGroups.Count} groups)");
-                _host.OnGroupLeftQueue(groupId);
+                OnGroupRemoved(groupId);
             }
             return removed;
+        }
+
+        // After the lock: the host tells the group's members
+        private void OnGroupRemoved(long groupId)
+        {
+            UpdateQueueInfo();
+            log.Info($"Removed group {groupId} from {GameType} queue");
+            log.Info($"{GetPlayerCount()} players in {GameType} queue ({QueuedGroups.Count} groups)");
+            _host.OnGroupLeftQueue(groupId);
+        }
+
+        // Takes every group of the match out of the queue, or none: none if a player is blocked from games or has a
+        // queue block, or one of the groups has left the queue. One by one, a group that had left would be found
+        // after the ones before it had left the queue and been told so. A block or a queue block is stored before
+        // its unqueue (GamesBlocked, QueueBlockApplied) takes the player's group out, so one stored before the check
+        // stops the match, whether that has happened yet or not. One stored after the check is unqueued before the
+        // groups are taken, which stops the match too, or after it, which counts as a game the player is already in.
+        // So the check needs no lock, and the accounts it reads are not read under one.
+        private bool TryTakeGroups(Matchmaker.Match match, GameSubType subType)
+        {
+            QueuePlayerData blocked = match.Groups
+                .SelectMany(g => g.Members)
+                .FirstOrDefault(player => _host.IsBlockedFromMatch(player.AccountId, GameType));
+            if (blocked is not null)
+            {
+                log.Info($"Player {blocked.AccountId} in the best match is blocked from games or the queue "
+                         + $"({GameType} {subType.LocalizedName}). Retrying.");
+                return false;
+            }
+
+            lock (_removalLock)
+            {
+                if (match.Groups.Any(g => !QueuedGroups.ContainsKey(g.GroupID)))
+                {
+                    log.Info("One of the groups in the best match "
+                             + $"left {GameType} queue ({subType.LocalizedName}). Retrying.");
+                    return false;
+                }
+
+                foreach (Matchmaker.MatchmakingGroup group in match.Groups)
+                {
+                    QueuedGroups.TryRemove(group.GroupID, out _);
+                }
+            }
+
+            foreach (Matchmaker.MatchmakingGroup group in match.Groups)
+            {
+                OnGroupRemoved(group.GroupID);
+            }
+            return true;
         }
 
         public bool IsQueued(long groupId)
@@ -676,7 +731,19 @@ namespace CentralServer.LobbyServer.Matchmaking
                         continue;
                     }
                 }
-                
+
+                // Not for a match that went stale: with no server running, the check launches one
+                if (!CheckGameServerAvailable())
+                {
+                    log.Warn("No available game server to start a match");
+                    return;
+                }
+
+                if (!TryTakeGroups(match.Match, subType))
+                {
+                    continue;
+                }
+
                 StartMatch(match);
 
                 DateTime now = UtcNow;
@@ -706,13 +773,9 @@ namespace CentralServer.LobbyServer.Matchmaking
             StartBestMatch(matches);
         }
 
+        // The match's groups are out of the queue already (TryTakeGroups)
         private void StartMatch(ScoredMatchWithSubType match)
         {
-            if (!CheckGameServerAvailable())
-            {
-                log.Warn("No available game server to start a match");
-                return;
-            }
             Dictionary<long, DateTime> queueEntryTimes = new();
             foreach (Matchmaker.MatchmakingGroup groupInfo in match.Match.Groups)
             {
@@ -720,7 +783,6 @@ namespace CentralServer.LobbyServer.Matchmaking
                 {
                     queueEntryTimes[member.AccountId] = groupInfo.QueueTime;
                 }
-                RemoveGroup(groupInfo.GroupID);
             }
 
             var subTypeIndex = match.SubTypeIndex;

@@ -289,6 +289,23 @@ public class MatchmakingManagerTest : EvosTest
         Assert.True(_matchmaking.IsQueued(group));
     }
 
+    // What a queue asks as it takes a match's groups (MatchmakingQueue.TryTakeGroups): a block from games, or a queue
+    // block for that game type
+    [Fact]
+    public void IsBlockedFromMatch_GamesBlockOrQueueBlockForTheGameType()
+    {
+        const long groupManagementBlocked = 3;
+        IQueueHost host = (IQueueHost)_matchmaking;
+        _availability.Block(A, "event", "a tournament match", DisableFlags.Games);
+        _availability.Block(groupManagementBlocked, "event", "a tournament match", DisableFlags.GroupManagement);
+        _penalties.Setup(penalties => penalties.IsBlockedFromQueue(B, GameType.PvP)).Returns(true);
+
+        Assert.True(host.IsBlockedFromMatch(A, GameType.Coop));
+        Assert.True(host.IsBlockedFromMatch(B, GameType.PvP));
+        Assert.False(host.IsBlockedFromMatch(B, GameType.Coop));
+        Assert.False(host.IsBlockedFromMatch(groupManagementBlocked, GameType.PvP));
+    }
+
     // Its sub type mask would be filtered for the new game type's queue while it waits in the old one's
     [Fact]
     public void QueuedGroup_GameTypeChanges_LeavesQueue()

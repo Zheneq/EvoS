@@ -18,6 +18,13 @@ public interface IQueuePenaltyManager
     void OnGameEnded(Game game);
     void PardonQueuePenalties(Game game, QueuePenaltyManager.PardonReason reason);
     bool ClearQueuePenalties(long accountId);
+
+    /// <summary>
+    /// Whether the account has a queue block for the game type now. Unlike <see cref="CheckQueuePenalties"/>, tells
+    /// no one.
+    /// </summary>
+    bool IsBlockedFromQueue(long accountId, GameType gameType);
+
     LocalizationPayload CheckQueuePenalties(long accountId, GameType selectedGameType, long requestedBy = 0);
     LocalizationPayload MakeGroupmateBlockedMessage(long accountId, LocalizationArg argDuration);
 }

@@ -24,6 +24,7 @@ public class MatchmakingQueueTest : EvosTest
     private const long A = 1;
     private const long B = 2;
     private const long C = 3;
+    private const long D = 4;
 
     // Coop
     private const string CoopWithHumans = "CoopWithHumans@SubTypes";
@@ -65,8 +66,12 @@ public class MatchmakingQueueTest : EvosTest
         public readonly List<StartedGame> StartedGames = [];
         public readonly List<(long GroupId, bool ResetReadyState)> SubTypeUpdates = [];
         public readonly List<long> GroupsLeftQueue = [];
+        // Blocked from games or from the queue
+        public readonly HashSet<long> BlockedFromMatch = [];
 
         public bool Enabled { get; set; } = true;
+
+        public bool IsBlockedFromMatch(long accountId, GameType gameType) => BlockedFromMatch.Contains(accountId);
 
         public Task StartGameAsync(List<MatchPlayerData> teamA, List<MatchPlayerData> teamB, GameType gameType,
             List<GameSubType> gameSubTypes, int subTypeIndex, Dictionary<long, DateTime> queueEntryTimes)
@@ -369,6 +374,44 @@ public class MatchmakingQueueTest : EvosTest
         Assert.Null(_groups.GetGroup(group.GroupId));
         Assert.True(queue.IsQueued(group.GroupId));
         Assert.Empty(_host.StartedGames);
+        Assert.Empty(_host.GroupsLeftQueue);
+    }
+
+    // The second group of the match leaves the queue after the check that its groups are unchanged, as a leave request
+    // handled on another thread can, here on the match start's server check (set while the matchmakers read accounts,
+    // after the queue status's check). The match is dropped, and the first group stays queued, not told it left.
+    [Fact]
+    public void Update_GroupLeavesQueueBeforeMatchStarts_StartsNothingAndKeepsTheOthersQueued()
+    {
+        MatchmakingQueue queue = CoopQueue();
+        GroupInfo first = MakeGroup(Mask(queue, CoopWithHumans), A, B);
+        Enqueue(queue, first);
+        GroupInfo second = MakeGroup(Mask(queue, CoopWithHumans), C, D);
+        Enqueue(queue, second);
+        _accountDao.OnNextRead = () => _servers.OnNextCheck = () => queue.RemoveGroup(second.GroupId);
+
+        queue.Update();
+
+        Assert.Empty(_host.StartedGames);
+        Assert.True(queue.IsQueued(first.GroupId));
+        Assert.False(queue.IsQueued(second.GroupId));
+        Assert.Equal([second.GroupId], _host.GroupsLeftQueue);
+    }
+
+    // In the server, GamesBlocked or QueueBlockApplied takes the player's group out of the queue right after the
+    // block is stored; a match taken from the queue between the two still finds the block
+    [Fact]
+    public void Update_PlayerBlockedFromMatch_StartsNothingAndKeepsGroupQueued()
+    {
+        MatchmakingQueue queue = CoopQueue();
+        GroupInfo group = MakeGroup(Mask(queue, SingleGroupVsBots), A, B);
+        Enqueue(queue, group);
+        _host.BlockedFromMatch.Add(B);
+
+        queue.Update();
+
+        Assert.Empty(_host.StartedGames);
+        Assert.True(queue.IsQueued(group.GroupId));
         Assert.Empty(_host.GroupsLeftQueue);
     }
 

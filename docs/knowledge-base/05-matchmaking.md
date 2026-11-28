@@ -12,7 +12,7 @@ Elo, and apply queue penalties (dodging, leaving) and priorities.
 | `MatchmakingManager` | `Matchmaking/MatchmakingManager.cs` | Instance behind `IMatchmakingManager`: queue map (`Coop`, `PvP` active; Ranked/Custom commented out; Practice is a solo game, see doc 04), add/remove group, `StartGameAsync` (through `IGameRegistry.CreatePvpGame`), global `Enabled` flag. Owns sub-type mask reconciliation (`UpdateSelectedSubTypes`: the leader's requested mask for the group's game type, kept by the group manager, filtered by what the group can queue for in that game type, into `GroupInfo.SubTypeMask`; skipped while the leader has no connection in `ISessionRegistry`; the refresh after a change goes through that connection, not the notifier — doc 12, B9). Takes the session and group registries, the penalty manager, the per-player blocks (`GameTypeAvailabilityManager`), the priority manager, the game registry, the server pool, the notifier, the account and match history DAOs and a `TimeProvider`; the priority manager, the server pool, the DAOs and the clock only to pass on to the queues it creates, for which it is the `IQueueHost`. Subscribes to `OnMembersChanged` (a group whose members or leader changed leaves the queue), `OnGameTypeChanged` (the group's sub types are filtered again), `QueueBlockApplied` and `GamesBlocked` (the blocked player's group leaves the queue). Static forwarders remain for `Game`, `GameModeManager`, `DiscordBotWrapper`, `StatusController`, `AdminController`, `CentralServer` and `MatchmakingTask` |
 | `MatchmakingService` | `Matchmaking/MatchmakingService.cs` | Hosted `PeriodicService` calling `IMatchmakingManager.Update()` every 20 s (doc 01)                                                                                                                                                                                                               |
 | `MatchmakingQueue` | `Matchmaking/MatchmakingQueue.cs` | 819 lines. Per-game-type queue: queued groups w/ timestamps, sub-type mask handling, asymmetric sub-types (e.g. one player controlling 3 characters while others control one each), config hot-reload, match scoring across sub-types, queue-status notifications to clients. Built only by `MatchmakingManager` (internal constructor: game type, ranked flag, `IQueueHost`, group registry, server pool, priority manager, notifier, DAOs, `TimeProvider`). Static on purpose: `SelectMap` (also used by `PvpGame`), the Prometheus metrics, sub type loading through `GameModeManager`, configuration getters |
-| `IQueueHost` | `Matchmaking/IQueueHost.cs` | Internal. What a queue needs from the manager that owns it: `Enabled`, `StartGameAsync`, `UpdateSelectedSubTypes`, `OnGroupLeftQueue`. Replaces the queue's calls to its parent's statics |
+| `IQueueHost` | `Matchmaking/IQueueHost.cs` | Internal. What a queue needs from the manager that owns it: `Enabled`, `StartGameAsync`, `IsBlockedFromMatch` (blocked from games or queue-blocked, checked before a match is taken from the queue), `UpdateSelectedSubTypes`, `OnGroupLeftQueue`. Replaces the queue's calls to its parent's statics |
 | `Matchmaker` (abstract) | `Matchmaking/Matchmaker.cs` | Contract: `GetMatchesRanked(queuedGroups)` → scored matches; defines `MatchmakingGroup`, `Match`, `ScoredMatch`                                                                                                                                                              |
 | `MatchmakerBase` / `MatchmakerRanked` / `MatchmakerFifo` / `MatchmakerSingleGroup` | `Matchmaking/` | Strategies. `MatchmakerRanked` is Elo-balance-scored with many weighted criteria from `MatchmakingConfiguration`. **Each takes `AccountDao` via constructor** (the testable pattern; the queue passes its own), `MatchmakerRanked` also a config `Func` |
 | `Elo` | `Matchmaking/Elo.cs` | Static, but parameterized with `IAccountProvider`/`IMatchHistoryProvider`/`IAccountUpdater` delegates (`EvoS.Framework/DataAccess/EvosDelegates.cs`) — testable                                                                                                              |
@@ -61,18 +61,23 @@ Elo, and apply queue penalties (dodging, leaving) and priorities.
      from the game type's while the account has no Elo for the base. With nothing to start
      from, the key stays unset, which reads as the default 1500,
    - each sub-type's `Matchmaker` scores candidate matches,
-   - `StartBestMatch` picks the globally best `ScoredMatchWithSubType`, removes the groups,
-     and asks its host, the manager, to start the game (`IQueueHost.StartGameAsync`; checks
-     `IServerPool` availability first). `StartMatch` shuffles each team first: the
-     matchmaker's order says nothing about who plays which slot, and the manager keeps the
-     order it is given.
+   - `StartBestMatch` picks the globally best `ScoredMatchWithSubType` whose groups are
+     unchanged, checks `IServerPool` availability, takes the groups out of the queue
+     (`TryTakeGroups`) and asks its host, the manager, to start the game
+     (`IQueueHost.StartGameAsync`). The groups are taken all at once or not at all: not if a
+     player is blocked from games or has a queue block for the game type
+     (`IQueueHost.IsBlockedFromMatch`, checked first), or if one of the groups has left the
+     queue since (checked and taken under a lock that every removal takes); then the next
+     match is tried.
+     `StartMatch` shuffles each team: the matchmaker's order says nothing about who plays
+     which slot, and the manager keeps the order it is given.
 3. Leaving the queue: every removal goes through `MatchmakingQueue.RemoveGroup`, which tells
    its host when the group was queued (`IQueueHost.OnGroupLeftQueue`). The manager handles it
    in `NotifyGroupLeftQueue`: it re-filters the group's sub types, sends every member
    `MatchmakingQueueAssignmentNotification { MatchmakingQueueInfo = null }`, and broadcasts a
    group refresh. This covers every path: a leave request, unready, a penalty or a group change
-   (`RemoveGroupFromQueue`), and a match start (`StartMatch`, before the game is created). The
-   client clears its queue state only on this notification or a lobby disconnect.
+   (`RemoveGroupFromQueue`), and a match start (`TryTakeGroups`, before the game is created).
+   The client clears its queue state only on this notification or a lobby disconnect.
 4. Post-game: `MatchmakingQueue.OnGameEnded` → `Elo.OnGameEnded` updates per-character and
    composite Elo values (`ELOKeyComponent` / `EloValues` in Framework).
 
@@ -96,7 +101,9 @@ Elo, and apply queue penalties (dodging, leaving) and priorities.
 PvP sub-type with `RankedFreelancerSelection`). Switched by `MatchAbandoningPenalty` in
 `lobby.yaml`. State lives in `AdminComponent.ActiveQueuePenalties[PvP]` (block timeout,
 offense count, parole timeout); `CheckQueuePenalties` refuses queueing for the player and
-tells their group. A new block takes the player's group out of the queue (`QueueBlockApplied`).
+tells their group. A new block takes the player's group out of the queue (`QueueBlockApplied`),
+and keeps a match the player is in from being taken from the queue (`IsBlockedFromQueue`, which
+tells no one; see "Per-player blocks" for the order).
 A block that lands while `MatchmakingManager.AddGroupToQueue` is running can be missed, as with
 per-player blocks (doc 12, B9).
 
@@ -183,6 +190,17 @@ the block stays set), and `MatchmakingManager` handles it with `UnqueueBlockedPl
 does a queue penalty block. A block that lands while `AddGroupToQueue` is running can be
 missed: the check passes, the block's unqueue finds nothing to remove, and then the group is
 added. Queue penalty blocks have the same window. It is open in doc 12, B9.
+
+A match is checked just before its groups are taken from the queue
+(`MatchmakingQueue.TryTakeGroups`): a player blocked from games, or with a queue penalty block,
+keeps it from starting. A block is stored before its unqueue runs, so one stored before the
+check is found whether that has happened yet or not; one stored after it is unqueued before the
+groups are taken, which stops the match too, or after, which counts as a game the player is
+already in. The check needs no lock for that, so the accounts it reads are not read under one.
+The game has the player only once `PvpGame.StartGameAsync` gets to `JoinGame`. That runs on the
+matchmaking thread right after, with nothing awaited before it, but code that sets a block and
+then looks for the player's game can find neither the queue nor a game; on `tournaments`,
+`MatchEventManager` has to allow for it.
 
 By design, a block does not take a player out of a game they are already in. These all carry on:
 - a matchmade game in character select, the draft or in progress;

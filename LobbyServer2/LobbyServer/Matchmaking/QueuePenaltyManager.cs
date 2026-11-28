@@ -367,6 +367,17 @@ public class QueuePenaltyManager(AccountDao accounts, IGroupRegistry groups, ICl
         return eval;
     }
 
+    public bool IsBlockedFromQueue(long accountId, GameType gameType)
+    {
+        if (!LobbyConfiguration.GetMatchAbandoningPenalty())
+        {
+            return false;
+        }
+
+        PersistedAccountData account = accounts.GetAccount(accountId);
+        return IsQueueBlocked(account?.AdminComponent.ActiveQueuePenalties?.GetValueOrDefault(gameType), UtcNow);
+    }
+
     public LocalizationPayload CheckQueuePenalties(long accountId, GameType selectedGameType, long requestedBy = 0)
     {
         if (!LobbyConfiguration.GetMatchAbandoningPenalty())

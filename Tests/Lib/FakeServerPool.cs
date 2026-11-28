@@ -5,7 +5,7 @@ namespace Tests.Lib;
 /// <summary>
 /// Server pool for tests that build a matchmaking queue or a key manager of their own: it answers whether a server is
 /// available (none until the test sets <see cref="Available"/>; <see cref="FailNextCheck"/> makes the next check
-/// throw) and whether another server uses a key, and records disconnections by key. It never raises
+/// throw, and <see cref="OnNextCheck"/> runs something on it) and whether another server uses a key, and records disconnections by key. It never raises
 /// <see cref="OnServerReconnected"/>.
 /// </summary>
 public class FakeServerPool : IServerPool
@@ -14,6 +14,9 @@ public class FakeServerPool : IServerPool
 
     /// <summary>When set, the next availability check throws, as a broken server pool would, and clears it.</summary>
     public bool FailNextCheck { get; set; }
+
+    /// <summary>Runs once, on the next availability check, before it answers; cleared before it runs.</summary>
+    public Action? OnNextCheck { get; set; }
 
     /// <summary>What <see cref="HasOtherServerWithFingerprint"/> answers.</summary>
     public bool OtherServerHasFingerprint { get; set; }
@@ -28,6 +31,9 @@ public class FakeServerPool : IServerPool
 
     public bool IsAnyServerAvailable()
     {
+        Action? onCheck = OnNextCheck;
+        OnNextCheck = null;
+        onCheck?.Invoke();
         if (FailNextCheck)
         {
             FailNextCheck = false;

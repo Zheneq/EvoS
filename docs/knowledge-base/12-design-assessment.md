@@ -292,7 +292,7 @@ with a live client or game server.
 #### Open: matchmaking
 
 - **Groups leave the queue for nothing when the last server is taken** between the check
-  and the allocation: `StartMatch` checks availability, removes the groups, and the
+  and the allocation: `StartBestMatch` checks availability, takes the groups, and the
   server is allocated after that (`MatchmakingManager.StartGameAsync`). When that fails,
   the groups are out of the queue. Fix: reserve the server first, or put the groups back
   with their queue times.
@@ -435,6 +435,18 @@ while a player is in a game (plan 29; tournaments review, D5).
 
 #### Fixed
 
+- **A match could start with a group that had left the queue, or with a blocked player**
+  (minor; found in the review of 2026-11-28, fixed the same day). `StartBestMatch` checked
+  that the match's groups were still queued under the group lock, released it, and
+  `StartMatch` then removed the groups one by one, ignoring a removal that failed. A group
+  that left in between, by a leave request or the unqueue of a block from games
+  (`GamesBlocked`) or a queue penalty block (`QueueBlockApplied`), was in the game anyway;
+  and dropping the match there would have stranded the groups removed before it, already
+  told they had left. `TryTakeGroups` now takes them all or none under a lock that every
+  removal takes, and none when a player is blocked from games or has a queue block, checked
+  just before: a block is stored before its unqueue runs, so one stored before the check
+  always stops the match (doc 05, "Per-player blocks"). `MatchmakingQueueTest`,
+  `MatchmakingManagerTest`, `QueuePenaltyClockTest`.
 - **A failing `OnSessionStarted` handler failed the login** (minor; found in the review of
   2026-11-26, fixed 2026-11-27). The event was raised with a plain `Invoke` after the session
   was registered, so a handler that threw left the player registered while their login

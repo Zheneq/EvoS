@@ -23,6 +23,13 @@ internal interface IQueueHost
     Task StartGameAsync(List<MatchPlayerData> teamA, List<MatchPlayerData> teamB, GameType gameType,
         List<GameSubType> gameSubTypes, int subTypeIndex, Dictionary<long, DateTime> queueEntryTimes);
 
+    /// <summary>
+    /// Whether the player is blocked from games (<see cref="Gamemode.GameTypeAvailabilityManager"/>) or has a queue
+    /// block for the game type (<see cref="IQueuePenaltyManager.IsBlockedFromQueue"/>), either of which keeps a match
+    /// they are in from starting.
+    /// </summary>
+    bool IsBlockedFromMatch(long accountId, GameType gameType);
+
     /// <inheritdoc cref="IMatchmakingManager.UpdateSelectedSubTypes"/>
     void UpdateSelectedSubTypes(GroupInfo groupInfo, bool resetReadyStateIfUpdated = true);
 

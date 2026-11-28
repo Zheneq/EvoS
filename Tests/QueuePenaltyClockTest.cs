@@ -91,6 +91,22 @@ public class QueuePenaltyClockTest : EvosTest
         Assert.False(IsBlocked());
     }
 
+    // The check a match taken from the queue makes (IQueueHost.IsBlockedFromMatch): the block CheckQueuePenalties
+    // finds, for its own game type, expiring with it
+    [Fact]
+    public void IsBlockedFromQueue_ForTheBlockedGameTypeUntilTheTimeout()
+    {
+        LeaveMatch();
+        DateTime timeout = Penalties().QueueDodgeBlockTimeout;
+
+        Assert.True(_penalties.IsBlockedFromQueue(Leaver, GameType.PvP));
+        Assert.False(_penalties.IsBlockedFromQueue(Leaver, GameType.Coop));
+        Assert.False(_penalties.IsBlockedFromQueue(Stayer, GameType.PvP)); // no account in the store
+
+        _time.SetUtcNow(timeout);
+        Assert.False(_penalties.IsBlockedFromQueue(Leaver, GameType.PvP));
+    }
+
     [Fact]
     public void BlockedMessage_ShowsRemainingDuration()
     {

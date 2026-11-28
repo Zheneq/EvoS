@@ -121,6 +121,9 @@ namespace CentralServer.LobbyServer.Matchmaking
             }
         }
         bool IQueueHost.Enabled => _enabled;
+        bool IQueueHost.IsBlockedFromMatch(long accountId, GameType gameType)
+            => _availability.GetBlockReason(accountId, DisableFlags.Games) is not null
+               || _penalties.IsBlockedFromQueue(accountId, gameType);
         void IMatchmakingManager.OnGameEnded(LobbyGameInfo gameInfo, LobbyGameSummary gameSummary, GameSubType gameSubType, List<MatchPlayerData> players) => OnGameEndedCore(gameInfo, gameSummary, gameSubType, players);
 
         // --- Instance methods ---
