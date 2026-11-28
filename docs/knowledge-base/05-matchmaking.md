@@ -174,8 +174,9 @@ queue and custom games were two flags, which nothing ever set apart. A player is
 something while any of their blocks covers it; one lock guards the blocks, and the queue status
 a block or unblock changes is sent after it is released, to an online player only. Blocks are
 in memory only. A `Games` block takes the player's group out of the queue: `Block` raises
-`GamesBlocked` after its lock, and `MatchmakingManager` handles it with `UnqueueBlockedPlayer`,
-as it does a queue penalty block. A block that lands while `AddGroupToQueue` is running can be
+`GamesBlocked` after its lock, calling each handler on its own (one that throws is logged, and
+the block stays set), and `MatchmakingManager` handles it with `UnqueueBlockedPlayer`, as it
+does a queue penalty block. A block that lands while `AddGroupToQueue` is running can be
 missed: the check passes, the block's unqueue finds nothing to remove, and then the group is
 added. Queue penalty blocks have the same window. It is open in doc 12, B9.
 

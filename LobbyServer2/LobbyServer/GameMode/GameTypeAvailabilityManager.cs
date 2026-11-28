@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using CentralServer.LobbyServer.Session;
+using EvoS.Framework;
 using EvoS.Framework.Network.NetworkMessages;
 using EvoS.Framework.Network.Static;
 using log4net;
@@ -32,7 +33,10 @@ public class GameTypeAvailabilityManager(IClientNotifier notifier)
 {
     private static readonly ILog log = LogManager.GetLogger(typeof(GameTypeAvailabilityManager));
 
-    /// <summary>Raised with the account after a block covering <see cref="DisableFlags.Games"/> is set, outside the lock.</summary>
+    /// <summary>
+    /// Raised with the account after a block covering <see cref="DisableFlags.Games"/> is set, outside the lock. A
+    /// handler that throws is logged; the other handlers still run, and the block stays set.
+    /// </summary>
     public event Action<long> GamesBlocked = delegate { };
 
     // Blocks that change which game types a player sees as available, so the player gets a new queue status
@@ -75,7 +79,7 @@ public class GameTypeAvailabilityManager(IClientNotifier notifier)
         Send(accountId, queueStatus);
         if ((flags & DisableFlags.Games) != 0)
         {
-            GamesBlocked(accountId);
+            GamesBlocked.InvokeEach(accountId, $"Failed to handle a games block on {accountId}");
         }
     }
 

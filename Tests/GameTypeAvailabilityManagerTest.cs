@@ -244,6 +244,24 @@ public class GameTypeAvailabilityManagerTest : EvosTest
         Assert.Equal([(A, "a tournament match")], raised);
     }
 
+    // A handler that fails does not keep the others from taking the player out of the queue
+    [Fact]
+    public void Block_GamesBlockedHandlerThrows_LogsAndRunsTheOthers()
+    {
+        // Unique, so that the log line is this test's (LogCapture sees every test class)
+        long accountId = TestIds.Next();
+        _manager.GamesBlocked += _ => throw new InvalidOperationException("handler failed");
+        List<long> raised = [];
+        _manager.GamesBlocked += raised.Add;
+        using LogCapture log = new();
+
+        _manager.Block(accountId, "event", "a tournament match", DisableFlags.Games);
+
+        Assert.Equal([accountId], raised);
+        Assert.Equal("a tournament match", _manager.GetBlockReason(accountId, DisableFlags.Games));
+        Assert.Single(log.ErrorsAbout(accountId));
+    }
+
     [Fact]
     public void GroupManagementBlockAndUnblock_DoNotRaiseGamesBlocked()
     {
