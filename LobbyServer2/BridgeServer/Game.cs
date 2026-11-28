@@ -511,8 +511,12 @@ public abstract class Game : IDraftHost
         // TODO we need a common way to track these personalized subtype bits
         var gameInfo = GameInfo.Clone();
         var player = Players.FirstOrDefault(d => d.AccountId == playerConnection.AccountId);
-        if (player != null)
+        if (player != null && gameInfo.GameConfig.InstanceSubTypeBit != (ushort)(1 << player.SubTypeIndex))
         {
+            // The player is shown the sub type they queued for (an asymmetric one), on a config of their own: the clone
+            // shares the game's, whose sub type is what the game is to its match history, the Elo update and the game
+            // server
+            gameInfo.GameConfig = gameInfo.GameConfig.Clone();
             gameInfo.GameConfig.InstanceSubTypeBit = (ushort)(1 << player.SubTypeIndex);
         }
 

@@ -3,6 +3,7 @@ using CentralServer.LobbyServer.Matchmaking;
 using EvoS.Framework.Constants.Enums;
 using EvoS.Framework.DataAccess;
 using EvoS.Framework.Misc;
+using EvoS.Framework.Network.NetworkMessages;
 using EvoS.Framework.Network.Static;
 using Tests.Lib;
 using Xunit.Abstractions;
@@ -21,6 +22,10 @@ namespace Tests;
 public class GameEndedTest(ITestOutputHelper output) : EvosTest(output)
 {
     private const string Deathmatch = "Deathmatch@SubTypes";
+    // The game's second sub type, which a player can have queued for while the game is played as the first, as an
+    // asymmetric player has (the queue starts their game as the base)
+    private const string OtherSubType = "Asymmetric2Deathmatch@SubTypes";
+    private const int OtherSubTypeIndex = 1;
     private const CharacterType Character = CharacterType.Scoundrel;
 
     private static readonly TestLobby Lobby = new();
@@ -29,15 +34,28 @@ public class GameEndedTest(ITestOutputHelper output) : EvosTest(output)
     {
         public EndingGame() : base(null)
         {
+            // Map configs, as every queue sub type has: the game's config is cloned with them
             GameSubType = new GameSubType
             {
                 LocalizedName = Deathmatch,
                 Mods = [],
+                GameMapConfigs = [],
                 TeamAPlayers = 1,
                 TeamBPlayers = 1,
             };
             GameInfo = TestGames.PvpGameInfo(GameStatus.Launched);
-            GameInfo.GameConfig.SubTypes = [GameSubType];
+            GameInfo.GameConfig.SubTypes =
+            [
+                GameSubType,
+                new GameSubType
+                {
+                    LocalizedName = OtherSubType,
+                    Mods = [],
+                    GameMapConfigs = [],
+                    TeamAPlayers = 1,
+                    TeamBPlayers = 1,
+                },
+            ];
             GameInfo.GameConfig.InstanceSubTypeBit = 1;
             OnStatusUpdate(null, GameStatus.Started);
         }
@@ -59,7 +77,7 @@ public class GameEndedTest(ITestOutputHelper output) : EvosTest(output)
         protected override TimeSpan GetFinalizeGameDelay() => Timeout.InfiniteTimeSpan;
     }
 
-    private static MatchPlayerData MakePlayer()
+    private static MatchPlayerData MakePlayer(int subTypeIndex = 0)
     {
         long accountId = TestIds.Next();
         string eloKey = Elo.GetEloKey(GameType.PvP, new GameSubType { LocalizedName = Deathmatch });
@@ -72,8 +90,8 @@ public class GameEndedTest(ITestOutputHelper output) : EvosTest(output)
         };
         DB.Get().AccountDao.CreateAccount(account);
         Lobby.LogIn(accountId);
-        return new MatchPlayerData(accountId, account.Handle, eloKey, account.ExperienceComponent.EloValues, 0,
-            [Character], []);
+        return new MatchPlayerData(accountId, account.Handle, eloKey, account.ExperienceComponent.EloValues,
+            subTypeIndex, [Character], []);
     }
 
     private static (EndingGame Game, MatchPlayerData TeamA, MatchPlayerData TeamB) StartGame()
@@ -180,6 +198,28 @@ public class GameEndedTest(ITestOutputHelper output) : EvosTest(output)
         Assert.Equal(1500, CurrentElo(teamA));
         Assert.Equal(1500, CurrentElo(teamB));
         Assert.Equal(1, raised);
+    }
+
+    // A player is shown the game as the sub type they queued for, which the game's own config does not take: the game
+    // is still recorded as its sub type, which the Elo update's confidence reads from the match history
+    [Fact]
+    public void SendGameInfo_PlayerOfAnotherSubType_GameRecordedAsItsOwn()
+    {
+        using ClientNotifierScope _ = new();
+        EndingGame game = new();
+        MatchPlayerData teamA = MakePlayer();
+        MatchPlayerData teamB = MakePlayer(OtherSubTypeIndex);
+        game.Fill(teamA, teamB);
+        RecordingClientConnection conn = new() { AccountId = teamB.AccountId };
+
+        game.SendGameInfo(conn);
+        game.End(Won(teamA, teamB));
+
+        GameInfoNotification notification = Assert.IsType<GameInfoNotification>(Assert.Single(conn.Sent));
+        Assert.Equal(OtherSubType, notification.GameInfo.GameConfig.SelectedSubType.LocalizedName);
+        Assert.Equal(Deathmatch, game.GameInfo.GameConfig.SelectedSubType.LocalizedName);
+        PersistedCharacterMatchData entry = DB.Get().MatchHistoryDao.Find(teamA.AccountId).First();
+        Assert.Equal(Deathmatch, entry.MatchComponent.SubTypeLocTag);
     }
 
     private static int OffenseCount(long accountId)
