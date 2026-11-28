@@ -237,6 +237,25 @@ namespace CentralServer.LobbyServer.Matchmaking
             Dictionary<string, AsymmetricSubTypeDescriptor> descriptors,
             AsymmetricSubTypeConfig config)
         {
+            // Descriptors are found by name, and the sub types by the client: a nameless one would break both
+            if (string.IsNullOrEmpty(config?.LocalizedName))
+            {
+                ReportAsymmetricConfigError("Cannot register an asymmetric subtype with no name "
+                                            + $"(base subtype '{config?.BaseSubTypeName}')");
+                return;
+            }
+
+            // Its players' games, controlling one character, would be recorded as the base's fillers' are (the base sub
+            // type, one actor), so the two would build each other's confidence (Elo.UpdateConfidence); with none, its
+            // players would take no slot in a team
+            if (config.NumControlledCharacters < 2)
+            {
+                ReportAsymmetricConfigError($"Cannot register asymmetric subtype {config.LocalizedName}: "
+                                            + $"{config.NumControlledCharacters} controlled characters, "
+                                            + "it takes at least 2");
+                return;
+            }
+
             // Descriptors are found by name, so one named like a sub type before it would pass that sub type off as
             // asymmetric. GetConf follows a descriptor to its base: one named like its base would loop forever,
             // overflowing the stack, which can't be caught and takes the lobby down.
@@ -265,6 +284,26 @@ namespace CentralServer.LobbyServer.Matchmaking
                 return;
             }
 
+            // The advertised sub type has no bots, so its matchmaker fills each team with players, and the game, started
+            // as the base, would add the base's bots on top of them
+            GameSubType baseSubType = subTypes[baseIndex];
+            if (baseSubType.TeamABots > 0 || baseSubType.TeamBBots > 0)
+            {
+                ReportAsymmetricConfigError($"Cannot register asymmetric subtype {config.LocalizedName}: "
+                                            + $"base subtype '{config.BaseSubTypeName}' has bots");
+                return;
+            }
+
+            // A player who fits in neither team would never be matched
+            int teamSize = Math.Max(baseSubType.TeamAPlayers, baseSubType.TeamBPlayers);
+            if (config.NumControlledCharacters > teamSize)
+            {
+                ReportAsymmetricConfigError($"Cannot register asymmetric subtype {config.LocalizedName}: "
+                                            + $"{config.NumControlledCharacters} controlled characters, "
+                                            + $"a team of base subtype '{config.BaseSubTypeName}' has {teamSize}");
+                return;
+            }
+
             // FindAsymmetricDescriptor looks them up by base and number of characters, and the match history tells
             // their games apart by nothing else (Elo.UpdateConfidence)
             AsymmetricSubTypeDescriptor sameRole = descriptors.Values.FirstOrDefault(d =>
@@ -290,7 +329,7 @@ namespace CentralServer.LobbyServer.Matchmaking
                 TurnTime = config.TurnTime,
                 Requirements = config.Requirements,
             };
-            GameSubType advertised = descriptor.CreateAdvertisedSubType(subTypes[baseIndex]);
+            GameSubType advertised = descriptor.CreateAdvertisedSubType(baseSubType);
             subTypes.Add(advertised);
             descriptor.SubTypeIndex = subTypes.Count - 1;
             //

@@ -19,9 +19,10 @@ namespace CentralServer.LobbyServer.Matchmaking;
   base subtype, the number of characters its player controls (NumControlledCharacters), a turn time and extra
   requirements. MatchmakingQueue.ReloadConfig loads them with the subtypes, on every tick, into a fresh list and
   set of descriptors: RegisterAsymmetricSubType appends the advertised GameSubType to the subtype list (giving it
-  a new bit in the SubTypeMask) and stores its AsymmetricSubTypeDescriptor. An entry whose base is not found or is
-  asymmetric, whose name another subtype has (its base, or one before it), or whose base and NumControlledCharacters
-  one before it has, is ignored, with an error logged once. The matchmakers
+  a new bit in the SubTypeMask) and stores its AsymmetricSubTypeDescriptor. An entry is ignored, with an error logged
+  once, if it has no name, or a name another subtype has (its base, or one before it); if it controls fewer than 2
+  characters, or more than a team of its base holds; if its base is not found, is asymmetric or has bots; or if one
+  before it has its base and NumControlledCharacters. The matchmakers
   are built once, with the queue, one for each subtype, the asymmetric ones included.
 
   AsymmetricSubTypeDescriptor.CreateAdvertisedSubType() builds the GameSubType the server registers:

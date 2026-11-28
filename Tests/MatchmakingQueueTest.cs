@@ -549,6 +549,87 @@ public class MatchmakingQueueTest : EvosTest
         Assert.Single(logs.Errors(), e => e.RenderedMessage.Contains($"Cannot register asymmetric subtype {name}"));
     }
 
+    // One character would be recorded like a base filler's games, none would take no slot, and five fit in no team
+    // of Deathmatch (4). PvP's AllFourCharacters has bots, which the game would add on top of the players. Registered
+    // twice as on two ticks, logged once.
+    [Theory]
+    [InlineData(Deathmatch, 1)]
+    [InlineData(Deathmatch, 0)]
+    [InlineData(Deathmatch, -1)]
+    [InlineData(Deathmatch, 5)]
+    [InlineData(AllFourCharacters, 2)]
+    public void RegisterAsymmetricSubType_Misconfigured_IgnoredWithOneError(
+        string baseSubType,
+        int numControlledCharacters)
+    {
+        MatchmakingQueue queue = PvPQueue();
+        List<GameSubType> subTypes = queue.MatchmakingQueueInfo.GameConfig.SubTypes.ToList();
+        Dictionary<string, AsymmetricSubTypeDescriptor> descriptors = new();
+        int count = subTypes.Count;
+        AsymmetricSubTypeConfig config = new()
+        {
+            LocalizedName = TestAsymmetric,
+            BaseSubTypeName = baseSubType,
+            NumControlledCharacters = numControlledCharacters,
+        };
+
+        using LogCapture logs = new();
+        queue.RegisterAsymmetricSubType(subTypes, descriptors, config);
+        queue.RegisterAsymmetricSubType(subTypes, descriptors, config);
+
+        Assert.Equal(count, subTypes.Count);
+        Assert.Empty(descriptors);
+        Assert.Single(logs.Errors(),
+            e => e.RenderedMessage.Contains($"Cannot register asymmetric subtype {TestAsymmetric}"));
+    }
+
+    // A player controlling a whole team fits
+    [Fact]
+    public void RegisterAsymmetricSubType_AsManyCharactersAsATeam_Registered()
+    {
+        MatchmakingQueue queue = PvPQueue();
+        List<GameSubType> subTypes = queue.MatchmakingQueueInfo.GameConfig.SubTypes.ToList();
+        Dictionary<string, AsymmetricSubTypeDescriptor> descriptors = new();
+
+        queue.RegisterAsymmetricSubType(subTypes, descriptors, new AsymmetricSubTypeConfig
+        {
+            LocalizedName = TestAsymmetric,
+            BaseSubTypeName = Deathmatch,
+            NumControlledCharacters = 4,
+        });
+
+        Assert.Equal(TestAsymmetric, Assert.Single(descriptors).Key);
+        Assert.Equal(TestAsymmetric, subTypes[^1].LocalizedName);
+    }
+
+    // An entry with no name, or a null one in the file, is ignored, not thrown on: that would stop the queue's update
+    // on every tick, and its construction
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    public void RegisterAsymmetricSubType_NoName_IgnoredWithOneError(string? name)
+    {
+        MatchmakingQueue queue = PvPQueue();
+        List<GameSubType> subTypes = queue.MatchmakingQueueInfo.GameConfig.SubTypes.ToList();
+        Dictionary<string, AsymmetricSubTypeDescriptor> descriptors = new();
+        int count = subTypes.Count;
+        AsymmetricSubTypeConfig config = new()
+        {
+            LocalizedName = name,
+            BaseSubTypeName = Deathmatch,
+            NumControlledCharacters = 2,
+        };
+
+        using LogCapture logs = new();
+        queue.RegisterAsymmetricSubType(subTypes, descriptors, config);
+        queue.RegisterAsymmetricSubType(subTypes, descriptors, config);
+        queue.RegisterAsymmetricSubType(subTypes, descriptors, null!);
+
+        Assert.Equal(count, subTypes.Count);
+        Assert.Empty(descriptors);
+        Assert.Equal(2, logs.Errors().Count(e => e.RenderedMessage.Contains("Cannot register an asymmetric subtype")));
+    }
+
     // ---- Asymmetric matchmaking ----
 
     // The config is reloaded on every tick; the first asymmetric sub type of a base keeps matching the base's pool.
