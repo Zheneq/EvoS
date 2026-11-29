@@ -34,11 +34,18 @@ public abstract class Game : IDraftHost
     private readonly Lock ggPackLock = new();
 
     /// <summary>
-    /// Raised when the game server reports the end of the game, or is lost after the game was launched (with no
-    /// summary then). After <see cref="GameSummary"/> is set and Elo is updated, before the game's status becomes
-    /// <see cref="GameStatus.Stopped"/>. A throwing handler is logged and does not stop the rest of the game's end.
+    /// Raised once when the game ends, whichever way it does: the game server reports the end of the game or is lost,
+    /// the match is cancelled (<see cref="IsCancelled"/>; a server lost while the game is being set up cancels it), or
+    /// the lobby shuts down (<see cref="GameManager.StopAllGames"/>). When the game server reports the end,
+    /// <see cref="GameSummary"/> is set and Elo is updated first; any other end has no summary. Raised before the
+    /// game's status becomes <see cref="GameStatus.Stopped"/> (a cancelled match keeps its status). A custom game
+    /// closed before it is launched does not raise it: its players were only gathering for it. A throwing handler is
+    /// logged and does not stop the rest of the game's end.
     /// </summary>
     public event Action<Game> OnGameFinished = delegate { };
+
+    // Set when OnGameFinished is raised, so that it is raised once (Interlocked)
+    private bool _finished;
 
     public bool IsControlAllBots => GameSubType?.Mods.Contains(GameSubType.SubTypeMods.ControlAllBots) ?? false;
 
@@ -99,7 +106,8 @@ public abstract class Game : IDraftHost
     public bool IsDraft => GameSubType?.Mods.Contains(GameSubType.SubTypeMods.RankedFreelancerSelection) ?? false;
     public bool IsDrafting => IsDraft && GameStatus == GameStatus.FreelancerSelecting;
 
-    // The result does not change anyone's Elo (MatchParameters.SkipEloUpdate)
+    // The result does not change anyone's Elo (MatchParameters.SkipEloUpdate). The game is still saved to the match
+    // history as its sub type, so it counts for the confidence of that sub type's Elo (Elo.UpdateConfidence).
     public bool SkipEloUpdate { get; protected set; }
 
     public void AssignServer(BridgeServerProtocol server)
@@ -191,7 +199,7 @@ public abstract class Game : IDraftHost
             }
         }
 
-        OnGameFinished.InvokeEach(this, $"Error in {nameof(OnGameFinished)} handler");
+        RaiseGameFinished();
 
         if (GameInfo is not null) // we can end up here before the game started assembling
         {
@@ -298,7 +306,8 @@ public abstract class Game : IDraftHost
     protected async void OnServerDisconnect(BridgeServerProtocol server)
     {
         await Task.Delay(LobbyConfiguration.GetServerReconnectionTimeout());
-        if (Server != server || GameStatus == GameStatus.Stopped)
+        // A cancelled match has ended already: shutting its server down is what disconnects it
+        if (Server != server || GameStatus == GameStatus.Stopped || IsCancelled)
         {
             return;
         }
@@ -657,6 +666,7 @@ public abstract class Game : IDraftHost
         GrantQueuePriorityToInnocents(dodgerAccountId);
 
         UpdateFriendStatuses();
+        RaiseGameFinished();
         Terminate();
     }
 
@@ -721,6 +731,15 @@ public abstract class Game : IDraftHost
         log.Info($"Terminating {ProcessCode}");
         Server?.Shutdown();
         GameManager.UnregisterGame(ProcessCode);
+    }
+
+    // Internal for GameManager.StopAllGames
+    internal void RaiseGameFinished()
+    {
+        if (!Interlocked.Exchange(ref _finished, true))
+        {
+            OnGameFinished.InvokeEach(this, $"Error in {nameof(OnGameFinished)} handler");
+        }
     }
 
     protected virtual TimeSpan GetFinalizeGameDelay()

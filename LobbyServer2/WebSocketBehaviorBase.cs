@@ -50,7 +50,7 @@ namespace CentralServer
         internal IReadOnlyCollection<Type> RegisteredMessageTypes => messageHandlers.Keys;
         private readonly SemaphoreSlim _sendLock = new(1, 1);
         private bool unregistered = false;
-        private int closeFired = 0;
+        private bool closeFired = false;
 
         private WebSocket _socket;
         private HttpContext _context;
@@ -132,7 +132,7 @@ namespace CentralServer
 
         private void FireClose(WsCloseEventArgs e)
         {
-            if (Interlocked.Exchange(ref closeFired, 1) != 0)
+            if (Interlocked.Exchange(ref closeFired, true))
             {
                 return;
             }

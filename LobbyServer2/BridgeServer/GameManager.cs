@@ -176,6 +176,7 @@ public class GameManager : IGameRegistry
     {
         foreach (Game game in _games.Values)
         {
+            game.RaiseGameFinished();
             if (game.GameInfo is not null)
             {
                 bool wasRunning = game.GameStatus != GameStatus.Stopped;

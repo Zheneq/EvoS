@@ -605,7 +605,9 @@ public class QueuePenaltyIssueTest : EvosTest
         TestGame game = new(draft: true, GameStatus.LoadoutSelecting, MakeAccounts(PlayerCount));
         game.CancelBecauseOf(0);
 
-        game.End(null); // Game.OnServerDisconnect ends the game once the shut-down server is gone
+        // The end of a game whose server was lost. Game.OnServerDisconnect no longer ends a cancelled match, which its
+        // shut-down server disconnecting would; the penalty pass keeps the dodger's penalty all the same.
+        game.End(null);
 
         Assert.Equal(1, OffenseCount(game.Player(0).AccountId));
     }

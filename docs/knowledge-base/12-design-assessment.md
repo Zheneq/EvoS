@@ -380,9 +380,6 @@ while a player is in a game (plan 29; tournaments review, D5).
 - **A game can stay registered for ever.** `FinalizeGame` is started fire-and-forget and
   has no `try`/`finally`: if `TrustWarManager.CalculateTrustWar` or `StatsApi` throws,
   `Terminate()` never runs and the clients never get `Stopped`. Fix with Stage 4b.
-- **A cancelled game ends a second time** when its server disconnects
-  (`OnServerDisconnect` → `OnGameEnded(null)`): with `GameInfo` null,
-  `MatchmakingManager.OnGameEnded` throws (caught and logged), and `Terminate` runs twice.
 - **A custom game's draft can get stuck** (major for custom games; on master too). A
   player who is not the owner leaves during the draft and their roster entry is removed
   (`CustomGame.OnPlayerLeft`); the draft finds slots by index, so it reads the wrong slot
@@ -429,6 +426,21 @@ while a player is in a game (plan 29; tournaments review, D5).
 
 #### Fixed
 
+- **`Game.OnGameFinished` missed the ends of games that were not reported** (minor; nothing
+  subscribes on this branch; found in the review of 2026-11-28, fixed 2026-11-29). It was
+  raised only from `OnGameEnded`, so a cancelled match (`CancelMatch`: a dodge or AFK in the
+  draft, a player or the server lost before launch) and the lobby shutting down
+  (`GameManager.StopAllGames`) ended games without it, and its doc comment left out the games
+  `OnServerDisconnect` ends before they are set up. It is now raised once for every end, with
+  no summary for those two; a custom game closed before launch does not count, as
+  `StartCustomGame` terminates the gathering game it then launches. `GameEndedTest`.
+- **A cancelled game ended a second time** when its server disconnected (fixed 2026-11-29):
+  `OnServerDisconnect` called `OnGameEnded(null)` for a game cancelled outside freelancer
+  selection to launch (while assembling, e.g. a player offline when the teams were filled).
+  The game was recorded as a tie, queue priority was granted with no culprit, the dodger
+  included, and `Terminate` ran twice; with `GameInfo` null, `MatchmakingManager.OnGameEnded`
+  threw (caught and logged). `OnServerDisconnect` now leaves a cancelled game alone. Not
+  pinned by a test: the method waits for `ServerReconnectionTimeout` first.
 - **A match could start with a group that had left the queue, or with a blocked player**
   (minor; found in the review of 2026-11-28, fixed the same day). `StartBestMatch` checked
   that the match's groups were still queued under the group lock, released it, and

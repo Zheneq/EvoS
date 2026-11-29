@@ -11,8 +11,9 @@ using Xunit.Abstractions;
 namespace Tests;
 
 /// <summary>
-/// Tests for the real <c>Game.OnGameEnded</c>, on a 1v1 game with no server that ends with a summary. What follows
-/// it (results to the players, stats, shutting the server down) is parked: <c>FinalizeGame</c> waits forever.
+/// Tests for the real <c>Game.OnGameEnded</c>, on a 1v1 game with no server that ends with a summary, and for the
+/// other ends that raise <c>Game.OnGameFinished</c> (a cancelled match, the lobby shutting down). What follows the
+/// reported end (results to the players, stats, shutting the server down) is parked: <c>FinalizeGame</c> waits forever.
 /// The game reaches the process-wide managers (<see cref="MatchmakingManager"/> for Elo,
 /// <see cref="QueuePenaltyManager"/>, the session registry, <c>DB.Get()</c>), so each test uses accounts of its own.
 /// Joined to [Collection("ClientNotifierSeam")]: issuing a penalty notifies through the global notifier.
@@ -71,6 +72,9 @@ public class GameEndedTest(ITestOutputHelper output) : EvosTest(output)
 
         // As BridgeServerProtocol does when the game server reports the end
         public void End(LobbyGameSummary summary) => OnGameEnded(null, summary, null);
+
+        // As a dodge in the draft, or a player or the server lost before launch
+        public void Cancel() => CancelMatch();
 
         protected override bool ShouldProcessAccolades() => false;
 
@@ -136,6 +140,55 @@ public class GameEndedTest(ITestOutputHelper output) : EvosTest(output)
 
         Assert.Same(summary, Assert.Single(seen));
         Assert.Equal(GameStatus.Stopped, game.GameStatus);
+    }
+
+    [Fact]
+    public void OnGameFinished_MatchCancelled_RaisedOnceWithNoSummary()
+    {
+        using ClientNotifierScope _ = new();
+        EndingGame game = StartGame().Game;
+        List<(LobbyGameSummary? Summary, bool Cancelled)> seen = [];
+        game.OnGameFinished += finished => seen.Add((finished.GameSummary, finished.IsCancelled));
+
+        game.Cancel();
+        game.Cancel();
+
+        Assert.Equal([(null, true)], seen);
+    }
+
+    // The lobby shutting down ends a running game with no summary, before its status becomes Stopped, as at any other
+    // end
+    [Fact]
+    public void OnGameFinished_LobbyShutsDown_RaisedOnceBeforeStopped()
+    {
+        using ClientNotifierScope _ = new();
+        EndingGame game = StartGame().Game;
+        IGameRegistry registry = new GameManager(new ServerManager(), Lobby.Penalties);
+        registry.RegisterGame(game.ProcessCode, game);
+        List<(LobbyGameSummary? Summary, GameStatus Status)> seen = [];
+        game.OnGameFinished += finished => seen.Add((finished.GameSummary, finished.GameStatus));
+
+        registry.StopAllGames();
+
+        Assert.Equal([(null, GameStatus.Started)], seen);
+        Assert.Equal(GameStatus.Stopped, game.GameStatus);
+    }
+
+    // A game whose end was reported and that is still finishing (results, stats) when the lobby shuts down
+    [Fact]
+    public void OnGameFinished_EndedThenLobbyShutsDown_NotRaisedAgain()
+    {
+        using ClientNotifierScope _ = new();
+        (EndingGame game, MatchPlayerData teamA, MatchPlayerData teamB) = StartGame();
+        IGameRegistry registry = new GameManager(new ServerManager(), Lobby.Penalties);
+        registry.RegisterGame(game.ProcessCode, game);
+        int raised = 0;
+        game.OnGameFinished += _ => raised++;
+
+        game.End(Won(teamA, teamB));
+        registry.StopAllGames();
+
+        Assert.Equal(1, raised);
     }
 
     // The penalty pass after the event still runs: a leaver who came back and stayed until the win is pardoned

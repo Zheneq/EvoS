@@ -67,14 +67,19 @@ state, handle disconnect/reconnect/dodge, and finalize results (stats, Elo, Disc
    is updated, before the status becomes `Stopped`; each handler is called on its own
    (`Extensions.InvokeEach`), so a throwing one is logged and the other handlers and the
    rest of the end still run; nothing subscribes on the refactoring branch, the game
-   factory step is meant to move the Elo update onto it, doc 12, 3d), pardons leavers
+   factory step is meant to move the Elo update onto it, doc 12, 3d. It is raised once for
+   every end of a game: here, and with no summary by a cancelled match (`CancelMatch`,
+   `IsCancelled`) and by the lobby shutting down (`GameManager.StopAllGames`, before the
+   status becomes `Stopped`). A custom game closed before it is launched does not raise
+   it: `StartCustomGame` terminates the gathering game it then launches), pardons leavers
    when there's no result, they came back, or the match was won right after they left
    (`QueuePenaltyManager.OnGameEnded`), Trust War
    contributions, accolades/badges, Discord game log; clients get unassigned;
    `ServerManager.DisconnectServer` shuts the server down after configured delays.
    - If the game server disconnects and doesn't come back within `ServerReconnectionTimeout`,
      `OnServerDisconnect` ends the game with no summary: recorded as a tie, but
-     `HasResult` is false.
+     `HasResult` is false. A game being set up (freelancer selection to launch) is cancelled
+     instead, and a cancelled one is left alone: cancelling shuts its server down.
    - Admins end games through `Game.AdminEndGame(GameResult)` (in-game dev commands, admin
      API stop game). `NoResult` is sent to the game server as a tie; a game that isn't
      running is shut down instead.
