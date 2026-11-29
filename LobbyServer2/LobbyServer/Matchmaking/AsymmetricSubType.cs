@@ -101,9 +101,12 @@ namespace CentralServer.LobbyServer.Matchmaking;
   yet, from the game type's ("PvP", which the base's would start from). Without either it stays unset, which reads
   as the default 1500.
 
-  A team's ELO is the average of its players' own ELO, an asymmetric player's weighted by the number of characters
-  they control, and their share of the team's change is scaled by it too. The game is started as the base subtype,
-  so the change is computed with the base subtype's matchmaking config.
+  Every team average counts a player once for each character they control: the team's ELO, and its confidence
+  factor in the size of the change (k) and in each player's share of it (Elo.GetTeamAverage); in matchmaking, the
+  confidence balance of the teams too (MatchmakerRanked.GetTeamConfidenceBalanceFactor). An asymmetric player's
+  share of the team's change is scaled by their number of characters, so each team's total is the change for each
+  of its characters, and the update is zero-sum when the teams have as many characters each. The game is started as
+  the base subtype, so the change is computed with the base subtype's matchmaking config.
 
   Elo.OnGameEnded deduplicates team lists by AccountId before computing ratings (proxy slots share the
   controlling player's account ID and would otherwise skew averages).

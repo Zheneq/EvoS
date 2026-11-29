@@ -580,6 +580,47 @@ public class EloTest(ITestOutputHelper output) : EvosTest(output)
         Assert.Equal(64f, after - before, precision: 3);
     }
 
+    // k averages the confidence factors by character, as the team's Elo and the rewards do. Team A: a player
+    // controlling 3 characters at confidence 0 (factor 1.0) and one at 2 (0.5), so (3 * 1.0 + 0.5) / 4 = 0.875; team B:
+    // 4 players at 2 (0.5). k = 64 * (0.875 + 0.5) / 2 = 44, change = 44 * (1 - 0.5) = 22 for each of B's players.
+    // Averaged by player, A's factor would be 0.75, k 40 and the change 20.
+    [Fact]
+    public void EloChange_PlayerControllingSeveral_ConfidenceWeightedByCharacters()
+    {
+        var now = DateTime.UtcNow;
+        var multiCharPlayer = MakePlayer(1, "Multi", 1500f, 0);
+        PersistedAccountData[] others = Enumerable.Range(2, 5)
+            .Select(id => MakePlayer(id, $"P{id}", 1500f, 2))
+            .ToArray();
+        PersistedAccountData[] allPlayers = [multiCharPlayer, ..others];
+        Dictionary<long, float> before = allPlayers.ToDictionary(p => p.AccountId, GetElo);
+
+        Elo.OnGameEnded(
+            MakeGameInfo(GameType.PvP),
+            MakeSummary(
+                GameResult.TeamAWon,
+                [..Actors(multiCharPlayer.AccountId, 3), others[0].AccountId],
+                others.Skip(1).Select(p => p.AccountId).ToArray()),
+            [MakeMatchPlayerDataWithChars(multiCharPlayer, 3), ..others.Select(MakeMatchPlayerData)],
+            DefaultConf(),
+            now,
+            id => allPlayers.Single(p => p.AccountId == id),
+            // A recent match in each player's role, so that no confidence changes
+            id => [MakeMatch(GameType.PvP, now - TimeSpan.FromHours(1), numControlledCharacters: id == multiCharPlayer.AccountId ? 3 : 1)],
+            _ => { });
+
+        Assert.All(others.Skip(1), p => Assert.Equal(-22f, GetElo(p) - before[p.AccountId], precision: 3));
+        // A's 4 characters share 4 * 22, by factor: 3 * 1.0 / 0.875 and 0.5 / 0.875 of 22
+        Assert.Equal(22f * 3 / 0.875f, GetElo(multiCharPlayer) - before[multiCharPlayer.AccountId], precision: 3);
+        Assert.Equal(22f * 0.5f / 0.875f, GetElo(others[0]) - before[others[0].AccountId], precision: 3);
+
+        static float GetElo(PersistedAccountData player)
+        {
+            player.ExperienceComponent.EloValues.GetElo(EloKey, out float elo, out _);
+            return elo;
+        }
+    }
+
     // --- InitElo ---
 
     [Fact]

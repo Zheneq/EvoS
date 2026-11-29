@@ -148,10 +148,24 @@ public static class Elo
         return Math.Max(1, gameSummary.PlayerGameSummaryList.Count(pgs => pgs.AccountId == accountId));
     }
 
+    // The team's average of a value of its players, each counted once for each character they control. Every team
+    // average here is one of these, so that a player controlling several characters weighs as much in each.
+    private static float GetTeamAverage(List<MatchPlayerData> team, Func<MatchPlayerData, float> value)
+    {
+        return team.Sum(p => value(p) * p.NumControlledCharacters) / team.Sum(p => p.NumControlledCharacters);
+    }
+
     public static float GetTeamElo(List<MatchPlayerData> team)
     {
-        return team.Select(p => p.GetElo() * p.NumControlledCharacters).Sum()
-               / team.Select(p => p.NumControlledCharacters).Sum();
+        return GetTeamAverage(team, p => p.GetElo());
+    }
+
+    private static float GetTeamConfidenceFactor(
+        List<MatchPlayerData> team,
+        Dictionary<long, int> confidenceLevels,
+        MatchmakingConfiguration conf)
+    {
+        return GetTeamAverage(team, p => GetEloConfidenceFactor(confidenceLevels[p.AccountId], conf));
     }
 
     private static float GetEloChange(
@@ -161,8 +175,8 @@ public static class Elo
         MatchmakingConfiguration conf,
         int result)
     {
-        float k = conf.EloBasePot * (teamA.Select(p => GetEloConfidenceFactor(confidenceLevels[p.AccountId], conf)).Sum() / (2 * teamA.Count) +
-                                  teamB.Select(p => GetEloConfidenceFactor(confidenceLevels[p.AccountId], conf)).Sum() / (2 * teamB.Count));
+        float k = conf.EloBasePot * (GetTeamConfidenceFactor(teamA, confidenceLevels, conf)
+                                     + GetTeamConfidenceFactor(teamB, confidenceLevels, conf)) / 2;
         return k * (result - GetPrediction(teamA, teamB));
     }
 
@@ -218,12 +232,13 @@ public static class Elo
         }
     }
 
+    // Each player's share is scaled by their confidence factor and the number of characters they control, so the
+    // team's total is eloDelta for each of its characters
     private static void AwardEloTeam(List<MatchPlayerData> team, Dictionary<long, int> confidenceLevels, MatchmakingConfiguration conf, float eloDelta, IAccountProvider accountProvider, IAccountUpdater accountUpdater)
     {
         float Factor(MatchPlayerData data) => GetEloConfidenceFactor(confidenceLevels[data.AccountId], conf);
 
-        float avgConf = team.Select(p => Factor(p) * p.NumControlledCharacters).Sum()
-                        / team.Select(p => p.NumControlledCharacters).Sum();
+        float avgConf = GetTeamConfidenceFactor(team, confidenceLevels, conf);
         foreach (MatchPlayerData data in team)
         {
             AwardElo(data, data.EloKey, eloDelta * Factor(data) * data.NumControlledCharacters / avgConf, accountProvider, accountUpdater);

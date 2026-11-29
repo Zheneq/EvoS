@@ -79,7 +79,12 @@ Elo, and apply queue penalties (dodging, leaving) and priorities.
    (`RemoveGroupFromQueue`), and a match start (`TryTakeGroups`, before the game is created).
    The client clears its queue state only on this notification or a lobby disconnect.
 4. Post-game: `MatchmakingQueue.OnGameEnded` → `Elo.OnGameEnded` updates per-character and
-   composite Elo values (`ELOKeyComponent` / `EloValues` in Framework).
+   composite Elo values (`ELOKeyComponent` / `EloValues` in Framework). Every team average in
+   the update counts a player once for each character they control (`Elo.GetTeamAverage`): the
+   team's Elo, and its confidence factor in the size of the change and in each player's share of
+   it. `MatchmakerRanked`'s confidence balance of a match counts levels the same way. A player
+   controlling several characters (asymmetric sub types, `AsymmetricSubType.cs`) weighs as much
+   as that many players; with one character each, these are plain averages.
 
 ## Waiting time in ranked scoring
 

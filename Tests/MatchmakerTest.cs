@@ -343,6 +343,29 @@ public class MatchmakerTest : EvosTest
         return matchmaker;
     }
 
+    // Confidence levels are compared by character: a player controlling 3 characters and one more against 4 players,
+    // all at the same level, are balanced. Counted by player, the sums would be 4 and 8, and the factor 0.
+    [Fact]
+    public void TeamConfidenceBalance_PlayerControllingSeveral_CountedByCharacters()
+    {
+        AccountDao dao = AccountDaoWith(Enumerable.Range(1, 6).ToDictionary(
+            id => (long)id,
+            id => MakeAccount(id, $"P{id}", 1500, 2)));
+        DateTime now = DateTime.UtcNow;
+        List<Matchmaker.MatchmakingGroup> teamA =
+        [
+            new(1, [new QueuePlayerData(1, EloKey, null, 1, 3)], now),
+            new(2, Players([2]), now),
+        ];
+        List<Matchmaker.MatchmakingGroup> teamB = Enumerable.Range(3, 4)
+            .Select(id => new Matchmaker.MatchmakingGroup(id, Players([id]), now))
+            .ToList();
+
+        float factor = MatchmakerRanked.GetTeamConfidenceBalanceFactor(new Matchmaker.Match(dao, teamA, teamB));
+
+        Assert.Equal(1f, factor);
+    }
+
     // Lets any match through and zeroes every weight, so the score consists of waiting time factors alone
     private static MatchmakingConfiguration WaitingTimeOnlyConfiguration()
     {

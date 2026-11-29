@@ -204,11 +204,19 @@ public class MatchmakerRanked : MatchmakerBase
         return 1 - Math.Min(totalBlocks * 0.125f, 1);
     }
 
-    private float GetTeamConfidenceBalanceFactor(Match match)
+    // Internal for MatchmakerTest
+    internal static float GetTeamConfidenceBalanceFactor(Match match)
     {
-        int diff = Math.Abs(match.TeamA.MatchPlayerDatas.Values.Select(data => data.GetEloConfidenceLevel()).Sum()
-                            - match.TeamB.MatchPlayerDatas.Values.Select(data => data.GetEloConfidenceLevel()).Sum());
+        int diff = Math.Abs(GetTeamConfidence(match.TeamA) - GetTeamConfidence(match.TeamB));
         return 1 - Cap(diff * 0.33f);
+    }
+
+    // A player's confidence level is counted once for each character they control, as their Elo is in the team's
+    // (Elo.GetTeamElo). The teams have as many characters each, so their sums compare as averages would.
+    // TODO reuse Elo.cs implementation
+    private static int GetTeamConfidence(Match.Team team)
+    {
+        return team.MatchPlayerDatas.Values.Sum(data => data.GetEloConfidenceLevel() * data.NumControlledCharacters);
     }
 
     private float GetAsymmetricFactor(Match match)
