@@ -21,7 +21,13 @@ namespace EvoS.Framework.DataAccess.Mongo
                 .Descending(entry => entry.Data.CreateDate)),
             new CreateIndexModel<MatchHistoryDao.MatchEntry>(Builders<MatchHistoryDao.MatchEntry>.IndexKeys
                 .Ascending(entry => entry.AccountId)
-                .Ascending(entry => entry.Data.GameServerProcessCode)))
+                .Ascending(entry => entry.Data.GameServerProcessCode)),
+            // FindBySubType: walks the sub type's matches of the account, newest first, from its start time on
+            new CreateIndexModel<MatchHistoryDao.MatchEntry>(Builders<MatchHistoryDao.MatchEntry>.IndexKeys
+                .Ascending(entry => entry.AccountId)
+                .Ascending(entry => entry.Data.MatchComponent.GameType)
+                .Ascending(entry => entry.Data.MatchComponent.SubTypeLocTag)
+                .Descending(entry => entry.Data.CreateDate)))
         {
         }
 
@@ -41,6 +47,7 @@ namespace EvoS.Framework.DataAccess.Mongo
                     f.Eq(e => e.AccountId, query.AccountId),
                     f.Eq(e => e.Data.MatchComponent.GameType, query.GameType),
                     f.Eq(e => e.Data.MatchComponent.SubTypeLocTag, query.SubType),
+                    f.Gte(e => e.Data.CreateDate, query.Since),
                     ControlledCharacters(query.NumControlledCharacters)))
                 .SortByDescending(e => e.Data.CreateDate)
                 .Limit(query.Limit)

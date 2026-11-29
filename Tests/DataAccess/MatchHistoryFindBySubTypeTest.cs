@@ -60,10 +60,16 @@ public class MatchHistoryFindBySubTypeTest(ITestOutputHelper output) : EvosTest(
         };
     }
 
-    private static List<string> Find(MatchHistoryDao dao, long accountId, int numControlledCharacters, int limit = 10)
+    // since: none if null
+    private static List<string> Find(
+        MatchHistoryDao dao,
+        long accountId,
+        int numControlledCharacters,
+        int limit = 10,
+        DateTime? since = null)
     {
         return dao.FindBySubType(new MatchHistoryDao.SubTypeQuery(
-                accountId, GameType.PvP, SubType, numControlledCharacters, limit))
+                accountId, GameType.PvP, SubType, numControlledCharacters, since ?? DateTime.MinValue, limit))
             .Select(match => match.GameServerProcessCode)
             .ToList();
     }
@@ -100,6 +106,18 @@ public class MatchHistoryFindBySubTypeTest(ITestOutputHelper output) : EvosTest(
         dao.Save([Match(accountId, "oldest", 0), Match(accountId, "middle", 1), Match(accountId, "newest", 2)]);
 
         Assert.Equal(["newest", "middle"], Find(dao, accountId, 1, limit: 2));
+    }
+
+    // Created at the start time or later
+    [Theory]
+    [MemberData(nameof(Daos))]
+    public void FindBySubType_CreatedBeforeSince_LeftOut(string kind)
+    {
+        MatchHistoryDao dao = MakeDao(kind);
+        long accountId = TestIds.Next();
+        dao.Save([Match(accountId, "oldest", 0), Match(accountId, "middle", 1), Match(accountId, "newest", 2)]);
+
+        Assert.Equal(["newest", "middle"], Find(dao, accountId, 1, since: Start.AddHours(1)));
     }
 
     // What it is for: the latest matches of any kind (Find) can leave out every match of a role played rarely

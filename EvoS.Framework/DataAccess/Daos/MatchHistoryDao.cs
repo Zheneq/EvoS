@@ -18,8 +18,10 @@ namespace EvoS.Framework.DataAccess.Daos
         /// The account's matches of the game type and sub type (as recorded:
         /// <see cref="MatchComponent.SubTypeLocTag"/>) in which it controlled
         /// <see cref="SubTypeQuery.NumControlledCharacters"/> characters
-        /// (<see cref="CountControlledCharacters"/>), newest first, at most <see cref="SubTypeQuery.Limit"/>. Unlike
-        /// <see cref="Find(long)"/>, not limited to the latest matches of any kind.
+        /// (<see cref="CountControlledCharacters"/>), created at <see cref="SubTypeQuery.Since"/> or later
+        /// (<see cref="PersistedCharacterMatchData.CreateDate"/>), newest first, at most
+        /// <see cref="SubTypeQuery.Limit"/>. Unlike <see cref="Find(long)"/>, not limited to the latest matches of any
+        /// kind.
         /// </summary>
         public List<PersistedCharacterMatchData> FindBySubType(SubTypeQuery query);
 
@@ -28,6 +30,7 @@ namespace EvoS.Framework.DataAccess.Daos
             GameType GameType,
             string SubType,
             int NumControlledCharacters,
+            DateTime Since,
             int Limit);
 
         /// <summary>

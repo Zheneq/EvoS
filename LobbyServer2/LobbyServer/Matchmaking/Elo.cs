@@ -92,13 +92,21 @@ public static class Elo
         // recorded as its base subtype), controlling as many characters. Otherwise playing one role would build up
         // the confidence of another. Counted from the game summary, not player.NumControlledCharacters, which leaves
         // out the bots a ControlAllBots sub type gives the player. Asked for by role, so that a role played rarely is
-        // found however many other matches came after; filtered here as well.
+        // found however many other matches came after, and only as far back as the longest retention step
+        // (GetOldestMatchTime); filtered here as well.
+        DateTime oldestMatchTime = GetOldestMatchTime(conf, now);
         List<PersistedCharacterMatchData> matches = matchHistoryProvider(new MatchHistoryDao.SubTypeQuery(
-                player.AccountId, gameType, subType, numControlledCharacters, GetHistoryLimit(conf)))
+                player.AccountId,
+                gameType,
+                subType,
+                numControlledCharacters,
+                GetHistorySince(oldestMatchTime),
+                GetHistoryLimit(conf)))
             .Where(m => processCode is null || m.GameServerProcessCode != processCode)
             .Where(m => m.MatchComponent.GameType == gameType
                         && m.MatchComponent.SubTypeLocTag == subType
-                        && MatchHistoryDao.CountControlledCharacters(m.MatchComponent) == numControlledCharacters)
+                        && MatchHistoryDao.CountControlledCharacters(m.MatchComponent) == numControlledCharacters
+                        && m.MatchComponent.MatchTime >= oldestMatchTime)
             .ToList();
         PersistedCharacterMatchData lastMatch = matches.FirstOrDefault();
 
@@ -143,6 +151,22 @@ public static class Elo
     internal static int GetHistoryLimit(MatchmakingConfiguration conf)
     {
         return Math.Max(1, conf.EloConfidenceUpgrade.DefaultIfEmpty(0).Max()) + 1;
+    }
+
+    // The matches UpdateConfidence looks at ended no longer ago than the longest retention step. One older would only
+    // decay the level by every step; instead, a role last played before then counts as never played, which resets
+    // the level (the same with the default steps and levels), and the history is not searched further back. Nothing
+    // is too old if there are no steps.
+    internal static DateTime GetOldestMatchTime(MatchmakingConfiguration conf, DateTime now)
+    {
+        return conf.EloConfidenceRetention.Count == 0 ? DateTime.MinValue : now - conf.EloConfidenceRetention.Max();
+    }
+
+    // The history is searched by when a match was created, the date it is indexed by. A match is created before it
+    // ends, and its creation date is saved with no time zone, so it can be read hours off: a day earlier covers both.
+    internal static DateTime GetHistorySince(DateTime oldestMatchTime)
+    {
+        return oldestMatchTime == DateTime.MinValue ? DateTime.MinValue : oldestMatchTime - TimeSpan.FromDays(1);
     }
 
     // As the match's history entry counts them (MatchHistoryDao.CountControlledCharacters): one actor for each of the

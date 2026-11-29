@@ -298,10 +298,10 @@ public class EloTest(ITestOutputHelper output) : EvosTest(output)
     }
 
     [Fact]
-    public void Confidence_OldMatch_Decays()
+    public void Confidence_OldMatch_ResetsAsNeverPlayed()
     {
-        // Player at confidence=1; last match was 200 days ago (>EloConfidenceRetention[2]=180d)
-        // → decay delta=-2 → level becomes max(0, 1-2) = 0
+        // Player at confidence=1; last match was 200 days ago, before the longest retention step (180d): the role
+        // counts as never played → reset to 0 (decaying by every step, -2, would have ended at 0 too)
         var now = DateTime.UtcNow;
         var p1 = MakePlayer(1, "P1", 1500f, 1);
         var p2 = MakePlayer(2, "P2", 1500f, 1);
@@ -333,7 +333,8 @@ public class EloTest(ITestOutputHelper output) : EvosTest(output)
     public void Confidence_RatedGameInHistory_NotThePreviousMatch()
     {
         // Game saves the match to the history before it is rated. Player at confidence=2; the match before this one
-        // was 200 days ago → decay delta=-2 → level becomes 0
+        // was 200 days ago, before the longest retention step → the role counts as never played → level becomes 0.
+        // Taken as the previous match, the game being rated would have kept it at 2.
         var now = DateTime.UtcNow;
         var p1 = MakePlayer(1, "P1", 1500f, 2);
         var p2 = MakePlayer(2, "P2", 1500f, 0);
@@ -389,7 +390,8 @@ public class EloTest(ITestOutputHelper output) : EvosTest(output)
     [Fact]
     public void Confidence_ChangedByTheGame_ScalesItsReward()
     {
-        // 1v1 at 1500, both at confidence=2 (factor 0.5). P1's previous match was 200 days ago → level 0 (factor 1.0),
+        // 1v1 at 1500, both at confidence=2 (factor 0.5). P1's previous match was 200 days ago, before the longest
+        // retention step → level 0 (factor 1.0),
         // P2's an hour ago → stays 2. k = 64 * (1.0/2 + 0.5/2) = 48 → P1 wins 48 * 0.5 = 24, not 16 at the old level
         var now = DateTime.UtcNow;
         var p1 = MakePlayer(1, "P1", 1500f, 2);
@@ -623,11 +625,13 @@ public class EloTest(ITestOutputHelper output) : EvosTest(output)
     }
 
     // The match history is asked for each player's role (MatchHistoryDao.FindBySubType), so that a role played rarely
-    // is found behind any number of other matches; and for enough matches to settle an upgrade to any level: the
-    // highest of DefaultConf asks for 25, and the game being rated is among them
+    // is found behind any number of other matches; for matches created since a day before the longest retention step
+    // (180 days in DefaultConf); and for enough of them to settle an upgrade to any level: the highest of DefaultConf
+    // asks for 25, and the game being rated is among them
     [Fact]
     public void Confidence_HistoryAskedForEachPlayersRole()
     {
+        var now = new DateTime(2026, 11, 29, 12, 0, 0, DateTimeKind.Utc);
         var multiCharPlayer = MakePlayer(1, "Multi", 1500f, 0);
         var opponent = MakePlayer(2, "Opp", 1500f, 0);
         var allPlayers = new[] { multiCharPlayer, opponent }.ToDictionary(p => p.AccountId);
@@ -638,7 +642,7 @@ public class EloTest(ITestOutputHelper output) : EvosTest(output)
             MakeSummary(GameResult.TeamAWon, Actors(multiCharPlayer.AccountId, 2), [opponent.AccountId]),
             [MakeMatchPlayerDataWithChars(multiCharPlayer, 2), MakeMatchPlayerData(opponent)],
             DefaultConf(),
-            DateTime.UtcNow,
+            now,
             id => allPlayers[id],
             query =>
             {
@@ -647,13 +651,45 @@ public class EloTest(ITestOutputHelper output) : EvosTest(output)
             },
             _ => { });
 
-        Assert.Equal(26, Elo.GetHistoryLimit(DefaultConf()));
+        DateTime since = now - TimeSpan.FromDays(181);
         Assert.Equal(
             [
-                new MatchHistoryDao.SubTypeQuery(multiCharPlayer.AccountId, GameType.PvP, SubType, 2, 26),
-                new MatchHistoryDao.SubTypeQuery(opponent.AccountId, GameType.PvP, SubType, 1, 26),
+                new MatchHistoryDao.SubTypeQuery(multiCharPlayer.AccountId, GameType.PvP, SubType, 2, since, 26),
+                new MatchHistoryDao.SubTypeQuery(opponent.AccountId, GameType.PvP, SubType, 1, since, 26),
             ],
             queries);
+    }
+
+    // How far back the history is looked at comes from the retention steps: with a longest step of 400 days, a match
+    // 300 days ago is found and decays the level by one step (it is past the 90-day one), where with DefaultConf's
+    // 180 days the role would count as never played (Confidence_OldMatch_ResetsAsNeverPlayed)
+    [Fact]
+    public void Confidence_LongerRetention_OlderMatchesLookedAt()
+    {
+        var now = new DateTime(2026, 11, 29, 12, 0, 0, DateTimeKind.Utc);
+        var p1 = MakePlayer(1, "P1", 1500f, 2);
+        var p2 = MakePlayer(2, "P2", 1500f, 0);
+        MatchmakingConfiguration conf = DefaultConf();
+        conf.EloConfidenceRetention = [TimeSpan.FromDays(30), TimeSpan.FromDays(90), TimeSpan.FromDays(400)];
+        List<DateTime> since = [];
+
+        Elo.OnGameEnded(
+            MakeGameInfo(GameType.PvP),
+            MakeSummary(GameResult.TeamAWon, [p1.AccountId], [p2.AccountId]),
+            [MakeMatchPlayerData(p1), MakeMatchPlayerData(p2)],
+            conf,
+            now,
+            id => id == p1.AccountId ? p1 : p2,
+            query =>
+            {
+                since.Add(query.Since);
+                return [MakeMatch(GameType.PvP, now - TimeSpan.FromDays(300))];
+            },
+            _ => { });
+
+        Assert.All(since, s => Assert.Equal(now - TimeSpan.FromDays(401), s));
+        p1.ExperienceComponent.EloValues.GetElo(EloKey, out _, out int cf);
+        Assert.Equal(1, cf);
     }
 
     // --- InitElo ---

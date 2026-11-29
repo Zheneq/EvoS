@@ -59,7 +59,8 @@ namespace EvoS.Framework.DataAccess.Mock
                 .Where(match => match.MatchComponent?.GameType == query.GameType
                                 && match.MatchComponent.SubTypeLocTag == query.SubType
                                 && MatchHistoryDao.CountControlledCharacters(match.MatchComponent)
-                                == query.NumControlledCharacters)
+                                == query.NumControlledCharacters
+                                && match.CreateDate >= query.Since)
                 .OrderByDescending(match => match.CreateDate)
                 .Take(query.Limit)
                 .ToList();

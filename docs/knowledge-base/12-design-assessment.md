@@ -432,7 +432,9 @@ while a player is in a game (plan 29; tournaments review, D5).
   played rarely, an asymmetric one say, could have all its matches behind 100 others and
   was then reset as never played. `Elo.UpdateConfidence` now asks the match history for the
   role (`MatchHistoryDao.FindBySubType`, on the database past the cache), as many matches as
-  an upgrade can need. `MatchHistoryFindBySubTypeTest`, `EloTest`.
+  an upgrade can need, and only as far back as the longest retention step, through an index
+  of its own: a role last played before that counts as never played (doc 05).
+  `MatchHistoryFindBySubTypeTest`, `EloTest`.
 - **`Game.OnGameFinished` missed the ends of games that were not reported** (minor; nothing
   subscribes on this branch; found in the review of 2026-11-28, fixed 2026-11-29). It was
   raised only from `OnGameEnded`, so a cancelled match (`CancelMatch`: a dodge or AFK in the
