@@ -34,7 +34,10 @@ namespace EvoS.Framework.DataAccess.Mongo
                 }
             }
             c = mongo.GetCollection<TEntry>(collectionName, settings);
-            if (init && !indices.IsNullOrEmpty())
+            // On every start, so that an index added to a DAO is created on a collection that exists already. One that
+            // is there is left as it is; one that conflicts with an index there (the same keys under another name or
+            // with other options, or its name taken by other keys) fails the start.
+            if (!indices.IsNullOrEmpty())
             {
                 try
                 {

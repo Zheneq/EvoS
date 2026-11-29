@@ -19,6 +19,14 @@ lookups as the Mongo DAOs do, behind the same cached decorators. They store and 
 instances they are given, as the cached DAOs do. `DB.CreateInMemory()` builds a set of
 its own that shares nothing with `DB.Get()`, for a test that needs isolated data.
 
+Each Mongo DAO names its collection and its indexes (`MongoDao`). The collection is created
+if it is missing, and the indexes on every start, so that an index added to a DAO reaches a
+database that exists already; one that is there is left as it is. One that conflicts with an
+index there (the same keys under another name or with other options, or its name taken by
+other keys) fails the start, as any error creating them does. An index is built before the
+DAO is used, which on a large collection makes the first start after it is added slower.
+`MongoDaoIndexTest`.
+
 `LobbyServices.AddLobbyServices(db)` registers all twelve DAOs in the lobby's container, as
 the instances of the given set (`DB.Get()` when none is given, resolved on first use so that
 building the service collection does not open the database). Classes still call `DB.Get()`

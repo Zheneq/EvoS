@@ -98,10 +98,10 @@ Elo, and apply queue penalties (dodging, leaving) and priorities.
    history is looked at. The database is searched by creation date, a day further back
    (`Elo.GetHistorySince`, no earlier than the earliest date): a match is created before it
    ends, and its creation date is saved with no time zone, which Mongo reads as the server's
-   local time. The
-   Mongo DAO has an index for it (account, game type, sub type, creation date), so the query
-   walks only that sub type's matches of the account within the window. The cached DAO passes
-   it to the database: its cache holds only the latest 100.
+   local time. The Mongo DAO has an index for it (account, game type, sub type, creation
+   date; created when the lobby starts, doc 07), so the query walks only that sub type's
+   matches of the account within the window. The cached DAO passes it to the database: its
+   cache holds only the latest 100.
 
 ## Waiting time in ranked scoring
 

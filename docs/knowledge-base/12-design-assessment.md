@@ -438,6 +438,12 @@ while a player is in a game (plan 29; tournaments review, D5).
   before) overflowed the window's dates and failed every Elo update; it now has the whole
   history looked at (found in the review of 2026-11-29 and fixed the same day).
   `MatchHistoryFindBySubTypeTest`, `EloTest`.
+- **An index added to a Mongo DAO never reached an existing database** (minor; found in the
+  review of 2026-11-29, fixed the same day). `MongoDao` created a DAO's indexes only along
+  with its collection, so the match history's index for `FindBySubType` was missing wherever
+  the collection existed already, and each confidence query, under the Elo lock, read every
+  match of the account in the window. The indexes are now created on every start, and one
+  that conflicts with an index there fails it (doc 07). `MongoDaoIndexTest`.
 - **`Game.OnGameFinished` missed the ends of games that were not reported** (minor; nothing
   subscribes on this branch; found in the review of 2026-11-28, fixed 2026-11-29). It was
   raised only from `OnGameEnded`, so a cancelled match (`CancelMatch`: a dodge or AFK in the
