@@ -178,26 +178,9 @@ namespace CentralServer.LobbyServer.Matchmaking
             // Penalties and blocks are also checked in HandleJoinMatchmakingQueueRequest for a proper response payload,
             // but this is the only choke point for every path into the queue (e.g. group ready-up, where a member's
             // ready state can predate their block).
-            foreach (long member in group.Members)
+            if (RefuseBlockedGroup(group, gameType))
             {
-                LocalizationPayload penalty = _penalties.CheckQueuePenalties(member, gameType, group.Leader);
-                if (penalty is not null)
-                {
-                    _notifier.SendSystemMessage(group.Leader, penalty);
-                    _notifier.BroadcastRefreshGroup(group.Leader, true);
-                    return false;
-                }
-            }
-            foreach (long member in group.Members)
-            {
-                string blockReason = _availability.GetBlockReason(member, DisableFlags.Games);
-                if (blockReason is not null)
-                {
-                    string blocked = member == group.Leader ? "You" : _accounts.GetAccount(member)?.Handle ?? "A group member";
-                    _notifier.SendSystemMessage(group.Leader, $"{blocked} cannot join queue due to {blockReason}.");
-                    _notifier.BroadcastRefreshGroup(group.Leader, true);
-                    return false;
-                }
+                return false;
             }
 
             // Add player to the queue
@@ -205,11 +188,20 @@ namespace CentralServer.LobbyServer.Matchmaking
 
             // A block or a queue block stored after the checks above may have had its unqueue (GamesBlocked,
             // QueueBlockApplied) run before the add, finding nothing to take out. It is stored before its unqueue
-            // runs, so it is found now. The group leaves the queue as it would have on the unqueue.
+            // runs, so it is found now. The group leaves the queue as it would have on the unqueue, and is refused
+            // as by the checks above. Any queue priority it requeued with is used up by then
+            // (MatchmakingQueue.AddGroup), which is accepted: a credit lasts minutes, and the blocked player cannot
+            // queue anyway.
             if (added && group.Members.Any(member => IsBlockedFromMatch(member, gameType)))
             {
                 log.Info($"A member of group {group.GroupId} was blocked while it joined the {gameType} queue");
                 queue.RemoveGroup(group.GroupId);
+                // The block can be gone again by now: no one is told why then, but no one waits ready either.
+                // But if it is not, RefuseBlockedGroup notifies everyone itself.
+                if (!RefuseBlockedGroup(group, gameType))
+                {
+                    _notifier.BroadcastRefreshGroup(group.Leader, true);
+                }
                 return false;
             }
 
@@ -241,6 +233,34 @@ namespace CentralServer.LobbyServer.Matchmaking
             }
 
             return added;
+        }
+
+        // Whether a member has a queue penalty or is blocked from games. If so, tells the leader why and resets the
+        // group's ready state, so that its members do not wait ready for a queue they are not in.
+        private bool RefuseBlockedGroup(GroupInfo group, GameType gameType)
+        {
+            foreach (long member in group.Members)
+            {
+                LocalizationPayload penalty = _penalties.CheckQueuePenalties(member, gameType, group.Leader);
+                if (penalty is not null)
+                {
+                    _notifier.SendSystemMessage(group.Leader, penalty);
+                    _notifier.BroadcastRefreshGroup(group.Leader, true);
+                    return true;
+                }
+            }
+            foreach (long member in group.Members)
+            {
+                string blockReason = _availability.GetBlockReason(member, DisableFlags.Games);
+                if (blockReason is not null)
+                {
+                    string blocked = member == group.Leader ? "You" : _accounts.GetAccount(member)?.Handle ?? "A group member";
+                    _notifier.SendSystemMessage(group.Leader, $"{blocked} cannot join queue due to {blockReason}.");
+                    _notifier.BroadcastRefreshGroup(group.Leader, true);
+                    return true;
+                }
+            }
+            return false;
         }
 
         public bool RemoveGroupFromQueue(GroupInfo group, bool suppressWarnings = false)

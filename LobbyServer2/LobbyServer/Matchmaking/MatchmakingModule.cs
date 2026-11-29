@@ -107,8 +107,10 @@ public class MatchmakingModule : ILobbyModule
             }
 
             _groupRegistry.SetReady(_conn.AccountId, true);
-            _matchmakingManager.AddGroupToQueue(group);
-            _conn.Send(new JoinMatchmakingQueueResponse { Success = true, ResponseId = request.RequestId });
+            // The add can still be refused: a member blocked or penalized since the checks above (the leader is told
+            // why in chat), or a group queued already. A client told it succeeded would believe it is queued.
+            bool queued = _matchmakingManager.AddGroupToQueue(group);
+            _conn.Send(new JoinMatchmakingQueueResponse { Success = queued, ResponseId = request.RequestId });
         }
         catch (Exception e)
         {

@@ -5,6 +5,7 @@ using EvoS.Framework.Constants.Enums;
 using EvoS.Framework.DataAccess;
 using EvoS.Framework.Network.NetworkMessages;
 using EvoS.Framework.Network.Static;
+using Moq;
 using Tests.Lib;
 using Xunit.Abstractions;
 
@@ -241,6 +242,32 @@ public class MatchmakingModuleTest : EvosTest
     {
         Assert.Null(MatchmakingManager.GetQueue(GameType.Practice));
         Assert.NotNull(MatchmakingManager.GetQueue(GameType.PvP));
+    }
+
+    // The manager can still refuse the group once the handler's checks pass (a member blocked meanwhile, or the group
+    // queued already): the client is told it failed, not that it is waiting for a game
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void JoinMatchmakingQueue_RespondsWhetherTheGroupWasQueued(bool queued)
+    {
+        long accountId = TestIds.Next();
+        _lobby.Groups.CreateGroup(accountId);
+        Mock<IMatchmakingManager> matchmaking = new();
+        matchmaking.Setup(m => m.GetQueue(GameType.PvP)).Returns(_lobby.Matchmaking.GetQueue(GameType.PvP));
+        matchmaking.Setup(m => m.AddGroupToQueue(It.IsAny<GroupInfo>())).Returns(queued);
+        RecordingClientConnection conn = _lobby.Connect(accountId);
+        MatchmakingModule module = new(conn, _lobby.Sessions, _lobby.Groups, matchmaking.Object, _lobby.Penalties,
+            _lobby.Availability);
+        CapturingRegistry registry = new();
+        module.Register(registry);
+
+        registry.Dispatch(new JoinMatchmakingQueueRequest { GameType = GameType.PvP, RequestId = 9 });
+
+        matchmaking.Verify(m => m.AddGroupToQueue(It.Is<GroupInfo>(g => g.Leader == accountId)), Times.Once);
+        var response = Assert.IsType<JoinMatchmakingQueueResponse>(Assert.Single(conn.Sent));
+        Assert.Equal(queued, response.Success);
+        Assert.Equal(9, response.ResponseId);
     }
 
     // ---- Blocked from games (GameTypeAvailabilityManager) ----

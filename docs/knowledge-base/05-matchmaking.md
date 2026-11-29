@@ -190,9 +190,11 @@ that throws is logged, and the block stays set), and `MatchmakingManager` handle
 does a queue penalty block. A block that lands while `AddGroupToQueue` is running, after its
 checks, can have its unqueue run before the group is added, finding nothing to remove; so
 `AddGroupToQueue` checks every member again after the add (blocked from games or queue-blocked,
-telling no one) and, if one is, takes the group out as the unqueue would have. The block is
-stored before its unqueue runs, so one the unqueue missed is found then. Queue penalty blocks
-are handled the same way.
+telling no one) and, if one is, takes the group out as the unqueue would have, then refuses it
+as its checks before the add do: the leader is told why and the group's ready state is reset,
+and the join request gets a failure. The block is stored before its unqueue runs, so one the
+unqueue missed is found then. Queue penalty blocks are handled the same way. A queue priority
+credit the group requeued with is used up by then, which is accepted.
 
 A match is checked just before its groups are taken from the queue
 (`MatchmakingQueue.TryTakeGroups`): a player blocked from games, or with a queue penalty block,

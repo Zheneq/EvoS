@@ -132,12 +132,18 @@ public class MatchmakingManagerTest : EvosTest
     }
 
     // A queue block stored after the checks, its unqueue run before the add and finding nothing (not raised here): the
-    // group is added, then found blocked and taken out, its members told as on the unqueue, not that it was queued. A
-    // block from games is found the same way (IsBlockedFromMatch_GamesBlockOrQueueBlockForTheGameType).
+    // group is added, then found blocked and taken out, its members told as on the unqueue, not that it was queued, and
+    // the leader told why, as by the checks before the add. A block from games is found the same way
+    // (IsBlockedFromMatch_GamesBlockOrQueueBlockForTheGameType).
     [Fact]
-    public void AddGroupToQueue_MemberBlockedWhileAdded_LeavesQueue()
+    public void AddGroupToQueue_MemberBlockedWhileAdded_LeavesQueueAndLeaderToldWhy()
     {
         GroupInfo group = MakeGroup(A, B);
+        LocalizationPayload blocked = LocalizationPayload.Create("QueueDodgerPenaltyAppliedToGroupmate", "Matchmaking");
+        // None at the checks before the add, then the one stored meanwhile
+        _penalties.SetupSequence(penalties => penalties.CheckQueuePenalties(B, GameType.PvP, A))
+            .Returns((LocalizationPayload)null!)
+            .Returns(blocked);
         _penalties.Setup(penalties => penalties.IsBlockedFromQueue(B, GameType.PvP)).Returns(true);
 
         Assert.False(_matchmaking.AddGroupToQueue(group));
@@ -150,6 +156,23 @@ public class MatchmakingManagerTest : EvosTest
             Assert.Null(assignment.MatchmakingQueueInfo);
             Assert.Empty(SentTo<MatchmakingQueueToPlayersNotification>(member));
         }
+        Assert.Equal(new[] { (A, blocked) }, _notifier.SystemMessages);
+        Assert.Contains((A, true), _notifier.GroupRefreshes);
+    }
+
+    // The block found after the add is lifted again before the leader can be told why: the group is out of the queue,
+    // so its ready state is reset all the same
+    [Fact]
+    public void AddGroupToQueue_MemberBlockedWhileAddedThenUnblocked_ReadyStateReset()
+    {
+        GroupInfo group = MakeGroup(A, B);
+        _penalties.Setup(penalties => penalties.IsBlockedFromQueue(B, GameType.PvP)).Returns(true);
+
+        Assert.False(_matchmaking.AddGroupToQueue(group));
+
+        Assert.False(_matchmaking.IsQueued(group));
+        Assert.Empty(_notifier.SystemMessages);
+        Assert.Contains((A, true), _notifier.GroupRefreshes);
     }
 
     // The leader's block or a member's. Group ready-up goes through this check: a member's ready state can predate

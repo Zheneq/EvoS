@@ -15,8 +15,9 @@ public interface IMatchmakingManager
     /// <summary>
     /// Queues the group for its <see cref="GroupInfo.SelectedGameType"/>, the one its sub types are filtered for.
     /// False if it is not queued: a member has a queue penalty or is blocked from games, there is no queue for the game
-    /// type (these reset the group's ready state), it is queued already, or a member was blocked while it was being
-    /// added (it leaves the queue then, as on the block's unqueue).
+    /// type, or a member was blocked while it was being added (it leaves the queue then, as on the block's unqueue);
+    /// these reset the group's ready state, and the leader is told of a penalty or a block. False too if it is queued
+    /// already.
     /// </summary>
     bool AddGroupToQueue(GroupInfo group);
     bool RemoveGroupFromQueue(GroupInfo group, bool suppressWarnings = false);

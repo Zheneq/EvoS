@@ -449,7 +449,11 @@ while a player is in a game (plan 29; tournaments review, D5).
   checks every member again after the add, telling no one, and takes the group out as the
   unqueue would have; the block is stored before its unqueue runs, so one the unqueue
   missed is found. A match taken from the queue is checked the same way (above).
-  `MatchmakingManagerTest`.
+  `MatchmakingManagerTest`. Until 2026-11-29 a group taken out this way was not refused
+  like one the checks before the add caught: its leader was not told why, its ready state
+  was not reset, and the join request still got a success, so the client believed it was
+  queued. It is now (`MatchmakingManagerTest`, `MatchmakingModuleTest`); a queue priority
+  credit the group requeued with is still used up, which is accepted.
 - **A failing `OnSessionStarted` handler failed the login** (minor; found in the review of
   2026-11-26, fixed 2026-11-27). The event was raised with a plain `Invoke` after the session
   was registered, so a handler that threw left the player registered while their login
