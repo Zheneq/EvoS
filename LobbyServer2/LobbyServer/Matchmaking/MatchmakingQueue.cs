@@ -461,9 +461,12 @@ namespace CentralServer.LobbyServer.Matchmaking
         // queue block, or one of the groups has left the queue. One by one, a group that had left would be found
         // after the ones before it had left the queue and been told so. A block or a queue block is stored before
         // its unqueue (GamesBlocked, QueueBlockApplied) takes the player's group out, so one stored before the check
-        // stops the match, whether that has happened yet or not. One stored after the check is unqueued before the
-        // groups are taken, which stops the match too, or after it, which counts as a game the player is already in.
-        // So the check needs no lock, and the accounts it reads are not read under one.
+        // stops the match, whether that has happened yet or not, and so does one whose unqueue takes the group out
+        // before the groups are taken. So the check needs no lock, and the accounts it reads are not read under one.
+        // One whose unqueue comes after the take finds nothing to take out, and the player is put into the match.
+        // Until the game has them join it (PvpGame.StartGameAsync, JoinGame, on this thread with nothing awaited
+        // before it) they are neither queued nor in a game, so whoever set the block cannot see the match they are
+        // about to play: it has to allow for that (doc 05, "Per-player blocks").
         private bool TryTakeGroups(Matchmaker.Match match, GameSubType subType)
         {
             QueuePlayerData blocked = match.Groups

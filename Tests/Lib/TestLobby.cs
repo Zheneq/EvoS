@@ -41,7 +41,14 @@ public sealed class TestLobby
     /// </summary>
     public IClientNotifier Notifier { get; } = ClientNotifier.Ambient;
 
-    /// <summary>The per-player blocks, of this lobby only: no other test sees a block a test sets.</summary>
+    /// <summary>
+    /// The per-player blocks, of this lobby only: no other test sees a block a test sets. Only the modules this lobby
+    /// builds ask it. <see cref="Matchmaking"/>, the shared static manager, has a block manager of its own that no
+    /// test reaches, so a block set here neither keeps a group out of the queue (<c>AddGroupToQueue</c>,
+    /// <c>TryTakeGroups</c>) nor takes a queued one out (<c>GamesBlocked</c>). A test of those builds a matchmaking
+    /// manager of its own with the block manager it blocks through, as <c>MatchmakingManagerTest</c> does. Until the
+    /// per-test graph (doc 12, Stage 3c), which shares one block manager as the server does.
+    /// </summary>
     public GameTypeAvailabilityManager Availability { get; } = new(ClientNotifier.Ambient);
 
     public RecordingClientConnection Connect(long accountId, string? userName = null)

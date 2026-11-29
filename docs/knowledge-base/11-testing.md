@@ -24,7 +24,12 @@
   modules (one factory per module) and `LobbyServerProtocol` (`Protocol`), and reach the
   managers (`Sessions`, `Groups`, `Servers`, `Games`, `Matchmaking`, `Penalties`) and the notifier
   (`Notifier`, which is `ClientNotifier.Ambient` for now, so a `ClientNotifierScope` still
-  records what the modules send). `LogIn(accountId)` logs a player in the way the
+  records what the modules send). `Availability`, the per-player blocks, is the lobby's own, so
+  that no other test sees a block a test sets; only the modules it builds ask it. The shared
+  `Matchmaking` has a block manager of its own, so a block set through `TestLobby` does not
+  reach the queue (`AddGroupToQueue`, `TryTakeGroups`, the unqueue on `GamesBlocked`): a test
+  of those builds its own matchmaking manager with the block manager it blocks through, as
+  `MatchmakingManagerTest` does. This goes with the per-test graph. `LogIn(accountId)` logs a player in the way the
   directory server and `LoginModule` do (`CreateSession`, then `OnPlayerConnect` with the
   session's token) and returns the connection; an overload takes another session
   registry (a test's own manager or container). A constructor
