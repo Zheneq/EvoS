@@ -692,6 +692,44 @@ public class EloTest(ITestOutputHelper output) : EvosTest(output)
         Assert.Equal(1, cf);
     }
 
+    // A longest step reaching back past the earliest date (TimeSpan.MaxValue, a level that never decays), or to within
+    // the history search's one-day margin of it, has the whole history looked at, where computing the dates would
+    // overflow and fail the update: a match 1000 days ago is found and decays the level by one step
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Confidence_RetentionReachingTheEarliestDate_WholeHistoryLookedAt(bool pastTheEarliestDate)
+    {
+        var now = new DateTime(2026, 11, 29, 12, 0, 0, DateTimeKind.Utc);
+        var p1 = MakePlayer(1, "P1", 1500f, 2);
+        var p2 = MakePlayer(2, "P2", 1500f, 0);
+        MatchmakingConfiguration conf = DefaultConf();
+        TimeSpan longestStep = pastTheEarliestDate
+            ? TimeSpan.MaxValue
+            : now - DateTime.MinValue - TimeSpan.FromHours(12);
+        conf.EloConfidenceRetention = [TimeSpan.FromDays(30), TimeSpan.FromDays(90), longestStep];
+        List<DateTime> since = [];
+
+        Elo.OnGameEnded(
+            MakeGameInfo(GameType.PvP),
+            MakeSummary(GameResult.TeamAWon, [p1.AccountId], [p2.AccountId]),
+            [MakeMatchPlayerData(p1), MakeMatchPlayerData(p2)],
+            conf,
+            now,
+            id => id == p1.AccountId ? p1 : p2,
+            query =>
+            {
+                since.Add(query.Since);
+                return [MakeMatch(GameType.PvP, now - TimeSpan.FromDays(1000))];
+            },
+            _ => { });
+
+        Assert.Equal([DateTime.MinValue, DateTime.MinValue], since);
+        p1.ExperienceComponent.EloValues.GetElo(EloKey, out float elo, out int cf);
+        Assert.Equal(1, cf);
+        Assert.True(elo > 1500f);
+    }
+
     // --- InitElo ---
 
     [Fact]

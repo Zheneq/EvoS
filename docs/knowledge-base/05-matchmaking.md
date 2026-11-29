@@ -93,9 +93,12 @@ Elo, and apply queue penalties (dodging, leaving) and priorities.
    after it. It is bounded by time instead: only matches that ended within the longest
    `EloConfidenceRetention` step count (`Elo.GetOldestMatchTime`), so a role last played before
    that counts as never played and its level is reset, where it would have decayed by every
-   step (the same with the default steps and levels). The database is searched by creation
-   date, a day further back (`Elo.GetHistorySince`): a match is created before it ends, and its
-   creation date is saved with no time zone, which Mongo reads as the server's local time. The
+   step (the same with the default steps and levels). A longest step reaching back past the
+   earliest date (`TimeSpan.MaxValue`, a level that never decays) bounds nothing: the whole
+   history is looked at. The database is searched by creation date, a day further back
+   (`Elo.GetHistorySince`, no earlier than the earliest date): a match is created before it
+   ends, and its creation date is saved with no time zone, which Mongo reads as the server's
+   local time. The
    Mongo DAO has an index for it (account, game type, sub type, creation date), so the query
    walks only that sub type's matches of the account within the window. The cached DAO passes
    it to the database: its cache holds only the latest 100.

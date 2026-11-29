@@ -433,7 +433,10 @@ while a player is in a game (plan 29; tournaments review, D5).
   was then reset as never played. `Elo.UpdateConfidence` now asks the match history for the
   role (`MatchHistoryDao.FindBySubType`, on the database past the cache), as many matches as
   an upgrade can need, and only as far back as the longest retention step, through an index
-  of its own: a role last played before that counts as never played (doc 05).
+  of its own: a role last played before that counts as never played (doc 05). At first, a
+  longest step reaching back past the earliest date (`TimeSpan.MaxValue`, which worked
+  before) overflowed the window's dates and failed every Elo update; it now has the whole
+  history looked at (found in the review of 2026-11-29 and fixed the same day).
   `MatchHistoryFindBySubTypeTest`, `EloTest`.
 - **`Game.OnGameFinished` missed the ends of games that were not reported** (minor; nothing
   subscribes on this branch; found in the review of 2026-11-28, fixed 2026-11-29). It was

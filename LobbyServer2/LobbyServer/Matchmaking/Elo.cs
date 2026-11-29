@@ -156,17 +156,26 @@ public static class Elo
     // The matches UpdateConfidence looks at ended no longer ago than the longest retention step. One older would only
     // decay the level by every step; instead, a role last played before then counts as never played, which resets
     // the level (the same with the default steps and levels), and the history is not searched further back. Nothing
-    // is too old if there are no steps.
+    // is too old if there are no steps, or if the longest reaches back past the earliest date (e.g. TimeSpan.MaxValue
+    // for a level that never decays), which the subtraction would overflow.
     internal static DateTime GetOldestMatchTime(MatchmakingConfiguration conf, DateTime now)
     {
-        return conf.EloConfidenceRetention.Count == 0 ? DateTime.MinValue : now - conf.EloConfidenceRetention.Max();
+        if (conf.EloConfidenceRetention.Count == 0)
+        {
+            return DateTime.MinValue;
+        }
+
+        TimeSpan longestStep = conf.EloConfidenceRetention.Max();
+        return longestStep >= now - DateTime.MinValue ? DateTime.MinValue : now - longestStep;
     }
 
     // The history is searched by when a match was created, the date it is indexed by. A match is created before it
     // ends, and its creation date is saved with no time zone, so it can be read hours off: a day earlier covers both.
+    // No earlier than the earliest date, which the subtraction would overflow.
     internal static DateTime GetHistorySince(DateTime oldestMatchTime)
     {
-        return oldestMatchTime == DateTime.MinValue ? DateTime.MinValue : oldestMatchTime - TimeSpan.FromDays(1);
+        TimeSpan margin = TimeSpan.FromDays(1);
+        return oldestMatchTime - DateTime.MinValue <= margin ? DateTime.MinValue : oldestMatchTime - margin;
     }
 
     // As the match's history entry counts them (MatchHistoryDao.CountControlledCharacters): one actor for each of the
