@@ -15,15 +15,17 @@ namespace Tests;
 /// </summary>
 public class GameTypeAvailabilityManagerTest : EvosTest
 {
-    private const long A = 1;
-    private const long B = 2;
-    private const long Offline = 3;
+    // Unique to the test, so that a log line naming one is this test's (LogCapture sees every test class)
+    private readonly long A = TestIds.Next();
+    private readonly long B = TestIds.Next();
+    private readonly long Offline = TestIds.Next();
 
-    private readonly RecordingClientNotifier _notifier = new() { OnlineAccounts = { A, B } };
+    private readonly RecordingClientNotifier _notifier;
     private readonly GameTypeAvailabilityManager _manager;
 
     public GameTypeAvailabilityManagerTest(ITestOutputHelper output) : base(output)
     {
+        _notifier = new RecordingClientNotifier { OnlineAccounts = { A, B } };
         _manager = new GameTypeAvailabilityManager(_notifier);
     }
 
