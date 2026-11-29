@@ -84,7 +84,13 @@ Elo, and apply queue penalties (dodging, leaving) and priorities.
    team's Elo, and its confidence factor in the size of the change and in each player's share of
    it. `MatchmakerRanked`'s confidence balance of a match counts levels the same way. A player
    controlling several characters (asymmetric sub types, `AsymmetricSubType.cs`) weighs as much
-   as that many players; with one character each, these are plain averages.
+   as that many players; with one character each, these are plain averages. A player's
+   confidence is judged by their matches in the role the key rates, which `Elo.UpdateConfidence`
+   asks the match history for (`MatchHistoryDao.FindBySubType`: the game type, the sub type as
+   recorded and the characters controlled, newest first). The limit is just enough to decide an
+   upgrade to any level (`Elo.GetHistoryLimit`), and the query is not bounded by the latest
+   matches of any kind (`Find`, 100), so a role played rarely is found however much else came
+   after it. The cached DAO passes this query to the database: its cache holds only those 100.
 
 ## Waiting time in ranked scoring
 

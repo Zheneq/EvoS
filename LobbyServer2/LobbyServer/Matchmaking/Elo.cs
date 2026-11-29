@@ -4,6 +4,7 @@ using System.Linq;
 using System.Threading;
 using EvoS.Framework.Constants.Enums;
 using EvoS.Framework.DataAccess;
+using EvoS.Framework.DataAccess.Daos;
 using EvoS.Framework.Network.Static;
 using log4net;
 
@@ -90,12 +91,14 @@ public static class Elo
         // The player's previous matches in the role this key rates: of the subtype as recorded (an asymmetric game is
         // recorded as its base subtype), controlling as many characters. Otherwise playing one role would build up
         // the confidence of another. Counted from the game summary, not player.NumControlledCharacters, which leaves
-        // out the bots a ControlAllBots sub type gives the player.
-        List<PersistedCharacterMatchData> matches = matchHistoryProvider(player.AccountId)
+        // out the bots a ControlAllBots sub type gives the player. Asked for by role, so that a role played rarely is
+        // found however many other matches came after; filtered here as well.
+        List<PersistedCharacterMatchData> matches = matchHistoryProvider(new MatchHistoryDao.SubTypeQuery(
+                player.AccountId, gameType, subType, numControlledCharacters, GetHistoryLimit(conf)))
             .Where(m => processCode is null || m.GameServerProcessCode != processCode)
             .Where(m => m.MatchComponent.GameType == gameType
                         && m.MatchComponent.SubTypeLocTag == subType
-                        && GetNumControlledCharacters(m.MatchComponent) == numControlledCharacters)
+                        && MatchHistoryDao.CountControlledCharacters(m.MatchComponent) == numControlledCharacters)
             .ToList();
         PersistedCharacterMatchData lastMatch = matches.FirstOrDefault();
 
@@ -135,14 +138,15 @@ public static class Elo
         return Math.Max(newConfLevel, 0);
     }
 
-    // The game server reports an actor for each character a player controls, the bots of a ControlAllBots sub type
-    // included. A match recorded without actors counts as one.
-    private static int GetNumControlledCharacters(MatchComponent match)
+    // How many of a role's latest matches UpdateConfidence needs: as many as the highest upgrade asks for, the latest
+    // match's time among them, and one more for the game being rated, which is in the match history by then
+    internal static int GetHistoryLimit(MatchmakingConfiguration conf)
     {
-        return Math.Max(1, match.Actors?.Count(actor => actor.IsPlayer) ?? 0);
+        return Math.Max(1, conf.EloConfidenceUpgrade.DefaultIfEmpty(0).Max()) + 1;
     }
 
-    // As the match's history entry counts them (MatchComponent): one actor for each of the player's summaries
+    // As the match's history entry counts them (MatchHistoryDao.CountControlledCharacters): one actor for each of the
+    // player's summaries
     private static int GetNumControlledCharacters(LobbyGameSummary gameSummary, long accountId)
     {
         return Math.Max(1, gameSummary.PlayerGameSummaryList.Count(pgs => pgs.AccountId == accountId));

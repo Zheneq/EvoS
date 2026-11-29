@@ -848,7 +848,7 @@ namespace CentralServer.LobbyServer.Matchmaking
                 GetConf(gameSubType.LocalizedName),
                 UtcNow,
                 _accounts.GetAccount,
-                _matchHistory.Find,
+                _matchHistory.FindBySubType,
                 _accounts.UpdateExperienceComponent);
         }
 

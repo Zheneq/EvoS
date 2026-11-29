@@ -53,6 +53,18 @@ namespace EvoS.Framework.DataAccess.Mock
             return matches;
         }
 
+        public List<PersistedCharacterMatchData> FindBySubType(MatchHistoryDao.SubTypeQuery query)
+        {
+            return MatchesOf(query.AccountId)
+                .Where(match => match.MatchComponent?.GameType == query.GameType
+                                && match.MatchComponent.SubTypeLocTag == query.SubType
+                                && MatchHistoryDao.CountControlledCharacters(match.MatchComponent)
+                                == query.NumControlledCharacters)
+                .OrderByDescending(match => match.CreateDate)
+                .Take(query.Limit)
+                .ToList();
+        }
+
         public PersistedCharacterMatchData FindByProcessCode(long accountId, string processCode)
         {
             return MatchesOf(accountId).FirstOrDefault(match => match.GameServerProcessCode == processCode);

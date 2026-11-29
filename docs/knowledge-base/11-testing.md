@@ -154,6 +154,7 @@
 | `LogRedactionTest` | log masking | pure |
 | `Tests/DataAccess/*` | Mongo DAOs, cached decorators | `DbTestFramework` |
 | `InMemoryDaoTest` | the no-database DAOs keep an account through cache eviction (5,000 others), hand back the instance they were given, count users, find saved matches before and after a time (the admin API's lookup); two `DB.CreateInMemory()` sets and `DB.Get()` share nothing | a set of its own per test |
+| `MatchHistoryFindBySubTypeTest` | `MatchHistoryDao.FindBySubType` (the history Elo confidence reads): only the game type, sub type and characters controlled asked for (a match without actors counts as one), newest first, limited; a match behind more than the latest 100 of any kind is found | each case on the Mongo DAO (Mongo2Go) and on a `DB.CreateInMemory()` set; accounts of its own, as the Mongo collection is shared |
 
 ## What is not covered (and why)
 

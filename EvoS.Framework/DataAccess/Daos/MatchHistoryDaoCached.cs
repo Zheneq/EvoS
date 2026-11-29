@@ -74,6 +74,11 @@ namespace EvoS.Framework.DataAccess.Daos
             return dao.Find(accountId, isAfter, afterTime, limit);
         }
 
+        public List<PersistedCharacterMatchData> FindBySubType(MatchHistoryDao.SubTypeQuery query)
+        {
+            return dao.FindBySubType(query);
+        }
+
         public PersistedCharacterMatchData FindByProcessCode(long accountId, string processCode)
         {
             return dao.FindByProcessCode(accountId, processCode);

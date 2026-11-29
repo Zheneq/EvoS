@@ -1,5 +1,6 @@
 using CentralServer.LobbyServer.Matchmaking;
 using EvoS.Framework.Constants.Enums;
+using EvoS.Framework.DataAccess.Daos;
 using EvoS.Framework.Network.Static;
 using Tests.Lib;
 using Xunit.Abstractions;
@@ -401,7 +402,7 @@ public class EloTest(ITestOutputHelper output) : EvosTest(output)
             DefaultConf(),
             now,
             id => id == p1.AccountId ? p1 : p2,
-            id => [MakeMatch(GameType.PvP, now - (id == p1.AccountId ? TimeSpan.FromDays(200) : TimeSpan.FromHours(1)))],
+            query => [MakeMatch(GameType.PvP, now - (query.AccountId == p1.AccountId ? TimeSpan.FromDays(200) : TimeSpan.FromHours(1)))],
             _ => { });
 
         p1.ExperienceComponent.EloValues.GetElo(EloKey, out float elo, out int cf);
@@ -606,7 +607,7 @@ public class EloTest(ITestOutputHelper output) : EvosTest(output)
             now,
             id => allPlayers.Single(p => p.AccountId == id),
             // A recent match in each player's role, so that no confidence changes
-            id => [MakeMatch(GameType.PvP, now - TimeSpan.FromHours(1), numControlledCharacters: id == multiCharPlayer.AccountId ? 3 : 1)],
+            query => [MakeMatch(GameType.PvP, now - TimeSpan.FromHours(1), numControlledCharacters: query.AccountId == multiCharPlayer.AccountId ? 3 : 1)],
             _ => { });
 
         Assert.All(others.Skip(1), p => Assert.Equal(-22f, GetElo(p) - before[p.AccountId], precision: 3));
@@ -619,6 +620,40 @@ public class EloTest(ITestOutputHelper output) : EvosTest(output)
             player.ExperienceComponent.EloValues.GetElo(EloKey, out float elo, out _);
             return elo;
         }
+    }
+
+    // The match history is asked for each player's role (MatchHistoryDao.FindBySubType), so that a role played rarely
+    // is found behind any number of other matches; and for enough matches to settle an upgrade to any level: the
+    // highest of DefaultConf asks for 25, and the game being rated is among them
+    [Fact]
+    public void Confidence_HistoryAskedForEachPlayersRole()
+    {
+        var multiCharPlayer = MakePlayer(1, "Multi", 1500f, 0);
+        var opponent = MakePlayer(2, "Opp", 1500f, 0);
+        var allPlayers = new[] { multiCharPlayer, opponent }.ToDictionary(p => p.AccountId);
+        List<MatchHistoryDao.SubTypeQuery> queries = [];
+
+        Elo.OnGameEnded(
+            MakeGameInfo(GameType.PvP),
+            MakeSummary(GameResult.TeamAWon, Actors(multiCharPlayer.AccountId, 2), [opponent.AccountId]),
+            [MakeMatchPlayerDataWithChars(multiCharPlayer, 2), MakeMatchPlayerData(opponent)],
+            DefaultConf(),
+            DateTime.UtcNow,
+            id => allPlayers[id],
+            query =>
+            {
+                queries.Add(query);
+                return [];
+            },
+            _ => { });
+
+        Assert.Equal(26, Elo.GetHistoryLimit(DefaultConf()));
+        Assert.Equal(
+            [
+                new MatchHistoryDao.SubTypeQuery(multiCharPlayer.AccountId, GameType.PvP, SubType, 2, 26),
+                new MatchHistoryDao.SubTypeQuery(opponent.AccountId, GameType.PvP, SubType, 1, 26),
+            ],
+            queries);
     }
 
     // --- InitElo ---
@@ -884,7 +919,7 @@ public class EloTest(ITestOutputHelper output) : EvosTest(output)
             now,
             id => allPlayers.Single(p => p.AccountId == id),
             // A recent match in each player's role, so that no confidence changes
-            id => [MakeMatch(GameType.PvP, now - TimeSpan.FromHours(1), numControlledCharacters: id == multiCharPlayer.AccountId ? 3 : 1)],
+            query => [MakeMatch(GameType.PvP, now - TimeSpan.FromHours(1), numControlledCharacters: query.AccountId == multiCharPlayer.AccountId ? 3 : 1)],
             _ => { });
 
         multiCharPlayer.ExperienceComponent.EloValues.GetElo(EloKey, out _, out int cf);

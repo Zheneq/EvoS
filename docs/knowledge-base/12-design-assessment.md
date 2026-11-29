@@ -426,6 +426,13 @@ while a player is in a game (plan 29; tournaments review, D5).
 
 #### Fixed
 
+- **Elo confidence looked for a role only among the latest 100 matches of any kind**
+  (minor; found in the review of 2026-11-28, fixed 2026-11-29). Since confidence is judged
+  by the matches of the role a key rates (the sub type, the characters controlled), a role
+  played rarely, an asymmetric one say, could have all its matches behind 100 others and
+  was then reset as never played. `Elo.UpdateConfidence` now asks the match history for the
+  role (`MatchHistoryDao.FindBySubType`, on the database past the cache), as many matches as
+  an upgrade can need. `MatchHistoryFindBySubTypeTest`, `EloTest`.
 - **`Game.OnGameFinished` missed the ends of games that were not reported** (minor; nothing
   subscribes on this branch; found in the review of 2026-11-28, fixed 2026-11-29). It was
   raised only from `OnGameEnded`, so a cancelled match (`CancelMatch`: a dodge or AFK in the
