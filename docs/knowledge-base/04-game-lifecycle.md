@@ -70,8 +70,10 @@ state, handle disconnect/reconnect/dodge, and finalize results (stats, Elo, Disc
    factory step is meant to move the Elo update onto it, doc 12, 3d. It is raised once for
    every end of a game: here, and with no summary by a cancelled match (`CancelMatch`,
    `IsCancelled`) and by the lobby shutting down (`GameManager.StopAllGames`, before the
-   status becomes `Stopped`). A custom game closed before it is launched does not raise
-   it: `StartCustomGame` terminates the gathering game it then launches), pardons leavers
+   status becomes `Stopped`). A custom game that ends in its lobby (`Assembling`) does not
+   raise it, whether it is closed, fails to start or the lobby shuts down: its players were
+   only gathering for it (`Game.HasBegun`). Neither does `StartCustomGame` terminating the
+   gathering game it then launches), pardons leavers
    when there's no result, they came back, or the match was won right after they left
    (`QueuePenaltyManager.OnGameEnded`), Trust War
    contributions, accolades/badges, Discord game log; clients get unassigned;

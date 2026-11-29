@@ -1,4 +1,5 @@
 using CentralServer.BridgeServer;
+using CentralServer.LobbyServer.CustomGames;
 using CentralServer.LobbyServer.Matchmaking;
 using EvoS.Framework.Constants.Enums;
 using EvoS.Framework.DataAccess;
@@ -12,7 +13,8 @@ namespace Tests;
 
 /// <summary>
 /// Tests for the real <c>Game.OnGameEnded</c>, on a 1v1 game with no server that ends with a summary, and for the
-/// other ends that raise <c>Game.OnGameFinished</c> (a cancelled match, the lobby shutting down). What follows the
+/// other ends that raise <c>Game.OnGameFinished</c> (a cancelled match, the lobby shutting down; not a custom game
+/// still in its lobby). What follows the
 /// reported end (results to the players, stats, shutting the server down) is parked: <c>FinalizeGame</c> waits forever.
 /// The game reaches the process-wide managers (<see cref="MatchmakingManager"/> for Elo,
 /// <see cref="QueuePenaltyManager"/>, the session registry, <c>DB.Get()</c>), so each test uses accounts of its own.
@@ -107,6 +109,24 @@ public class GameEndedTest(ITestOutputHelper output) : EvosTest(output)
         return (game, teamA, teamB);
     }
 
+    // A 1v1 custom game created by a logged-in player, registered with a registry of its own, as CustomGameManager
+    // registers one from its lobby on
+    private static (CustomGame Game, IGameRegistry Registry) RegisterCustomGame(GameStatus status)
+    {
+        long owner = MakePlayer().AccountId;
+        Lobby.Groups.CreateGroup(owner);
+        CustomGame game = new(owner, new LobbyGameConfig
+        {
+            TeamAPlayers = 1,
+            TeamBPlayers = 1,
+            SubTypes = [new GameSubType()],
+        });
+        game.GameInfo.GameStatus = status;
+        IGameRegistry registry = new GameManager(new ServerManager(), Lobby.Penalties);
+        registry.RegisterGame(game.ProcessCode, game);
+        return (game, registry);
+    }
+
     private static LobbyGameSummary Won(MatchPlayerData teamA, MatchPlayerData teamB)
     {
         return new LobbyGameSummary
@@ -172,6 +192,34 @@ public class GameEndedTest(ITestOutputHelper output) : EvosTest(output)
 
         Assert.Equal([(null, GameStatus.Started)], seen);
         Assert.Equal(GameStatus.Stopped, game.GameStatus);
+    }
+
+    // A custom game's players are only gathering for it in its lobby: it has not begun
+    [Fact]
+    public void OnGameFinished_CustomGameInLobby_LobbyShutsDown_NotRaised()
+    {
+        using ClientNotifierScope _ = new();
+        (CustomGame game, IGameRegistry registry) = RegisterCustomGame(GameStatus.Assembling);
+        int raised = 0;
+        game.OnGameFinished += _ => raised++;
+
+        registry.StopAllGames();
+
+        Assert.Equal(0, raised);
+    }
+
+    // Started, it has left its lobby
+    [Fact]
+    public void OnGameFinished_CustomGameInCharacterSelect_LobbyShutsDown_Raised()
+    {
+        using ClientNotifierScope _ = new();
+        (CustomGame game, IGameRegistry registry) = RegisterCustomGame(GameStatus.FreelancerSelecting);
+        int raised = 0;
+        game.OnGameFinished += _ => raised++;
+
+        registry.StopAllGames();
+
+        Assert.Equal(1, raised);
     }
 
     // A game whose end was reported and that is still finishing (results, stats) when the lobby shuts down

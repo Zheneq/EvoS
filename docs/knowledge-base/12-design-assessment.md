@@ -441,8 +441,9 @@ while a player is in a game (plan 29; tournaments review, D5).
   draft, a player or the server lost before launch) and the lobby shutting down
   (`GameManager.StopAllGames`) ended games without it, and its doc comment left out the games
   `OnServerDisconnect` ends before they are set up. It is now raised once for every end, with
-  no summary for those two; a custom game closed before launch does not count, as
-  `StartCustomGame` terminates the gathering game it then launches. `GameEndedTest`.
+  no summary for those two. A custom game that ends in its lobby does not count, however
+  it ends (`Game.HasBegun`): the shutdown raised it for one at first (found in the review of
+  2026-11-29 and fixed the same day). `GameEndedTest`.
 - **A cancelled game ended a second time** when its server disconnected (fixed 2026-11-29):
   `OnServerDisconnect` called `OnGameEnded(null)` for a game cancelled outside freelancer
   selection to launch (while assembling, e.g. a player offline when the teams were filled).

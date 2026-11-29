@@ -38,8 +38,9 @@ public abstract class Game : IDraftHost
     /// the match is cancelled (<see cref="IsCancelled"/>; a server lost while the game is being set up cancels it), or
     /// the lobby shuts down (<see cref="GameManager.StopAllGames"/>). When the game server reports the end,
     /// <see cref="GameSummary"/> is set and Elo is updated first; any other end has no summary. Raised before the
-    /// game's status becomes <see cref="GameStatus.Stopped"/> (a cancelled match keeps its status). A custom game
-    /// closed before it is launched does not raise it: its players were only gathering for it. A throwing handler is
+    /// game's status becomes <see cref="GameStatus.Stopped"/> (a cancelled match keeps its status). Not raised for a
+    /// game that has not begun (<see cref="HasBegun"/>): a custom game that ends in its lobby, whether it is closed,
+    /// fails to start or the lobby shuts down, since its players were only gathering for it. A throwing handler is
     /// logged and does not stop the rest of the game's end.
     /// </summary>
     public event Action<Game> OnGameFinished = delegate { };
@@ -736,11 +737,19 @@ public abstract class Game : IDraftHost
     // Internal for GameManager.StopAllGames
     internal void RaiseGameFinished()
     {
+        if (!HasBegun)
+        {
+            return;
+        }
+
         if (!Interlocked.Exchange(ref _finished, true))
         {
             OnGameFinished.InvokeEach(this, $"Error in {nameof(OnGameFinished)} handler");
         }
     }
+
+    // Whether the game has begun: one that has not ends without raising OnGameFinished
+    protected virtual bool HasBegun => true;
 
     protected virtual TimeSpan GetFinalizeGameDelay()
     {

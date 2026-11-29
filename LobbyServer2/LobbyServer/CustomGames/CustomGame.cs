@@ -96,6 +96,10 @@ public class CustomGame : Game
         return "";
     }
 
+    // In its lobby (Assembling), its players are only gathering for the game: it begins once it is started
+    // (StartCustomGameAsync)
+    protected override bool HasBegun => GameStatus != GameStatus.Assembling;
+
     public override void Terminate()
     {
         base.Terminate();
