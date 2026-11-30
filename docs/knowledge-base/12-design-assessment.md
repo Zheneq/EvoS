@@ -201,9 +201,9 @@ still pulls the concrete classes in; narrow these as their consumers are convert
   `AdminManager.UpdateMutedLoop`, `DiscordManager.SendServerStatusLoop`; the other periodic
   tasks are hosted services since plan 27).
 - Group notifications are sent after the group lock is released (plan 17), but still
-  under the session lock when a session ends, and under both locks when a session starts
-  for a player still in an old group (B9); they block on socket writes. Draft snapshots
-  are sent under the draft lock (B9).
+  under the session lock when a session ends, and when a session starts for a player
+  still in an old group (B9); they block on socket writes. Draft snapshots are sent under
+  the draft lock (B9).
 - Check-then-act around the group lock: callers check being online before a join outside
   the lock (B9). `SetGameType` checks leadership under it (since 2026-11-21).
 - Time and delays hard-coded (`DateTime.Now`/`UtcNow`, `Task.Delay` in the
@@ -261,10 +261,16 @@ with a live client or game server.
   waits. (A handler that throws no longer stops the teardown; see Fixed.) Fix: remove the
   player from the group under the session lock (it keeps session end and start in order)
   and notify after releasing it.
-- **Leave notifications at login run under the session and the group lock** (minor): a
-  player who registers while still in an old group (`CreateSessionGroup`, raised from
-  `OnSessionStarting`). The lock order is session → group everywhere, so nothing
-  deadlocks; a slow send stalls group operations too.
+- **Leave notifications at login run under the session lock** (minor): when a player
+  registers while still in an old group (`CreateSessionGroup`, raised from
+  `OnSessionStarting`), that group is told under the session lock, with the same stall as
+  above. The group lock is released first (plan 17); on refactor-3 they ran under both.
+  Unlike the other two session events, `OnSessionStarting` is raised with a plain
+  `Invoke`, so a `NotifyLeft` that throws fails the login (doc 03). The player has left
+  the old group for a new solo one by then, and stays in it, offline, until the next login
+  takes them out of it. Fix: take the player out of the old group in `OnSessionStarting`
+  and tell its members from `OnSessionStarted`, which is raised after the lock and calls
+  each handler on its own.
 - **An offline member can be left in a group** (minor; older race). `CreateGroup` and
   `JoinGroup` do not check that the player is still online, so a leader accepting a join
   request can race the joiner's session end: `GroupModule` checks that the requester is
@@ -294,8 +300,9 @@ with a live client or game server.
 - **Groups leave the queue for nothing when the last server is taken** between the check
   and the allocation: `StartBestMatch` checks availability, takes the groups, and the
   server is allocated after that (`MatchmakingManager.StartGameAsync`). When that fails,
-  the groups are out of the queue. Fix: reserve the server first, or put the groups back
-  with their queue times.
+  the groups are out of the queue and have lost their queue times; their members are told
+  they left it (the cleared assignment, as for any removal), with no reason given. Fix:
+  reserve the server first, or put the groups back with their queue times.
 - **A player who is kicked, leaves or accepts an invite while their group is queued is
   not told the queue was left**: the cleared assignment goes to the group's current
   members, and nothing is sent for a solo group that was disbanded.
