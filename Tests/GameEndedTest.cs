@@ -15,7 +15,8 @@ namespace Tests;
 /// Tests for the real <c>Game.OnGameEnded</c>, on a 1v1 game with no server that ends with a summary, and for the
 /// other ends that raise <c>Game.OnGameFinished</c> (a cancelled match, the lobby shutting down; not a custom game
 /// still in its lobby). What follows the reported end is parked: the results to the players wait for a GG window
-/// that never ends, unless a test shortens it, and shutting the server down waits forever. Stats are not sent.
+/// that never ends, and shutting the server down waits forever, unless a test shortens them. The reports (Trust War,
+/// stats, Discord) are not sent: a test's game stands in for them.
 /// The game reaches the process-wide managers (<see cref="MatchmakingManager"/> for Elo,
 /// <see cref="QueuePenaltyManager"/>, the session registry, <c>DB.Get()</c>), so each test uses accounts of its own.
 /// Joined to [Collection("ClientNotifierSeam")]: issuing a penalty notifies through the global notifier.
@@ -84,13 +85,33 @@ public class GameEndedTest(ITestOutputHelper output) : EvosTest(output)
         // From the end to the results to the players
         public TimeSpan GGDelay { get; set; } = Timeout.InfiniteTimeSpan;
 
-        protected override bool ShouldProcessAccolades() => false;
+        // From the results to shutting the game server down
+        public TimeSpan ShutdownDelay { get; set; } = Timeout.InfiniteTimeSpan;
 
-        protected override bool ShouldSendStats() => false;
+        // Stands in for Trust War, stats and the Discord reports
+        public Task Reports { get; set; } = Task.CompletedTask;
+
+        public int ReportsStarted { get; private set; }
+
+        public int Terminations { get; private set; }
+
+        protected override bool ShouldProcessAccolades() => false;
 
         protected override TimeSpan GetFinalizeGameDelay() => GGDelay;
 
-        protected override TimeSpan GetServerShutdownDelay() => Timeout.InfiniteTimeSpan;
+        protected override TimeSpan GetServerShutdownDelay() => ShutdownDelay;
+
+        protected override Task SendReports()
+        {
+            ReportsStarted++;
+            return Reports;
+        }
+
+        public override void Terminate()
+        {
+            Terminations++;
+            base.Terminate();
+        }
     }
 
     private MatchPlayerData MakePlayer(int subTypeIndex = 0)
@@ -346,6 +367,39 @@ public class GameEndedTest(ITestOutputHelper output) : EvosTest(output)
 
         Assert.True(game.StopTime - TimeSpan.FromSeconds(8) <= raisedAt,
             $"Stop time {game.StopTime:O} is more than 8 s after the event at {raisedAt:O}");
+    }
+
+    // The reports (Trust War, stats, Discord) are not waited for: a stats API that never answers does not keep the game
+    // from ending
+    [Fact]
+    public void End_ReportsNeverFinish_GameStillTerminated()
+    {
+        using ClientNotifierScope _ = new();
+        (EndingGame game, MatchPlayerData teamA, MatchPlayerData teamB) = StartGame();
+        game.GGDelay = TimeSpan.Zero;
+        game.ShutdownDelay = TimeSpan.Zero;
+        game.Reports = new TaskCompletionSource().Task;
+
+        game.End(Won(teamA, teamB));
+
+        Assert.Equal(1, game.ReportsStarted);
+        Assert.Equal(1, game.Terminations);
+    }
+
+    // Nor does a report that fails
+    [Fact]
+    public void End_ReportsFail_GameStillTerminated()
+    {
+        using ClientNotifierScope _ = new();
+        (EndingGame game, MatchPlayerData teamA, MatchPlayerData teamB) = StartGame();
+        game.GGDelay = TimeSpan.Zero;
+        game.ShutdownDelay = TimeSpan.Zero;
+        game.Reports = Task.FromException(new InvalidOperationException("report failed"));
+
+        game.End(Won(teamA, teamB));
+
+        Assert.Equal(1, game.ReportsStarted);
+        Assert.Equal(1, game.Terminations);
     }
 
     // A player is shown the game as the sub type they queued for, which the game's own config does not take: the game

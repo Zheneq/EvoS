@@ -49,7 +49,7 @@ public abstract class Game : IDraftHost
     private bool _finished;
 
     // The results on their way to the players (SendMatchResultsAfterGG), started when the game server reports the end
-    // with a summary. FinalizeGame waits for them before the rest.
+    // with a summary. FinalizeGame waits for them before the shutdown wait.
     private Task _matchResultsSent = Task.CompletedTask;
 
     public bool IsControlAllBots => GameSubType?.Mods.Contains(GameSubType.SubTypeMods.ControlAllBots) ?? false;
@@ -812,15 +812,24 @@ public abstract class Game : IDraftHost
         }
     }
 
-    public async Task FinalizeGame()
+    // Trust War, stats and the Discord game reports. Nothing in the end of the game waits for them, so a slow stats API
+    // or a failing report does not hold it up; a failure is logged.
+    protected virtual async Task SendReports()
     {
-        if (GameSummary != null)
+        // Off the bridge receive loop, which starts FinalizeGame: Trust War reads and writes accounts
+        await Task.Yield();
+
+        try
         {
-            await _matchResultsSent;
-
-            // TrustWar
             TrustWarManager.CalculateTrustWar(this, GameSummary);
+        }
+        catch (Exception e)
+        {
+            log.Error($"Failed to count the Trust War points of {ProcessCode}", e);
+        }
 
+        try
+        {
             // Send stats to api, no longer rely on discord
             if (ShouldSendStats())
             {
@@ -829,6 +838,20 @@ public abstract class Game : IDraftHost
 
             DiscordManager.Get().SendGameReport(GameInfo, Server?.Name, Server?.BuildVersion, GameSummary);
             DiscordManager.Get().SendAdminGameReport(GameInfo, Server?.Name, Server?.BuildVersion, GameSummary);
+        }
+        catch (Exception e)
+        {
+            log.Error($"Failed to send the reports of {ProcessCode}", e);
+        }
+    }
+
+    public async Task FinalizeGame()
+    {
+        if (GameSummary != null)
+        {
+            _ = SendReports();
+
+            await _matchResultsSent;
 
             //Wait a bit so people can look at stuff but we do have to send it so server can restart
             await Task.Delay(GetServerShutdownDelay());

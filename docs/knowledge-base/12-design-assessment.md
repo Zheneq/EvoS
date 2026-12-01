@@ -397,9 +397,6 @@ while a player is in a game (plan 29; tournaments review, D5).
 
 #### Open: games and the draft
 
-- **A game can stay registered for ever.** `FinalizeGame` is started fire-and-forget and
-  has no `try`/`finally`: if `TrustWarManager.CalculateTrustWar` or `StatsApi` throws,
-  `Terminate()` never runs and the clients never get `Stopped`. Fix with Stage 4b.
 - **A custom game's draft can get stuck** (major for custom games; on master too). A
   player who is not the owner leaves during the draft and their roster entry is removed
   (`CustomGame.OnPlayerLeft`); the draft finds slots by index, so it reads the wrong slot
@@ -446,6 +443,14 @@ while a player is in a game (plan 29; tournaments review, D5).
 
 #### Fixed
 
+- **A game could stay registered for ever** (fixed 2026-12-01). `FinalizeGame` ran Trust
+  War, the stats and the Discord reports between the results and the shutdown wait, with
+  no `try`: if `TrustWarManager.CalculateTrustWar` or `StatsApi` threw, `Terminate()` never
+  ran and the clients never got `Stopped`, and a stats API slow to answer delayed both. The
+  reports now run on their own (`Game.SendReports`, off the bridge receive loop), each
+  failure logged, and nothing in the end of the game waits for them. They go out at the end
+  of the game instead of after the results, so a Trust War level-up popup can show during
+  the GG window. `GameEndedTest`.
 - **The results waited for the Elo update** (major: players stuck on the GG screen; found
   on 2026-12-01, fixed the same day). `FinalizeGame`, which sends `MatchResultsNotification`
   after the GG window, was started only once `OnGameEnded` had saved the match history and
@@ -453,7 +458,7 @@ while a player is in a game (plan 29; tournaments review, D5).
   client waits for them on the GG screen and gives up 15 s after its GG-pack timer
   ("TimeoutWaitingForMatchResult", press OK to exit). The results are now started on a
   timer before the save (`SendMatchResultsAfterGG`), so they go out when the GG window ends,
-  counted from the end of the game; `FinalizeGame` waits for them before the rest.
+  counted from the end of the game; `FinalizeGame` waits for them before the shutdown wait.
   `Game.StopTime`, until which a player leaving gets a short block, is counted from the end
   too: a slow Elo update pushed it back. `GameEndedTest`.
 - **Elo confidence looked for a role only among the latest 100 matches of any kind**
@@ -988,7 +993,8 @@ through a narrow host interface, as `DraftController` does through `IDraftHost`.
   accolades, TrustWar, stats, Discord, delays) driven by a `FinalizationPolicy`
   (accolades on/off, stats on/off, GG delay) that each subclass supplies, replacing the
   virtual hooks. Waits on the `TimeProvider`. Has to handle a game that was cancelled or
-  never assembled, and to terminate the game whatever throws (both in B9).
+  never assembled (B9), and to terminate the game whatever throws (the reports run apart
+  from it since 2026-12-01).
   `GameManager.StopAllGames` is a third way a game ends and goes through it too. Do not
   hang it on `Terminate`: `CustomGame` calls `Terminate` to unlist itself when it starts.
 - **4c. `MatchCancellation`** (about 165 lines). `CancelMatch`, the connectivity checks,
