@@ -148,7 +148,8 @@ disconnect/AFK cancels the match):
 - One offense per game: leaving the same game again (after reconnecting) re-applies the block
   recorded in `Game.PenalizedPlayers`, without escalating. The record also holds when the player
   last left (`GamePenalty.LeftAt`), for the `LeftNearEnd` pardon.
-- Right after the game ended (until `Game.StopTime`, 8 s after the summary): a short
+- Right after the game ended (until `Game.StopTime`, 8 s after the summary, however long the
+  Elo update takes, as the results are counted from it too): a short
   non-offense block of up to 30 s, only if the game has a result.
 
 **Escalation** — `EvaluatePenalty` (pure, unit-tested): base duration

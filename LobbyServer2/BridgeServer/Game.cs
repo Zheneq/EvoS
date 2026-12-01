@@ -48,6 +48,10 @@ public abstract class Game : IDraftHost
     // Set when OnGameFinished is raised, so that it is raised once (Interlocked)
     private bool _finished;
 
+    // The results on their way to the players (SendMatchResultsAfterGG), started when the game server reports the end
+    // with a summary. FinalizeGame waits for them before the rest.
+    private Task _matchResultsSent = Task.CompletedTask;
+
     public bool IsControlAllBots => GameSubType?.Mods.Contains(GameSubType.SubTypeMods.ControlAllBots) ?? false;
 
     public LobbyGameInfo GameInfo { protected set; get; } // TODO check it is set when needed
@@ -150,6 +154,8 @@ public abstract class Game : IDraftHost
     protected void OnGameEnded(BridgeServerProtocol server, LobbyGameSummary summary, LobbyGameSummaryOverrides overrides)
     {
         DateTime matchEndTime = DateTime.UtcNow;
+        // Counted from the end, as the results are, however long the history save and the Elo update below take
+        StopTime = matchEndTime.Add(TimeSpan.FromSeconds(8));
         if (GameInfo is not null) // we can end up here before the game started assembling
         {
             GameInfo.GameResult = summary?.GameResult ?? GameResult.TieGame;
@@ -168,19 +174,25 @@ public abstract class Game : IDraftHost
                      $"({GameSummary.NumOfTurns} turns), " +
                      $"{GameSummary.GameResult} {GameSummary.TeamAPoints}-{GameSummary.TeamBPoints}");
 
-            if (GameSummary.GameResult is >= GameResult.TieGame and <= GameResult.TeamBWon)
+            bool hasGameResult = GameSummary.GameResult is >= GameResult.TieGame and <= GameResult.TeamBWon;
+            if (hasGameResult && ShouldProcessAccolades())
             {
-                if (ShouldProcessAccolades())
+                try
                 {
-                    try
-                    {
-                        GameSummary.BadgeAndParticipantsInfo = AccoladeUtils.ProcessGameSummary(GameSummary);
-                    }
-                    catch (Exception ex)
-                    {
-                        log.Error("Failed to process game summary", ex);
-                    }
+                    GameSummary.BadgeAndParticipantsInfo = AccoladeUtils.ProcessGameSummary(GameSummary);
                 }
+                catch (Exception ex)
+                {
+                    log.Error("Failed to process game summary", ex);
+                }
+            }
+
+            // Once the accolades are in, which the results carry. Started before the history save and the Elo update,
+            // so that they don't hold the results up: the client gives up waiting for them soon after the GG window.
+            _matchResultsSent = SendMatchResultsAfterGG();
+
+            if (hasGameResult)
+            {
                 DB.Get().MatchHistoryDao.Save(MatchHistoryDao.MatchEntry.Cons(GameInfo, GameSummary, matchEndTime));
             }
         }
@@ -206,7 +218,6 @@ public abstract class Game : IDraftHost
         {
             GameInfo.GameStatus = GameStatus.Stopped;
         }
-        StopTime = DateTime.UtcNow.Add(TimeSpan.FromSeconds(8));
 
         QueuePenaltyManager.OnGameEnded(this);
 
@@ -751,9 +762,16 @@ public abstract class Game : IDraftHost
     // Whether the game has begun: one that has not ends without raising OnGameFinished
     protected virtual bool HasBegun => true;
 
+    // From the end of the game to the results: the GG window
     protected virtual TimeSpan GetFinalizeGameDelay()
     {
         return LobbyConfiguration.GetServerGGTime();
+    }
+
+    // From the results to shutting the game server down
+    protected virtual TimeSpan GetServerShutdownDelay()
+    {
+        return LobbyConfiguration.GetServerShutdownTime();
     }
 
     protected virtual bool ShouldProcessAccolades()
@@ -766,9 +784,11 @@ public abstract class Game : IDraftHost
         return true;
     }
 
-    public async Task FinalizeGame()
+    // Sends the results to the players when the GG window ends. Nothing observes a failure but the log: FinalizeGame
+    // waits for this and carries on.
+    private async Task SendMatchResultsAfterGG()
     {
-        if (GameSummary != null)
+        try
         {
             //Wait 5 seconds for gg Usages
             // TODO game server is supposed to send game summary after GGs (see ObjectivePoints.EndGame)
@@ -785,6 +805,18 @@ public abstract class Game : IDraftHost
                 };
                 client?.Send(response);
             }
+        }
+        catch (Exception e)
+        {
+            log.Error($"Failed to send the match results of {ProcessCode}", e);
+        }
+    }
+
+    public async Task FinalizeGame()
+    {
+        if (GameSummary != null)
+        {
+            await _matchResultsSent;
 
             // TrustWar
             TrustWarManager.CalculateTrustWar(this, GameSummary);
@@ -799,7 +831,7 @@ public abstract class Game : IDraftHost
             DiscordManager.Get().SendAdminGameReport(GameInfo, Server?.Name, Server?.BuildVersion, GameSummary);
 
             //Wait a bit so people can look at stuff but we do have to send it so server can restart
-            await Task.Delay(LobbyConfiguration.GetServerShutdownTime());
+            await Task.Delay(GetServerShutdownDelay());
         }
         SendGameInfoNotifications(); // sending GameStatus.Stopped to the client triggers leaving the game
         Terminate();

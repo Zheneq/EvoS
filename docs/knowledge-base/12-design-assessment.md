@@ -245,8 +245,9 @@ refactoring branches against master before a public beta (2026-11-16); one more 
 while writing the ratchet tests (plan 21), and one by a second review of Stage 0, before
 it was rebased on master (2026-11-22). The per-player block entries come from the review
 of refactor-6 (2026-11-26); client behaviour there is read from the hc client source. Entries
-marked "found on 2026-11-28" come from a review of refactor-6 against master. Open defects
-first, then the fixed ones. Everything open comes from reading the code and was not
+marked "found on 2026-11-28" come from a review of refactor-6 against master. Entries marked
+"found on 2026-12-01" come from a match of 2026-11-30 that left its players on the GG
+screen. Open defects first, then the fixed ones. Everything open comes from reading the code and was not
 reproduced, but for the matchmaking config lists, tried in a throwaway test; nothing was run
 with a live client or game server.
 
@@ -297,6 +298,18 @@ with a live client or game server.
 
 #### Open: matchmaking
 
+- **The Elo confidence lookup reads every match of the sub type** (found on 2026-12-01; new
+  since 2026-11-29). `MatchHistoryDao.FindBySubType` matches the characters a player
+  controlled with a `$expr` over `Data.MatchComponent.Actors`
+  (`MatchHistoryMongoDao.ControlledCharacters`), which no index serves, so Mongo loads the
+  account's matches of the sub type in the window, newest first, until enough pass. A role
+  the player rarely plays among the sub type's matches is the worst case: the asymmetric
+  draft sub types are recorded as `RankedCustom@SubTypes`, so a player controlling three
+  characters has their history of one-character ranked custom games read. It runs under the
+  global Elo lock in `Game.OnGameEnded`, on the game server's bridge receive loop: it holds
+  up another game ending at the same time, whose Elo is then written later, so a player who
+  queues again quickly can be matched on the old value. It held up the results too, until
+  2026-12-01 (Fixed below). Fix: a characters-controlled field the index leads with.
 - **Groups leave the queue for nothing when the last server is taken** between the check
   and the allocation: `StartBestMatch` checks availability, takes the groups, and the
   server is allocated after that (`MatchmakingManager.StartGameAsync`). When that fails,
@@ -433,6 +446,16 @@ while a player is in a game (plan 29; tournaments review, D5).
 
 #### Fixed
 
+- **The results waited for the Elo update** (major: players stuck on the GG screen; found
+  on 2026-12-01, fixed the same day). `FinalizeGame`, which sends `MatchResultsNotification`
+  after the GG window, was started only once `OnGameEnded` had saved the match history and
+  updated Elo, so a slow Elo update (the confidence lookup above) held up the results. The
+  client waits for them on the GG screen and gives up 15 s after its GG-pack timer
+  ("TimeoutWaitingForMatchResult", press OK to exit). The results are now started on a
+  timer before the save (`SendMatchResultsAfterGG`), so they go out when the GG window ends,
+  counted from the end of the game; `FinalizeGame` waits for them before the rest.
+  `Game.StopTime`, until which a player leaving gets a short block, is counted from the end
+  too: a slow Elo update pushed it back. `GameEndedTest`.
 - **Elo confidence looked for a role only among the latest 100 matches of any kind**
   (minor; found in the review of 2026-11-28, fixed 2026-11-29). Since confidence is judged
   by the matches of the role a key rates (the sub type, the characters controlled), a role

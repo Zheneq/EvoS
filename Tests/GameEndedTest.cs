@@ -14,8 +14,8 @@ namespace Tests;
 /// <summary>
 /// Tests for the real <c>Game.OnGameEnded</c>, on a 1v1 game with no server that ends with a summary, and for the
 /// other ends that raise <c>Game.OnGameFinished</c> (a cancelled match, the lobby shutting down; not a custom game
-/// still in its lobby). What follows the
-/// reported end (results to the players, stats, shutting the server down) is parked: <c>FinalizeGame</c> waits forever.
+/// still in its lobby). What follows the reported end is parked: the results to the players wait for a GG window
+/// that never ends, unless a test shortens it, and shutting the server down waits forever. Stats are not sent.
 /// The game reaches the process-wide managers (<see cref="MatchmakingManager"/> for Elo,
 /// <see cref="QueuePenaltyManager"/>, the session registry, <c>DB.Get()</c>), so each test uses accounts of its own.
 /// Joined to [Collection("ClientNotifierSeam")]: issuing a penalty notifies through the global notifier.
@@ -32,6 +32,9 @@ public class GameEndedTest(ITestOutputHelper output) : EvosTest(output)
     private const CharacterType Character = CharacterType.Scoundrel;
 
     private static readonly TestLobby Lobby = new();
+
+    // The connections of the players this test logged in
+    private readonly Dictionary<long, RecordingClientConnection> _connections = [];
 
     private sealed class EndingGame : PvpGame
     {
@@ -78,12 +81,19 @@ public class GameEndedTest(ITestOutputHelper output) : EvosTest(output)
         // As a dodge in the draft, or a player or the server lost before launch
         public void Cancel() => CancelMatch();
 
+        // From the end to the results to the players
+        public TimeSpan GGDelay { get; set; } = Timeout.InfiniteTimeSpan;
+
         protected override bool ShouldProcessAccolades() => false;
 
-        protected override TimeSpan GetFinalizeGameDelay() => Timeout.InfiniteTimeSpan;
+        protected override bool ShouldSendStats() => false;
+
+        protected override TimeSpan GetFinalizeGameDelay() => GGDelay;
+
+        protected override TimeSpan GetServerShutdownDelay() => Timeout.InfiniteTimeSpan;
     }
 
-    private static MatchPlayerData MakePlayer(int subTypeIndex = 0)
+    private MatchPlayerData MakePlayer(int subTypeIndex = 0)
     {
         long accountId = TestIds.Next();
         string eloKey = Elo.GetEloKey(GameType.PvP, new GameSubType { LocalizedName = Deathmatch });
@@ -95,12 +105,12 @@ public class GameEndedTest(ITestOutputHelper output) : EvosTest(output)
             { Character, new PersistedCharacterData(Character) }
         };
         DB.Get().AccountDao.CreateAccount(account);
-        Lobby.LogIn(accountId);
+        _connections[accountId] = Lobby.LogIn(accountId);
         return new MatchPlayerData(accountId, account.Handle, eloKey, account.ExperienceComponent.EloValues,
             subTypeIndex, [Character], []);
     }
 
-    private static (EndingGame Game, MatchPlayerData TeamA, MatchPlayerData TeamB) StartGame()
+    private (EndingGame Game, MatchPlayerData TeamA, MatchPlayerData TeamB) StartGame()
     {
         EndingGame game = new();
         MatchPlayerData teamA = MakePlayer();
@@ -111,7 +121,7 @@ public class GameEndedTest(ITestOutputHelper output) : EvosTest(output)
 
     // A 1v1 custom game created by a logged-in player, registered with a registry of its own, as CustomGameManager
     // registers one from its lobby on
-    private static (CustomGame Game, IGameRegistry Registry) RegisterCustomGame(GameStatus status)
+    private (CustomGame Game, IGameRegistry Registry) RegisterCustomGame(GameStatus status)
     {
         long owner = MakePlayer().AccountId;
         Lobby.Groups.CreateGroup(owner);
@@ -299,6 +309,43 @@ public class GameEndedTest(ITestOutputHelper output) : EvosTest(output)
         Assert.Equal(1500, CurrentElo(teamA));
         Assert.Equal(1500, CurrentElo(teamB));
         Assert.Equal(1, raised);
+    }
+
+    // The results go out when the GG window ends, counted from the end of the game: they don't wait for the Elo update,
+    // which comes before the event. With no GG window they are sent before it.
+    [Fact]
+    public void End_ResultsSentBeforeElo()
+    {
+        using ClientNotifierScope _ = new();
+        (EndingGame game, MatchPlayerData teamA, MatchPlayerData teamB) = StartGame();
+        game.GGDelay = TimeSpan.Zero;
+        List<bool> resultsSent = [];
+        game.OnGameFinished += _ => resultsSent.AddRange(
+            new[] { teamA, teamB }.Select(p => _connections[p.AccountId].Sent.OfType<MatchResultsNotification>().Any()));
+
+        game.End(Won(teamA, teamB));
+
+        Assert.Equal([true, true], resultsSent);
+    }
+
+    // A player who leaves soon after the end gets a short block (QueuePenaltyManager), until 8 s after the end, as the
+    // results are counted from it. A slow Elo update, stood in for by a slow handler, does not push it back.
+    [Fact]
+    public void End_StopTimeCountedFromTheEnd()
+    {
+        using ClientNotifierScope _ = new();
+        (EndingGame game, MatchPlayerData teamA, MatchPlayerData teamB) = StartGame();
+        DateTime raisedAt = default;
+        game.OnGameFinished += _ =>
+        {
+            raisedAt = DateTime.UtcNow;
+            Thread.Sleep(50);
+        };
+
+        game.End(Won(teamA, teamB));
+
+        Assert.True(game.StopTime - TimeSpan.FromSeconds(8) <= raisedAt,
+            $"Stop time {game.StopTime:O} is more than 8 s after the event at {raisedAt:O}");
     }
 
     // A player is shown the game as the sub type they queued for, which the game's own config does not take: the game

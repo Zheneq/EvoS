@@ -61,9 +61,13 @@ state, handle disconnect/reconnect/dodge, and finalize results (stats, Elo, Disc
    `Started` sets `MatchStarted`), metrics, player disconnect notifications (leave penalties
    via `QueuePenaltyManager` — see doc 05, queue-priority grants to innocents when a match is
    cancelled).
-5. End: `ServerGameSummaryNotification` → `OnGameEnded` → `FinalizeGame`: persists match
-   history, updates Elo (`MatchmakingManager.OnGameEnded` → queue → `Elo`; skipped when
-   `SkipEloUpdate` is set), raises `Game.OnGameFinished` (after the summary is set and Elo
+5. End: `ServerGameSummaryNotification` → `OnGameEnded` → `FinalizeGame`: processes
+   accolades/badges, then starts the results (`MatchResultsNotification`,
+   `SendMatchResultsAfterGG`) on a timer: they go out when the GG window (`ServerGGTime`)
+   ends, counted from the summary, however long what follows takes (the client gives up on
+   them 15 s after its GG-pack timer). `FinalizeGame` waits for them before the rest of its
+   steps. Then it persists match history, updates Elo (`MatchmakingManager.OnGameEnded` →
+   queue → `Elo`; skipped when `SkipEloUpdate` is set), raises `Game.OnGameFinished` (after the summary is set and Elo
    is updated, before the status becomes `Stopped`; each handler is called on its own
    (`Extensions.InvokeEach`), so a throwing one is logged and the other handlers and the
    rest of the end still run; nothing subscribes on the refactoring branch, the game
@@ -76,7 +80,7 @@ state, handle disconnect/reconnect/dodge, and finalize results (stats, Elo, Disc
    gathering game it then launches), pardons leavers
    when there's no result, they came back, or the match was won right after they left
    (`QueuePenaltyManager.OnGameEnded`), Trust War
-   contributions, accolades/badges, Discord game log; clients get unassigned;
+   contributions, Discord game log; clients get unassigned;
    `ServerManager.DisconnectServer` shuts the server down after configured delays.
    - If the game server disconnects and doesn't come back within `ServerReconnectionTimeout`,
      `OnServerDisconnect` ends the game with no summary: recorded as a tie, but
