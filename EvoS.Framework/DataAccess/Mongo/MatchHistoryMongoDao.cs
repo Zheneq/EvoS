@@ -154,7 +154,8 @@ namespace EvoS.Framework.DataAccess.Mongo
         internal static FilterDefinition<MatchHistoryDao.MatchEntry> MissingSubType => f.Exists(e => e.SubType, false);
 
         // The asymmetric sub types of Config/GameSubTypes/AsymmetricPvP.json, by base and characters controlled: the
-        // sub types of the PvP games saved without SubType that were recorded as the base. Fixed, as the entries are.
+        // sub types of the PvP games saved without SubType that were recorded as the base or as one of them. Fixed, as
+        // the entries are.
         internal static readonly (string Base, int NumControlledCharacters, string SubType)[] AsymmetricSubTypes =
         [
             ("Deathmatch@SubTypes", 2, "Asymmetric2Deathmatch@SubTypes"),
@@ -176,9 +177,15 @@ namespace EvoS.Framework.DataAccess.Mongo
 
                 log.Info("Filling in the sub types played in the match history...");
                 Stopwatch stopwatch = Stopwatch.StartNew();
+                BsonDocument asymmetricBase = AsymmetricBase();
+                // Both from the entry as it was
                 PipelineDefinition<MatchHistoryDao.MatchEntry, MatchHistoryDao.MatchEntry> set = new[]
                 {
-                    new BsonDocument("$set", new BsonDocument("SubType", PlayedSubType())),
+                    new BsonDocument("$set", new BsonDocument
+                    {
+                        { "SubType", PlayedSubType(asymmetricBase) },
+                        { "Data.MatchComponent.SubTypeLocTag", RecordedSubType(asymmetricBase) },
+                    }),
                 };
                 UpdateResult result = c.UpdateMany(MissingSubType, u.Pipeline(set));
                 log.Info($"Filled in the sub types played in {result.ModifiedCount} matches in {stopwatch.Elapsed}");
@@ -190,20 +197,48 @@ namespace EvoS.Framework.DataAccess.Mongo
             }
         }
 
-        // The asymmetric sub type (AsymmetricSubTypes) a PvP match's sub type and the characters controlled stand for,
-        // else the sub type as recorded; null, not missing, if none was, so that the entry is not filled in again
-        private BsonDocument PlayedSubType()
+        // The base (AsymmetricSubTypes) of a PvP match recorded as an asymmetric sub type or its base, else null. Until
+        // 2026-11-28 a game was recorded as the sub type of the player last sent its game info, which made every
+        // player's entry of an asymmetric game name the sub type of one of them; before 2026-07-10 an asymmetric game
+        // was started as an asymmetric sub type.
+        private BsonDocument AsymmetricBase()
         {
             BsonValue pvp = f.Eq(e => e.Data.MatchComponent.GameType, GameType.PvP)
                 .Render(new RenderArgs<MatchHistoryDao.MatchEntry>(c.DocumentSerializer, c.Settings.SerializerRegistry))
                 ["Data.MatchComponent.GameType"];
-            BsonArray branches = new(AsymmetricSubTypes.Select(asymmetric => new BsonDocument
+            BsonArray branches = new(AsymmetricSubTypes.GroupBy(asymmetric => asymmetric.Base).Select(family => new BsonDocument
             {
                 {
                     "case", new BsonDocument("$and", new BsonArray
                     {
                         new BsonDocument("$eq", new BsonArray { "$Data.MatchComponent.GameType", pvp }),
-                        new BsonDocument("$eq", new BsonArray { "$Data.MatchComponent.SubTypeLocTag", asymmetric.Base }),
+                        new BsonDocument("$in", new BsonArray
+                        {
+                            "$Data.MatchComponent.SubTypeLocTag",
+                            new BsonArray(family.Select(asymmetric => asymmetric.SubType).Prepend(family.Key)),
+                        }),
+                    })
+                },
+                { "then", family.Key },
+            }));
+            return new BsonDocument("$switch", new BsonDocument
+            {
+                { "branches", branches },
+                { "default", BsonNull.Value },
+            });
+        }
+
+        // For a match recorded as an asymmetric sub type or its base (asymmetricBase), the one the characters controlled
+        // stand for, the base for one; else the sub type as recorded; null, not missing, if none was, so that the entry
+        // is not filled in again
+        private static BsonDocument PlayedSubType(BsonDocument asymmetricBase)
+        {
+            BsonArray branches = new(AsymmetricSubTypes.Select(asymmetric => new BsonDocument
+            {
+                {
+                    "case", new BsonDocument("$and", new BsonArray
+                    {
+                        new BsonDocument("$eq", new BsonArray { "$$base", asymmetric.Base }),
                         new BsonDocument("$eq", new BsonArray { "$$characters", asymmetric.NumControlledCharacters }),
                     })
                 },
@@ -211,18 +246,33 @@ namespace EvoS.Framework.DataAccess.Mongo
             }));
             return new BsonDocument("$let", new BsonDocument
             {
-                { "vars", new BsonDocument("characters", ControlledCharacters()) },
+                {
+                    "vars", new BsonDocument
+                    {
+                        { "base", asymmetricBase },
+                        { "characters", ControlledCharacters() },
+                    }
+                },
                 {
                     "in", new BsonDocument("$switch", new BsonDocument
                     {
                         { "branches", branches },
                         {
-                            "default",
-                            new BsonDocument("$ifNull", new BsonArray { "$Data.MatchComponent.SubTypeLocTag", BsonNull.Value })
+                            "default", new BsonDocument("$ifNull", new BsonArray
+                            {
+                                "$$base",
+                                new BsonDocument("$ifNull", new BsonArray { "$Data.MatchComponent.SubTypeLocTag", BsonNull.Value }),
+                            })
                         },
                     })
                 },
             });
+        }
+
+        // The sub type the match is recorded as, as a game is now: an asymmetric one as its base (asymmetricBase)
+        private static BsonDocument RecordedSubType(BsonDocument asymmetricBase)
+        {
+            return new BsonDocument("$ifNull", new BsonArray { asymmetricBase, "$Data.MatchComponent.SubTypeLocTag" });
         }
     }
 } 

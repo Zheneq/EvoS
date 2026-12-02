@@ -30,13 +30,14 @@ public class MatchHistoryBackfillTest(ITestOutputHelper output) : EvosTest(outpu
 
     private static FilterDefinitionBuilder<MatchHistoryDao.MatchEntry> F => Builders<MatchHistoryDao.MatchEntry>.Filter;
 
-    // The account's matches as stored, oldest first: the match's name and the field
-    private static List<(string, string)> Stored(long accountId)
+    // The account's matches as stored, oldest first: the match's name, the sub type played (the field) and the one
+    // recorded
+    private static List<(string, string, string)> Stored(long accountId)
     {
         return Collection.Find(F.Eq(e => e.AccountId, accountId))
             .SortBy(e => e.Data.CreateDate)
             .ToList()
-            .Select(e => (e.Data.GameServerProcessCode, e.SubType))
+            .Select(e => (e.Data.GameServerProcessCode, e.SubType, e.Data.MatchComponent.SubTypeLocTag))
             .ToList();
     }
 
@@ -94,8 +95,10 @@ public class MatchHistoryBackfillTest(ITestOutputHelper output) : EvosTest(outpu
         return explain["executionStats"][name].ToInt64();
     }
 
-    // As a build before the field left them, or one rolled back to: a PvP match recorded as the base of an asymmetric
-    // sub type, with as many of the player's characters as it has, was played as it; any other as recorded
+    // As a build before the field left them, or one rolled back to: a PvP match recorded as the base of asymmetric sub
+    // types or as one of them (until 2026-11-28 a game could be recorded as the sub type of any of its players) was
+    // played as the one for the player's characters, the base for one, and is now recorded as the base; any other was
+    // played as recorded
     [Fact]
     public void Start_EntriesWithoutField_Filled()
     {
@@ -109,27 +112,35 @@ public class MatchHistoryBackfillTest(ITestOutputHelper output) : EvosTest(outpu
             Match(accountId, "ranked custom", 4, subType: "RankedCustom@SubTypes"),
             Match(accountId, "control all bots", 5, subType: "AllFourCharacters@SubTypes", numControlledCharacters: 4),
             Match(accountId, "custom game", 6, gameType: GameType.Custom, numControlledCharacters: 3),
+            Match(accountId, "recorded as asymmetric, one character", 7, subType: Asymmetric),
+            Match(accountId, "recorded as asymmetric, as many characters", 8, subType: Asymmetric, numControlledCharacters: 3),
+            Match(accountId, "recorded as another asymmetric", 9, subType: Asymmetric, numControlledCharacters: 2),
+            Match(accountId, "recorded as asymmetric draft", 10, subType: "Asymmetric4Draft@SubTypes"),
         ]);
         UpdateResult unset = Collection.UpdateMany(
             F.Eq(e => e.AccountId, accountId),
             Builders<MatchHistoryDao.MatchEntry>.Update.Unset(e => e.SubType));
-        Assert.Equal(7, unset.ModifiedCount);
+        Assert.Equal(11, unset.ModifiedCount);
 
         MatchHistoryMongoDao dao = new();
 
         Assert.Equal(
             [
-                ("one character", SubType),
-                ("no actors", SubType),
-                ("asymmetric deathmatch", Asymmetric),
-                ("asymmetric draft", "Asymmetric2Draft@SubTypes"),
-                ("ranked custom", "RankedCustom@SubTypes"),
-                ("control all bots", "AllFourCharacters@SubTypes"),
-                ("custom game", SubType),
+                ("one character", SubType, SubType),
+                ("no actors", SubType, SubType),
+                ("asymmetric deathmatch", Asymmetric, SubType),
+                ("asymmetric draft", "Asymmetric2Draft@SubTypes", "RankedCustom@SubTypes"),
+                ("ranked custom", "RankedCustom@SubTypes", "RankedCustom@SubTypes"),
+                ("control all bots", "AllFourCharacters@SubTypes", "AllFourCharacters@SubTypes"),
+                ("custom game", SubType, SubType),
+                ("recorded as asymmetric, one character", SubType, SubType),
+                ("recorded as asymmetric, as many characters", Asymmetric, SubType),
+                ("recorded as another asymmetric", "Asymmetric2Deathmatch@SubTypes", SubType),
+                ("recorded as asymmetric draft", "RankedCustom@SubTypes", "RankedCustom@SubTypes"),
             ],
             Stored(accountId));
         Assert.Equal(
-            ["asymmetric deathmatch"],
+            ["recorded as asymmetric, as many characters", "asymmetric deathmatch"],
             dao.FindBySubType(new MatchHistoryDao.SubTypeQuery(accountId, GameType.PvP, Asymmetric, DateTime.MinValue, 10))
                 .Select(match => match.GameServerProcessCode));
     }

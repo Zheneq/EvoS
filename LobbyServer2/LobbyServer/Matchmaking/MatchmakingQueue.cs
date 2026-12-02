@@ -308,8 +308,8 @@ namespace CentralServer.LobbyServer.Matchmaking
                 return;
             }
 
-            // FindAsymmetricDescriptor looks them up by base and number of characters, and the match history tells
-            // their games apart by nothing else (Elo.UpdateConfidence)
+            // FindAsymmetricDescriptor looks them up by base and number of characters, and so did the match history
+            // for the matches saved before MatchEntry.SubType (MatchHistoryMongoDao.AsymmetricSubTypes)
             AsymmetricSubTypeDescriptor sameRole = descriptors.Values.FirstOrDefault(d =>
                 d.BaseSubTypeIndex == baseIndex && d.NumControlledCharacters == config.NumControlledCharacters);
             if (sameRole is not null)

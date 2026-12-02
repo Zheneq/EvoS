@@ -247,7 +247,7 @@ it was rebased on master (2026-11-22). The per-player block entries come from th
 of refactor-6 (2026-11-26); client behaviour there is read from the hc client source. Entries
 marked "found on 2026-11-28" come from a review of refactor-6 against master. Entries marked
 "found on 2026-12-01" come from a match of 2026-11-30 that left its players on the GG
-screen. Open defects first, then the fixed ones. Everything open comes from reading the code and was not
+screen; "found on 2026-12-02", from a review of the commits that fixed it. Open defects first, then the fixed ones. Everything open comes from reading the code and was not
 reproduced, but for the matchmaking config lists, tried in a throwaway test; nothing was run
 with a live client or game server.
 
@@ -297,7 +297,6 @@ with a live client or game server.
   (decision 5) fixed part of it.
 
 #### Open: matchmaking
-
 - **Groups leave the queue for nothing when the last server is taken** between the check
   and the allocation: `StartBestMatch` checks availability, takes the groups, and the
   server is allocated after that (`MatchmakingManager.StartGameAsync`). When that fails,
@@ -431,6 +430,19 @@ while a player is in a game (plan 29; tournaments review, D5).
 
 #### Fixed
 
+- **The match history fill-in took the wrong sub type for asymmetric games played before
+  2026-11-28** (minor; found on 2026-12-02 and fixed the same day, before its first run).
+  Until 2026-11-28 `SendGameInfo` set the sub type bit on the game's own config (the
+  `GameInfo` clone shared it), so an asymmetric game was recorded as the sub type of the
+  player told last: its `MatchComponent.SubTypeLocTag` could name an asymmetric sub type in
+  every player's entry, one-character players' included. The fill-in went by the characters
+  controlled only for a match recorded as the base, and gave one recorded as an asymmetric
+  sub type that name: a one-character player's entry would have counted for that key's
+  confidence instead of the base's, and so would a two-character player's in the same game.
+  A filled entry is never filled again. It now goes by the characters controlled for a PvP
+  match recorded as a base or any of its asymmetric sub types (one character: the base),
+  and records such a match as the base, as a game is recorded now (doc 07).
+  `MatchHistoryBackfillTest`.
 - **The Elo confidence lookup read every match of the sub type** (found on 2026-12-01, fixed
   the same day; new since 2026-11-29). `MatchHistoryDao.FindBySubType` matched the
   characters a player controlled with a `$expr` over `Data.MatchComponent.Actors`, which no

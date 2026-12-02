@@ -40,10 +40,14 @@ which `FindBySubType` looks up and its index leads with. An asymmetric game's
 client (`PlayerMatchDataResponse`), and ignored by an older build
 (`[BsonIgnoreExtraElements]`). At its start the Mongo DAO fills it in for the entries saved
 without it, by a build before it or one rolled back to, in one update over the whole
-collection, logging how many and how long: a PvP match recorded as the base of an asymmetric
-sub type, with as many of the player's actors as that sub type's characters, gets it
-(`MatchHistoryMongoDao.AsymmetricSubTypes`, a fixed copy of `AsymmetricPvP.json`), any other
-the sub type it was recorded as. A failure fails the start, since Elo would take those
+collection, logging how many and how long: a PvP match recorded as the base of asymmetric
+sub types or as one of them gets the one with as many characters as the player's actors, the
+base for one (`MatchHistoryMongoDao.AsymmetricSubTypes`, a fixed copy of
+`AsymmetricPvP.json`), and its `SubTypeLocTag` becomes the base; any other gets the sub type it
+was recorded as. Until 2026-11-28 a game was recorded as the sub type of the player last sent
+its game info (`Game.SendGameInfo` set it on the game's config), so every entry of an
+asymmetric game could name the asymmetric sub type of one of its players; before 2026-07-10
+an asymmetric game was started as one. A failure fails the start, since Elo would take those
 roles as never played. The check for such entries reads only the index's null keys, so a
 start with none to fill reads no entries (one recorded with no sub type gets null, and is
 read by the check on every start). The first start after the field was added builds the
