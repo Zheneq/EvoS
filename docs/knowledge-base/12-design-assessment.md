@@ -384,6 +384,16 @@ while a player is in a game (plan 29; tournaments review, D5).
 
 #### Open: games and the draft
 
+- **A failing match history save leaves the game unfinished** (found on 2026-12-02; on
+  master before the fixes of 2026-12-01 too). `Game.OnGameEnded` saves the history
+  (`MatchHistoryDao.Save`, which also reads the account's latest matches into
+  `MatchHistoryDaoCached` when they are not cached) with no `try`, on the bridge receive
+  loop. If Mongo throws (a timeout, say), nothing after the save runs: no Elo update, no
+  `OnGameFinished`, the status never becomes `Stopped`, and `FinalizeGame` is never
+  started, so the clients never get `Stopped` and the game is not terminated. The results
+  still go out (since 2026-12-01). The game ends only if its server disconnects on its own
+  (`OnServerDisconnect`, as one with no summary). "A game could stay registered for ever"
+  (Fixed) covers `FinalizeGame` only. Fix: log a failed save and go on.
 - **A custom game's draft can get stuck** (major for custom games; on master too). A
   player who is not the owner leaves during the draft and their roster entry is removed
   (`CustomGame.OnPlayerLeft`); the draft finds slots by index, so it reads the wrong slot
@@ -430,6 +440,13 @@ while a player is in a game (plan 29; tournaments review, D5).
 
 #### Fixed
 
+- **The fill-in's check would have read most of the match history on every start**
+  (found on 2026-12-02 after the fill-in's first run on production, fixed the same day,
+  before the next start). The check looked for any entry missing `MatchEntry.SubType` on the
+  index's null keys, and so read every entry filled in with null, recorded with no sub
+  type, which doc 07 took to be rare: on production, the history before 2025-09-03, about
+  393,000 of 529,000 entries. It now looks only for PvP matches since 2025-09-04, which
+  skips them on the index (doc 07). `MatchHistoryBackfillTest`.
 - **The match history fill-in took the wrong sub type for asymmetric games played before
   2026-11-28** (minor; found on 2026-12-02 and fixed the same day, before its first run).
   Until 2026-11-28 `SendGameInfo` set the sub type bit on the game's own config (the

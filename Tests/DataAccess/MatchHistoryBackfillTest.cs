@@ -145,17 +145,40 @@ public class MatchHistoryBackfillTest(ITestOutputHelper output) : EvosTest(outpu
                 .Select(match => match.GameServerProcessCode));
     }
 
-    // Once everything is filled in, the check on every start reads no matches, however many there are
+    // Once everything is filled in, the check on every start reads no matches, however many there are. The ones filled
+    // in with null, with no sub type recorded (PvP matches from before sub types were, custom games), are skipped on
+    // the index: fewer keys are read than there are of them.
     [Fact]
     public void Start_NothingToFill_CheckReadsNoDocuments()
     {
-        _ = new MatchHistoryMongoDao();
+        long accountId = TestIds.Next();
+        MatchHistoryMongoDao dao = new();
+        DateTime before = MatchHistoryMongoDao.SubTypesRecordedSince.AddDays(-1);
+        List<MatchHistoryDao.MatchEntry> unrecorded =
+        [
+            ..Enumerable.Range(0, 10).Select(i => At(
+                Match(accountId, $"old pvp {i}", 0, subType: null),
+                before.AddHours(-i))),
+            ..Enumerable.Range(0, 10).Select(i => Match(accountId, $"custom {i}", i, GameType.Custom, subType: null)),
+        ];
+        dao.Save(unrecorded);
+        Assert.Equal(
+            unrecorded.Count,
+            Collection.CountDocuments(F.And(F.Eq(e => e.AccountId, accountId), F.Eq(e => e.SubType, null))));
 
-        BsonDocument explain = Explain(MatchHistoryMongoDao.MissingSubType, sorted: false, limit: 1);
+        BsonDocument explain = Explain(MatchHistoryMongoDao.ToFillIn, sorted: false, limit: 1);
 
         Assert.Equal(FindBySubTypeIndex, Assert.Single(ScannedIndexes(explain)));
         Assert.Equal(0L, ExecutionStat(explain, "totalDocsExamined"));
-        Assert.InRange(ExecutionStat(explain, "totalKeysExamined"), 0L, 1L);
+        Assert.InRange(ExecutionStat(explain, "totalKeysExamined"), 0L, unrecorded.Count - 1);
+    }
+
+    // The match, created and ended at the time given
+    private static MatchHistoryDao.MatchEntry At(MatchHistoryDao.MatchEntry match, DateTime time)
+    {
+        match.Data.CreateDate = time;
+        match.Data.MatchComponent.MatchTime = time;
+        return match;
     }
 
     // The match of 2026-11-30: an asymmetric sub type played rarely among the account's matches recorded as its base.

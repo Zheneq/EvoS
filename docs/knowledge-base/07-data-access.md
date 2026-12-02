@@ -48,10 +48,17 @@ was recorded as. Until 2026-11-28 a game was recorded as the sub type of the pla
 its game info (`Game.SendGameInfo` set it on the game's config), so every entry of an
 asymmetric game could name the asymmetric sub type of one of its players; before 2026-07-10
 an asymmetric game was started as one. A failure fails the start, since Elo would take those
-roles as never played. The check for such entries reads only the index's null keys, so a
-start with none to fill reads no entries (one recorded with no sub type gets null, and is
-read by the check on every start). The first start after the field was added builds the
-index and fills in every entry. `MatchHistoryBackfillTest`.
+roles as never played. An entry recorded with no sub type gets null: on production, the
+history before 2025-09-03 (about 393,000 of its 529,000 entries when it was filled in), and
+custom games now and then. Null shares the index's null keys with a missing field, so the
+start does not look for any entry missing it, only for a PvP one since 2025-09-04
+(`MatchHistoryMongoDao.ToFillIn`, `SubTypesRecordedSince`): Elo reads the field for PvP only,
+and every PvP match since then has a sub type recorded. Those bounds skip the null entries
+on the index, so a start with none to fill reads no entries. A build that leaves entries
+without the field saves PvP matches too, and the fill-in then takes every entry missing it,
+custom games included. Older ones are not looked for, being past Elo's window (180 days by
+default). The first start after the field was added builds the index and fills in every
+entry. `MatchHistoryBackfillTest`.
 
 `LobbyServices.AddLobbyServices(db)` registers all twelve DAOs in the lobby's container, as
 the instances of the given set (`DB.Get()` when none is given, resolved on first use so that

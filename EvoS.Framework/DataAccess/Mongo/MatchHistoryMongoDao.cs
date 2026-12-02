@@ -153,6 +153,20 @@ namespace EvoS.Framework.DataAccess.Mongo
         // Backfill the new fields
         internal static FilterDefinition<MatchHistoryDao.MatchEntry> MissingSubType => f.Exists(e => e.SubType, false);
 
+        // Every PvP match since then has been recorded with its sub type (MatchComponent.SubTypeLocTag). The production
+        // history's last one recorded without it is of 2025-09-03.
+        internal static readonly DateTime SubTypesRecordedSince = new(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+
+        // What the start looks for to fill in: a PvP match since SubTypesRecordedSince saved without SubType, which only
+        // Elo reads, for PvP only. The entries filled in with null (no sub type recorded: most of the production history
+        // before then, and custom games now and then) share the index's null keys with the ones missing it; these
+        // bounds skip them on the index without reading them. A build that leaves entries without SubType saves PvP
+        // matches too, and the fill-in then takes every entry missing it.
+        internal static FilterDefinition<MatchHistoryDao.MatchEntry> ToFillIn => f.And(
+            MissingSubType,
+            f.Eq(e => e.Data.MatchComponent.GameType, GameType.PvP),
+            f.Gte(e => e.Data.CreateDate, SubTypesRecordedSince));
+
         // The asymmetric sub types of Config/GameSubTypes/AsymmetricPvP.json, by base and characters controlled: the
         // sub types of the PvP games saved without SubType that were recorded as the base or as one of them. Fixed, as
         // the entries are.
@@ -170,7 +184,7 @@ namespace EvoS.Framework.DataAccess.Mongo
         {
             try
             {
-                if (!c.Find(MissingSubType).Limit(1).Any())
+                if (!c.Find(ToFillIn).Limit(1).Any())
                 {
                     return;
                 }

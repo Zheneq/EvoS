@@ -26,14 +26,14 @@ public class MatchHistoryFindBySubTypeTest(ITestOutputHelper output) : EvosTest(
         return kind == "mongo" ? new MatchHistoryMongoDao() : DB.CreateInMemory().MatchHistoryDao;
     }
 
-    // processCode names the match. subType: the game's, as recorded; playedAs: the account's, subType if null.
-    // numControlledCharacters: the player's actors, recorded with an opponent's; no actors at all if null.
+    // processCode names the match. subType: the game's, as recorded (none if null); playedAs: the account's, subType if
+    // null. numControlledCharacters: the player's actors, recorded with an opponent's; no actors at all if null.
     internal static MatchHistoryDao.MatchEntry Match(
         long accountId,
         string processCode,
         int hoursAfterStart,
         GameType gameType = GameType.PvP,
-        string subType = SubType,
+        string? subType = SubType,
         string? playedAs = null,
         int? numControlledCharacters = 1)
     {
