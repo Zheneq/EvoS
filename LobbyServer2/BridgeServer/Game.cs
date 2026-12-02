@@ -193,7 +193,13 @@ public abstract class Game : IDraftHost
 
             if (hasGameResult)
             {
-                DB.Get().MatchHistoryDao.Save(MatchHistoryDao.MatchEntry.Cons(GameInfo, GameSummary, matchEndTime));
+                DB.Get().MatchHistoryDao.Save(MatchHistoryDao.MatchEntry.Cons(
+                    GameInfo,
+                    GameSummary,
+                    matchEndTime,
+                    Players
+                        .DistinctBy(data => data.AccountId)
+                        .ToDictionary(data => data.AccountId, data => data.GetSubType(GameInfo.GameConfig))));
             }
         }
         else

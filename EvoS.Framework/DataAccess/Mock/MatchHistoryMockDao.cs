@@ -55,15 +55,18 @@ namespace EvoS.Framework.DataAccess.Mock
 
         public List<PersistedCharacterMatchData> FindBySubType(MatchHistoryDao.SubTypeQuery query)
         {
-            return MatchesOf(query.AccountId)
-                .Where(match => match.MatchComponent?.GameType == query.GameType
-                                && match.MatchComponent.SubTypeLocTag == query.SubType
-                                && MatchHistoryDao.CountControlledCharacters(match.MatchComponent)
-                                == query.NumControlledCharacters
-                                && match.CreateDate >= query.Since)
-                .OrderByDescending(match => match.CreateDate)
-                .Take(query.Limit)
-                .ToList();
+            lock (_lock)
+            {
+                return _entries
+                    .Where(entry => entry.AccountId == query.AccountId
+                                    && entry.SubType == query.SubType
+                                    && entry.Data.MatchComponent?.GameType == query.GameType
+                                    && entry.Data.CreateDate >= query.Since)
+                    .Select(entry => entry.Data)
+                    .OrderByDescending(match => match.CreateDate)
+                    .Take(query.Limit)
+                    .ToList();
+            }
         }
 
         public PersistedCharacterMatchData FindByProcessCode(long accountId, string processCode)

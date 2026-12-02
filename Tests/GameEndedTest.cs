@@ -3,6 +3,7 @@ using CentralServer.LobbyServer.CustomGames;
 using CentralServer.LobbyServer.Matchmaking;
 using EvoS.Framework.Constants.Enums;
 using EvoS.Framework.DataAccess;
+using EvoS.Framework.DataAccess.Daos;
 using EvoS.Framework.Misc;
 using EvoS.Framework.Network.NetworkMessages;
 using EvoS.Framework.Network.Static;
@@ -422,6 +423,34 @@ public class GameEndedTest(ITestOutputHelper output) : EvosTest(output)
         Assert.Equal(Deathmatch, game.GameInfo.GameConfig.SelectedSubType.LocalizedName);
         PersistedCharacterMatchData entry = DB.Get().MatchHistoryDao.Find(teamA.AccountId).First();
         Assert.Equal(Deathmatch, entry.MatchComponent.SubTypeLocTag);
+    }
+
+    // Each player's history entry keeps the sub type they played the game as, the one they queued for, by which the
+    // Elo update's confidence looks their matches up; the game is recorded as its own for both
+    [Fact]
+    public void End_HistoryKeepsTheSubTypeEachPlayerPlayed()
+    {
+        using ClientNotifierScope _ = new();
+        EndingGame game = new();
+        MatchPlayerData teamA = MakePlayer();
+        MatchPlayerData teamB = MakePlayer(OtherSubTypeIndex);
+        game.Fill(teamA, teamB);
+
+        game.End(Won(teamA, teamB));
+
+        Assert.Equal([game.GameInfo.GameServerProcessCode], PlayedAs(teamA, Deathmatch));
+        Assert.Empty(PlayedAs(teamA, OtherSubType));
+        Assert.Equal([game.GameInfo.GameServerProcessCode], PlayedAs(teamB, OtherSubType));
+        Assert.Empty(PlayedAs(teamB, Deathmatch));
+        Assert.Equal(Deathmatch, DB.Get().MatchHistoryDao.Find(teamB.AccountId).Single().MatchComponent.SubTypeLocTag);
+
+        static List<string> PlayedAs(MatchPlayerData player, string subType)
+        {
+            return DB.Get().MatchHistoryDao
+                .FindBySubType(new MatchHistoryDao.SubTypeQuery(player.AccountId, GameType.PvP, subType, DateTime.MinValue, 10))
+                .Select(match => match.GameServerProcessCode)
+                .ToList();
+        }
     }
 
     private static int OffenseCount(long accountId)

@@ -86,11 +86,12 @@ Elo, and apply queue penalties (dodging, leaving) and priorities.
    controlling several characters (asymmetric sub types, `AsymmetricSubType.cs`) weighs as much
    as that many players; with one character each, these are plain averages. A player's
    confidence is judged by their matches in the role the key rates, which `Elo.UpdateConfidence`
-   asks the match history for (`MatchHistoryDao.FindBySubType`: the game type, the sub type as
-   recorded and the characters controlled, newest first). The limit is just enough to decide an
-   upgrade to any level (`Elo.GetHistoryLimit`), and the query is not bounded by the latest
-   matches of any kind (`Find`, 100), so a role played rarely is found however much else came
-   after it. It is bounded by time instead: only matches that ended within the longest
+   asks the match history for (`MatchHistoryDao.FindBySubType`: the game type and the sub type
+   the player played as, the one they queued for, newest first; each entry keeps it,
+   `MatchEntry.SubType`, as an asymmetric game is recorded as its base). The limit is just
+   enough to decide an upgrade to any level (`Elo.GetHistoryLimit`), and the query is not
+   bounded by the latest matches of any kind (`Find`, 100), so a role played rarely is found
+   however much else came after it. It is bounded by time instead: only matches that ended within the longest
    `EloConfidenceRetention` step count (`Elo.GetOldestMatchTime`), so a role last played before
    that counts as never played and its level is reset, where it would have decayed by every
    step (the same with the default steps and levels). A longest step reaching back past the
@@ -98,9 +99,13 @@ Elo, and apply queue penalties (dodging, leaving) and priorities.
    history is looked at. The database is searched by creation date, a day further back
    (`Elo.GetHistorySince`, no earlier than the earliest date): a match is created before it
    ends, and its creation date is saved with no time zone, which Mongo reads as the server's
-   local time. The Mongo DAO has an index for it (account, game type, sub type, creation
-   date; created when the lobby starts, doc 07), so the query walks only that sub type's
-   matches of the account within the window. The cached DAO passes it to the database: its
+   local time. The Mongo DAO has an index for it (sub type played, account, game type,
+   creation date; created when the lobby starts, doc 07), so the query reads only the role's
+   matches of the account, newest first, and stops at the limit. Before the entry kept the sub
+   type played, the role was told by the sub type as recorded and the characters controlled,
+   counted from the actors on each lookup, which no index served: the query read every match
+   of the sub type in the window, and a role rare among them, an asymmetric one in
+   `RankedCustom`, made it slow (doc 12, B9). The cached DAO passes it to the database: its
    cache holds only the latest 100.
 
 ## Waiting time in ranked scoring

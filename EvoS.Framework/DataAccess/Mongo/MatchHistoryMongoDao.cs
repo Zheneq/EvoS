@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Linq;
 using EvoS.Framework.DataAccess.Daos;
 using EvoS.Framework.Misc;
@@ -22,13 +23,22 @@ namespace EvoS.Framework.DataAccess.Mongo
             new CreateIndexModel<MatchHistoryDao.MatchEntry>(Builders<MatchHistoryDao.MatchEntry>.IndexKeys
                 .Ascending(entry => entry.AccountId)
                 .Ascending(entry => entry.Data.GameServerProcessCode)),
-            // FindBySubType: walks the sub type's matches of the account, newest first, from its start time on
+            // FindBySubType: walks the account's matches of the sub type, newest first, from its start time on. Leading
+            // with SubType, so that the start's check for the entries saved without it reads only the null keys.
             new CreateIndexModel<MatchHistoryDao.MatchEntry>(Builders<MatchHistoryDao.MatchEntry>.IndexKeys
+                .Ascending(entry => entry.SubType)
                 .Ascending(entry => entry.AccountId)
                 .Ascending(entry => entry.Data.MatchComponent.GameType)
-                .Ascending(entry => entry.Data.MatchComponent.SubTypeLocTag)
                 .Descending(entry => entry.Data.CreateDate)))
         {
+            DropIndexIfExists(new BsonDocument
+            {
+                { "AccountId", 1 },
+                { "Data.MatchComponent.GameType", 1 },
+                { "Data.MatchComponent.SubTypeLocTag", 1 },
+                { "Data.CreateDate", -1 },
+            });
+            BackfillSubTypes();
         }
 
         public List<PersistedCharacterMatchData> Find(long accountId)
@@ -43,20 +53,25 @@ namespace EvoS.Framework.DataAccess.Mongo
 
         public List<PersistedCharacterMatchData> FindBySubType(MatchHistoryDao.SubTypeQuery query)
         {
-            return c.Find(f.And(
-                    f.Eq(e => e.AccountId, query.AccountId),
-                    f.Eq(e => e.Data.MatchComponent.GameType, query.GameType),
-                    f.Eq(e => e.Data.MatchComponent.SubTypeLocTag, query.SubType),
-                    f.Gte(e => e.Data.CreateDate, query.Since),
-                    ControlledCharacters(query.NumControlledCharacters)))
+            return c.Find(SubTypeFilter(query))
                 .SortByDescending(e => e.Data.CreateDate)
                 .Limit(query.Limit)
                 .Project(e => e.Data)
                 .ToList();
         }
 
-        // Counted as MatchHistoryDao.CountControlledCharacters does: the actors that are the player's, at least one
-        private static FilterDefinition<MatchHistoryDao.MatchEntry> ControlledCharacters(int count)
+        internal static FilterDefinition<MatchHistoryDao.MatchEntry> SubTypeFilter(MatchHistoryDao.SubTypeQuery query)
+        {
+            return f.And(
+                f.Eq(e => e.SubType, query.SubType),
+                f.Eq(e => e.AccountId, query.AccountId),
+                f.Eq(e => e.Data.MatchComponent.GameType, query.GameType),
+                f.Gte(e => e.Data.CreateDate, query.Since));
+        }
+
+        // The characters the account controlled in the match: its actors (the game server reports one for each
+        // character a player controls, the bots of a ControlAllBots sub type included), at least one
+        private static BsonDocument ControlledCharacters()
         {
             BsonDocument actors = new("$ifNull", new BsonArray { "$Data.MatchComponent.Actors", new BsonArray() });
             BsonDocument playerActors = new("$filter", new BsonDocument
@@ -64,8 +79,7 @@ namespace EvoS.Framework.DataAccess.Mongo
                 { "input", actors },
                 { "cond", "$$this.IsPlayer" },
             });
-            BsonDocument controlled = new("$max", new BsonArray { 1, new BsonDocument("$size", playerActors) });
-            return new BsonDocument("$expr", new BsonDocument("$eq", new BsonArray { controlled, count }));
+            return new BsonDocument("$max", new BsonArray { 1, new BsonDocument("$size", playerActors) });
         }
 
         public PersistedCharacterMatchData FindByProcessCode(long accountId, string processCode)
@@ -134,6 +148,81 @@ namespace EvoS.Framework.DataAccess.Mongo
             {
                 c.InsertMany(matchEntries);
             }
+        }
+        
+        // Backfill the new fields
+        internal static FilterDefinition<MatchHistoryDao.MatchEntry> MissingSubType => f.Exists(e => e.SubType, false);
+
+        // The asymmetric sub types of Config/GameSubTypes/AsymmetricPvP.json, by base and characters controlled: the
+        // sub types of the PvP games saved without SubType that were recorded as the base. Fixed, as the entries are.
+        internal static readonly (string Base, int NumControlledCharacters, string SubType)[] AsymmetricSubTypes =
+        [
+            ("Deathmatch@SubTypes", 2, "Asymmetric2Deathmatch@SubTypes"),
+            ("Deathmatch@SubTypes", 3, "Asymmetric3Deathmatch@SubTypes"),
+            ("Deathmatch@SubTypes", 4, "Asymmetric4Deathmatch@SubTypes"),
+            ("RankedCustom@SubTypes", 2, "Asymmetric2Draft@SubTypes"),
+            ("RankedCustom@SubTypes", 3, "Asymmetric3Draft@SubTypes"),
+            ("RankedCustom@SubTypes", 4, "Asymmetric4Draft@SubTypes"),
+        ];
+
+        private void BackfillSubTypes()
+        {
+            try
+            {
+                if (!c.Find(MissingSubType).Limit(1).Any())
+                {
+                    return;
+                }
+
+                log.Info("Filling in the sub types played in the match history...");
+                Stopwatch stopwatch = Stopwatch.StartNew();
+                PipelineDefinition<MatchHistoryDao.MatchEntry, MatchHistoryDao.MatchEntry> set = new[]
+                {
+                    new BsonDocument("$set", new BsonDocument("SubType", PlayedSubType())),
+                };
+                UpdateResult result = c.UpdateMany(MissingSubType, u.Pipeline(set));
+                log.Info($"Filled in the sub types played in {result.ModifiedCount} matches in {stopwatch.Elapsed}");
+            }
+            catch (Exception e)
+            {
+                log.Error("Failed to fill in the sub types played in the match history", e);
+                throw;
+            }
+        }
+
+        // The asymmetric sub type (AsymmetricSubTypes) a PvP match's sub type and the characters controlled stand for,
+        // else the sub type as recorded; null, not missing, if none was, so that the entry is not filled in again
+        private BsonDocument PlayedSubType()
+        {
+            BsonValue pvp = f.Eq(e => e.Data.MatchComponent.GameType, GameType.PvP)
+                .Render(new RenderArgs<MatchHistoryDao.MatchEntry>(c.DocumentSerializer, c.Settings.SerializerRegistry))
+                ["Data.MatchComponent.GameType"];
+            BsonArray branches = new(AsymmetricSubTypes.Select(asymmetric => new BsonDocument
+            {
+                {
+                    "case", new BsonDocument("$and", new BsonArray
+                    {
+                        new BsonDocument("$eq", new BsonArray { "$Data.MatchComponent.GameType", pvp }),
+                        new BsonDocument("$eq", new BsonArray { "$Data.MatchComponent.SubTypeLocTag", asymmetric.Base }),
+                        new BsonDocument("$eq", new BsonArray { "$$characters", asymmetric.NumControlledCharacters }),
+                    })
+                },
+                { "then", asymmetric.SubType },
+            }));
+            return new BsonDocument("$let", new BsonDocument
+            {
+                { "vars", new BsonDocument("characters", ControlledCharacters()) },
+                {
+                    "in", new BsonDocument("$switch", new BsonDocument
+                    {
+                        { "branches", branches },
+                        {
+                            "default",
+                            new BsonDocument("$ifNull", new BsonArray { "$Data.MatchComponent.SubTypeLocTag", BsonNull.Value })
+                        },
+                    })
+                },
+            });
         }
     }
 } 

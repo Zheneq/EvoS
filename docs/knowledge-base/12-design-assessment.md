@@ -298,18 +298,6 @@ with a live client or game server.
 
 #### Open: matchmaking
 
-- **The Elo confidence lookup reads every match of the sub type** (found on 2026-12-01; new
-  since 2026-11-29). `MatchHistoryDao.FindBySubType` matches the characters a player
-  controlled with a `$expr` over `Data.MatchComponent.Actors`
-  (`MatchHistoryMongoDao.ControlledCharacters`), which no index serves, so Mongo loads the
-  account's matches of the sub type in the window, newest first, until enough pass. A role
-  the player rarely plays among the sub type's matches is the worst case: the asymmetric
-  draft sub types are recorded as `RankedCustom@SubTypes`, so a player controlling three
-  characters has their history of one-character ranked custom games read. It runs under the
-  global Elo lock in `Game.OnGameEnded`, on the game server's bridge receive loop: it holds
-  up another game ending at the same time, whose Elo is then written later, so a player who
-  queues again quickly can be matched on the old value. It held up the results too, until
-  2026-12-01 (Fixed below). Fix: a characters-controlled field the index leads with.
 - **Groups leave the queue for nothing when the last server is taken** between the check
   and the allocation: `StartBestMatch` checks availability, takes the groups, and the
   server is allocated after that (`MatchmakingManager.StartGameAsync`). When that fails,
@@ -443,6 +431,22 @@ while a player is in a game (plan 29; tournaments review, D5).
 
 #### Fixed
 
+- **The Elo confidence lookup read every match of the sub type** (found on 2026-12-01, fixed
+  the same day; new since 2026-11-29). `MatchHistoryDao.FindBySubType` matched the
+  characters a player controlled with a `$expr` over `Data.MatchComponent.Actors`, which no
+  index serves, so Mongo loaded the account's matches of the sub type in the window, newest
+  first, until enough passed. A role the player rarely plays among the sub type's matches
+  was the worst case: the asymmetric draft sub types are recorded as `RankedCustom@SubTypes`,
+  so a player controlling three characters had their history of one-character ranked custom
+  games read. It runs under the global Elo lock on the game server's bridge receive loop, so
+  it held up another game ending at the same time, whose Elo was then written later, and
+  the results (fixed below). Each entry now keeps the sub type the player played the match
+  as (`MatchEntry.SubType`, the one they queued for, which their Elo key rates), which the
+  `FindBySubType` index leads with, so the lookup reads only the role's matches, up to its
+  limit, and the role is no longer told by the characters controlled. The DAO fills it in at
+  its start for entries saved without it, from the sub type recorded and the characters
+  controlled, and drops the index it replaces (doc 07). `MatchHistoryBackfillTest`,
+  `GameEndedTest`.
 - **A game could stay registered for ever** (fixed 2026-12-01). `FinalizeGame` ran Trust
   War, the stats and the Discord reports between the results and the shutdown wait, with
   no `try`: if `TrustWarManager.CalculateTrustWar` or `StatsApi` threw, `Terminate()` never

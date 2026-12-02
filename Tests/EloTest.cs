@@ -1,5 +1,6 @@
 using CentralServer.LobbyServer.Matchmaking;
 using EvoS.Framework.Constants.Enums;
+using EvoS.Framework.DataAccess;
 using EvoS.Framework.DataAccess.Daos;
 using EvoS.Framework.Network.Static;
 using Tests.Lib;
@@ -12,6 +13,10 @@ public class EloTest(ITestOutputHelper output) : EvosTest(output)
     private const string EloKey = "pvp";
     private const string OtherKey = "other";
     private const string SubType = "testSubType";
+    // The game's second sub type, which a player controlling several characters queues for while the game is played as
+    // SubType, its base
+    private const string AsymmetricSubType = "testAsymmetricSubType";
+    private const int AsymmetricSubTypeIndex = 1;
     private const string ProcessCode = "test"; // of the game being rated
 
     // --- GetPrediction (public, testable directly) ---
@@ -420,8 +425,8 @@ public class EloTest(ITestOutputHelper output) : EvosTest(output)
         }
     }
 
-    // A key's confidence is judged by the player's matches in the role it rates: the subtype, controlling as many
-    // characters
+    // A key's confidence is judged by the player's matches in the role it rates: the ones they played as its sub type,
+    // whatever the game was recorded as
 
     [Fact]
     public void Confidence_OtherSubTypeMatches_NotCounted()
@@ -430,10 +435,11 @@ public class EloTest(ITestOutputHelper output) : EvosTest(output)
         var now = DateTime.UtcNow;
         var p1 = MakePlayer(1, "P1", 1500f, 0);
         var p2 = MakePlayer(2, "P2", 1500f, 0);
-        var history = Enumerable.Range(0, 10)
-            .Select(_ => MakeMatch(GameType.PvP, now - TimeSpan.FromDays(1), subType: "otherSubType"))
-            .Prepend(MakeMatch(GameType.PvP, now - TimeSpan.FromDays(1)))
-            .ToList();
+        IMatchHistoryProvider history = History(
+        [
+            Played(p1.AccountId, SubType, now - TimeSpan.FromDays(1)),
+            ..Enumerable.Range(0, 10).Select(_ => Played(p1.AccountId, "otherSubType", now - TimeSpan.FromDays(1))),
+        ]);
 
         Elo.OnGameEnded(
             MakeGameInfo(GameType.PvP),
@@ -442,7 +448,7 @@ public class EloTest(ITestOutputHelper output) : EvosTest(output)
             DefaultConf(),
             now,
             id => id == p1.AccountId ? p1 : p2,
-            _ => history,
+            history,
             _ => { });
 
         p1.ExperienceComponent.EloValues.GetElo(EloKey, out _, out int cf);
@@ -450,16 +456,15 @@ public class EloTest(ITestOutputHelper output) : EvosTest(output)
     }
 
     [Fact]
-    public void Confidence_MatchesControllingOtherNumberOfCharacters_NotCounted()
+    public void Confidence_AsymmetricMatchesRecordedAsTheBase_NotCountedForIt()
     {
-        // Player at confidence=0 has only played asymmetric games, recorded as the same subtype, controlling 3
-        // characters → no previous match controlling 1 → level stays 0
+        // Player at confidence=0 has only played the asymmetric subtype, in games recorded as this one, its base →
+        // no previous match played as the base → level stays 0
         var now = DateTime.UtcNow;
         var p1 = MakePlayer(1, "P1", 1500f, 0);
         var p2 = MakePlayer(2, "P2", 1500f, 0);
-        var history = Enumerable.Range(0, 10)
-            .Select(_ => MakeMatch(GameType.PvP, now - TimeSpan.FromDays(1), numControlledCharacters: 3))
-            .ToList();
+        IMatchHistoryProvider history = History(
+            Enumerable.Range(0, 10).Select(_ => Played(p1.AccountId, AsymmetricSubType, now - TimeSpan.FromDays(1))));
 
         Elo.OnGameEnded(
             MakeGameInfo(GameType.PvP),
@@ -468,7 +473,7 @@ public class EloTest(ITestOutputHelper output) : EvosTest(output)
             DefaultConf(),
             now,
             id => id == p1.AccountId ? p1 : p2,
-            _ => history,
+            history,
             _ => { });
 
         p1.ExperienceComponent.EloValues.GetElo(EloKey, out _, out int cf);
@@ -476,51 +481,24 @@ public class EloTest(ITestOutputHelper output) : EvosTest(output)
     }
 
     [Fact]
-    public void Confidence_MatchesControllingAsManyCharacters_Counted()
+    public void Confidence_AsymmetricMatchesRecordedAsTheBase_CountedForTheAsymmetricSubType()
     {
-        // Player at confidence=0 controlling 3 characters, with 10 recent matches controlling 3 → level becomes 1
+        // Player at confidence=0 queued for the asymmetric subtype, controlling 3 characters, with 10 recent matches
+        // played as it, recorded as the base, as this game is → level becomes 1
         var now = DateTime.UtcNow;
         var p1 = MakePlayer(1, "P1", 1500f, 0);
         var p2 = MakePlayer(2, "P2", 1500f, 0);
-        var history = Enumerable.Range(0, 10)
-            .Select(_ => MakeMatch(GameType.PvP, now - TimeSpan.FromDays(1), numControlledCharacters: 3))
-            .ToList();
+        IMatchHistoryProvider history = History(
+            Enumerable.Range(0, 10).Select(_ => Played(p1.AccountId, AsymmetricSubType, now - TimeSpan.FromDays(1))));
 
         Elo.OnGameEnded(
             MakeGameInfo(GameType.PvP),
             MakeSummary(GameResult.TeamAWon, Actors(p1.AccountId, 3), [p2.AccountId]),
-            [MakeMatchPlayerDataWithChars(p1, 3), MakeMatchPlayerData(p2)],
+            [MakeMatchPlayerDataWithChars(p1, 3, AsymmetricSubTypeIndex), MakeMatchPlayerData(p2)],
             DefaultConf(),
             now,
             id => id == p1.AccountId ? p1 : p2,
-            _ => history,
-            _ => { });
-
-        p1.ExperienceComponent.EloValues.GetElo(EloKey, out _, out int cf);
-        Assert.Equal(1, cf);
-    }
-
-    [Fact]
-    public void Confidence_ControlAllBotsMatches_CountedByActors()
-    {
-        // A ControlAllBots sub type (AllFourCharacters): the player is matched with one character and given the bots
-        // in the game, so the game summary and the history have 4 actors for them. Player at confidence=0 with 10
-        // recent such matches → level becomes 1
-        var now = DateTime.UtcNow;
-        var p1 = MakePlayer(1, "P1", 1500f, 0);
-        var p2 = MakePlayer(2, "P2", 1500f, 0);
-        var history = Enumerable.Range(0, 10)
-            .Select(_ => MakeMatch(GameType.PvP, now - TimeSpan.FromDays(1), numControlledCharacters: 4))
-            .ToList();
-
-        Elo.OnGameEnded(
-            MakeGameInfo(GameType.PvP),
-            MakeSummary(GameResult.TeamAWon, Actors(p1.AccountId, 4), Actors(p2.AccountId, 4)),
-            [MakeMatchPlayerData(p1), MakeMatchPlayerData(p2)],
-            DefaultConf(),
-            now,
-            id => id == p1.AccountId ? p1 : p2,
-            _ => history,
+            history,
             _ => { });
 
         p1.ExperienceComponent.EloValues.GetElo(EloKey, out _, out int cf);
@@ -609,7 +587,7 @@ public class EloTest(ITestOutputHelper output) : EvosTest(output)
             now,
             id => allPlayers.Single(p => p.AccountId == id),
             // A recent match in each player's role, so that no confidence changes
-            query => [MakeMatch(GameType.PvP, now - TimeSpan.FromHours(1), numControlledCharacters: query.AccountId == multiCharPlayer.AccountId ? 3 : 1)],
+            _ => [MakeMatch(GameType.PvP, now - TimeSpan.FromHours(1))],
             _ => { });
 
         Assert.All(others.Skip(1), p => Assert.Equal(-22f, GetElo(p) - before[p.AccountId], precision: 3));
@@ -640,7 +618,7 @@ public class EloTest(ITestOutputHelper output) : EvosTest(output)
         Elo.OnGameEnded(
             MakeGameInfo(GameType.PvP),
             MakeSummary(GameResult.TeamAWon, Actors(multiCharPlayer.AccountId, 2), [opponent.AccountId]),
-            [MakeMatchPlayerDataWithChars(multiCharPlayer, 2), MakeMatchPlayerData(opponent)],
+            [MakeMatchPlayerDataWithChars(multiCharPlayer, 2, AsymmetricSubTypeIndex), MakeMatchPlayerData(opponent)],
             DefaultConf(),
             now,
             id => allPlayers[id],
@@ -654,8 +632,8 @@ public class EloTest(ITestOutputHelper output) : EvosTest(output)
         DateTime since = now - TimeSpan.FromDays(181);
         Assert.Equal(
             [
-                new MatchHistoryDao.SubTypeQuery(multiCharPlayer.AccountId, GameType.PvP, SubType, 2, since, 26),
-                new MatchHistoryDao.SubTypeQuery(opponent.AccountId, GameType.PvP, SubType, 1, since, 26),
+                new MatchHistoryDao.SubTypeQuery(multiCharPlayer.AccountId, GameType.PvP, AsymmetricSubType, since, 26),
+                new MatchHistoryDao.SubTypeQuery(opponent.AccountId, GameType.PvP, SubType, since, 26),
             ],
             queries);
     }
@@ -927,21 +905,12 @@ public class EloTest(ITestOutputHelper output) : EvosTest(output)
     [Fact]
     public void Confidence_MatchOfDifferentSubType_TreatedAsNoHistory()
     {
-        // No match with the correct subtype → lastMatch=null → delta=-100 → cf drops to 0
+        // No match played as the subtype → lastMatch=null → delta=-100 → cf drops to 0
         var now = DateTime.UtcNow;
         var p1 = MakePlayer(1, "P1", 1500f, 2);
         var p2 = MakePlayer(2, "P2", 1500f, 0);
-        var history = Enumerable.Range(0, 30)
-            .Select(_ => new PersistedCharacterMatchData
-            {
-                MatchComponent = new MatchComponent
-                {
-                    GameType = GameType.PvP,
-                    MatchTime = now - TimeSpan.FromHours(1),
-                    SubTypeLocTag = "wrongSubType"
-                }
-            })
-            .ToList();
+        IMatchHistoryProvider history = History(
+            Enumerable.Range(0, 30).Select(_ => Played(p1.AccountId, "wrongSubType", now - TimeSpan.FromHours(1))));
         Elo.OnGameEnded(
             MakeGameInfo(GameType.PvP),
             MakeSummary(GameResult.TeamAWon, [p1.AccountId], [p2.AccountId]),
@@ -949,7 +918,7 @@ public class EloTest(ITestOutputHelper output) : EvosTest(output)
             DefaultConf(),
             now,
             id => id == p1.AccountId ? p1 : p2,
-            _ => history,
+            history,
             _ => { });
         p1.ExperienceComponent.EloValues.GetElo(EloKey, out _, out int cf);
         Assert.Equal(0, cf);
@@ -993,7 +962,7 @@ public class EloTest(ITestOutputHelper output) : EvosTest(output)
             now,
             id => allPlayers.Single(p => p.AccountId == id),
             // A recent match in each player's role, so that no confidence changes
-            query => [MakeMatch(GameType.PvP, now - TimeSpan.FromHours(1), numControlledCharacters: query.AccountId == multiCharPlayer.AccountId ? 3 : 1)],
+            _ => [MakeMatch(GameType.PvP, now - TimeSpan.FromHours(1))],
             _ => { });
 
         multiCharPlayer.ExperienceComponent.EloValues.GetElo(EloKey, out _, out int cf);
@@ -1012,23 +981,21 @@ public class EloTest(ITestOutputHelper output) : EvosTest(output)
     private static PersistedAccountData MakePlayer(long id, string name, float elo, int confidence)
         => TestAccountHelper.MakeAccount(id, name, elo, confidence, EloKey);
 
+    // Queued for SubType
     private static MatchPlayerData MakeMatchPlayerData(PersistedAccountData player) =>
-        new(
-            player.AccountId,
-            player.Handle,
-            EloKey,
-            player.ExperienceComponent.EloValues,
-            1,
-            [CharacterType.PendingWillFill],
-            []);
+        MakeMatchPlayerDataWithChars(player, 1);
 
-    private static MatchPlayerData MakeMatchPlayerDataWithChars(PersistedAccountData player, int numChars) =>
+    // subTypeIndex: of the sub type queued for, in MakeGameInfo's
+    private static MatchPlayerData MakeMatchPlayerDataWithChars(
+        PersistedAccountData player,
+        int numChars,
+        int subTypeIndex = 0) =>
         new(
             player.AccountId,
             player.Handle,
             EloKey,
             player.ExperienceComponent.EloValues,
-            1,
+            subTypeIndex,
             Enumerable.Repeat(CharacterType.PendingWillFill, numChars).ToList(),
             []);
 
@@ -1114,7 +1081,7 @@ public class EloTest(ITestOutputHelper output) : EvosTest(output)
         GameConfig = new LobbyGameConfig
         {
             GameType = gameType,
-            SubTypes = [ new GameSubType { LocalizedName = SubType}],
+            SubTypes = [new GameSubType { LocalizedName = SubType }, new GameSubType { LocalizedName = AsymmetricSubType }],
             InstanceSubTypeBit = 1,
         }
     };
@@ -1159,26 +1126,35 @@ public class EloTest(ITestOutputHelper output) : EvosTest(output)
         EloConfidenceUpgrade = [10, 25]
     };
 
-    // processCode: the game server's; ProcessCode for the game being rated.
-    // numControlledCharacters: the player's actors, and an opponent's; none recorded if null.
+    // processCode: the game server's; ProcessCode for the game being rated
     private static PersistedCharacterMatchData MakeMatch(
         GameType gameType,
         DateTime time,
-        string? processCode = null,
-        string subType = SubType,
-        int? numControlledCharacters = null) => new()
+        string? processCode = null) => new()
     {
         GameServerProcessCode = processCode,
+        CreateDate = time,
         MatchComponent = new MatchComponent
         {
             GameType = gameType,
             MatchTime = time,
-            SubTypeLocTag = subType,
-            Actors = numControlledCharacters is null
-                ? []
-                : Enumerable.Repeat(new MatchComponent.Actor { IsPlayer = true }, numControlledCharacters.Value)
-                    .Append(new MatchComponent.Actor { IsPlayer = false })
-                    .ToList()
+            SubTypeLocTag = SubType,
         }
     };
+
+    // A PvP match the account played as the sub type, recorded as SubType, as the game in MakeGameInfo is
+    private static MatchHistoryDao.MatchEntry Played(long accountId, string subType, DateTime time) => new()
+    {
+        AccountId = accountId,
+        SubType = subType,
+        Data = MakeMatch(GameType.PvP, time),
+    };
+
+    // The history of these matches, looked up as the lobby without a database does (MatchHistoryDao.FindBySubType)
+    private static IMatchHistoryProvider History(IEnumerable<MatchHistoryDao.MatchEntry> matches)
+    {
+        MatchHistoryDao dao = DB.CreateInMemory().MatchHistoryDao;
+        dao.Save(matches.ToList());
+        return dao.FindBySubType;
+    }
 }

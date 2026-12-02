@@ -14,6 +14,17 @@ public record MatchPlayerData(
     HashSet<long> BlockedAccounts)
 {
     public int NumControlledCharacters => SelectedCharacters.Count;
+
+    // The sub type the player queued for and is rated in (EloKey), as the game's config lists it: in an asymmetric
+    // game, a player controlling several characters has the asymmetric sub type while the game is played as the base.
+    // The game's own if the config does not list it.
+    public string GetSubType(LobbyGameConfig gameConfig)
+    {
+        return gameConfig.SubTypes is not null && SubTypeIndex >= 0 && SubTypeIndex < gameConfig.SubTypes.Count
+            ? gameConfig.SubTypes[SubTypeIndex].LocalizedName
+            : gameConfig.SelectedSubType?.LocalizedName;
+    }
+    
     public float GetElo()
     {
         EloValues.GetElo(EloKey, out float elo, out _);

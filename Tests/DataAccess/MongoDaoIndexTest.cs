@@ -1,4 +1,5 @@
 using EvoS.Framework.DataAccess.Mongo;
+using MongoDB.Bson;
 using MongoDB.Driver;
 using Tests.Lib;
 using Xunit.Abstractions;
@@ -19,10 +20,14 @@ public class MongoDaoIndexTest(ITestOutputHelper output) : EvosTest(output)
     }
 
     private sealed class IndexedDao(string collectionName, params CreateIndexModel<Entry>[] indices)
-        : MongoDao<long, Entry>(collectionName, indices);
+        : MongoDao<long, Entry>(collectionName, indices)
+    {
+        public void Drop(BsonDocument keys) => DropIndexIfExists(keys);
+    }
 
     private static readonly CreateIndexModel<Entry> ByA = new(Builders<Entry>.IndexKeys.Ascending(e => e.A));
     private static readonly CreateIndexModel<Entry> ByB = new(Builders<Entry>.IndexKeys.Ascending(e => e.B));
+    private static readonly CreateIndexModel<Entry> ByAThenB = new(Builders<Entry>.IndexKeys.Ascending(e => e.A).Ascending(e => e.B));
 
     // A collection as an earlier version of the DAO left it, with the indexes given
     private static IMongoCollection<Entry> ExistingCollection(params CreateIndexModel<Entry>[] indices)
@@ -64,5 +69,35 @@ public class MongoDaoIndexTest(ITestOutputHelper output) : EvosTest(output)
             () => new IndexedDao(collection.CollectionNamespace.CollectionName, ByA));
 
         Assert.Equal("IndexOptionsConflict", e.CodeName);
+    }
+
+    // Created by the driver (directions 1) or from the shell (1.0), under any name. One on the same fields in other
+    // directions is another index, and is left with the rest.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void DropIndexIfExists_IndexOnThoseKeys_Dropped(bool fromShell)
+    {
+        BsonDocument keys = fromShell ? new() { { "A", 1.0 }, { "B", -1.0 } } : new() { { "A", 1 }, { "B", -1 } };
+        IMongoCollection<Entry> collection = ExistingCollection(
+            ByB,
+            ByAThenB,
+            new CreateIndexModel<Entry>(keys, new CreateIndexOptions { Name = "a_then_b_down" }));
+        IndexedDao dao = new(collection.CollectionNamespace.CollectionName);
+
+        dao.Drop(new BsonDocument { { "A", 1 }, { "B", -1 } });
+
+        Assert.Equal(["A_1_B_1", "B_1", "_id_"], IndexNames(collection));
+    }
+
+    [Fact]
+    public void DropIndexIfExists_NoSuchIndex_NothingDropped()
+    {
+        IMongoCollection<Entry> collection = ExistingCollection(ByA, ByAThenB);
+        IndexedDao dao = new(collection.CollectionNamespace.CollectionName);
+
+        dao.Drop(new BsonDocument { { "B", 1 }, { "A", 1 } });
+
+        Assert.Equal(["A_1", "A_1_B_1", "_id_"], IndexNames(collection));
     }
 }

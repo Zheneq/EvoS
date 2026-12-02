@@ -57,9 +57,8 @@ public static class Elo
                 data => data.AccountId,
                 data => UpdateConfidence(
                     data,
-                    GetNumControlledCharacters(gameSummary, data.AccountId),
                     gameInfo.GameConfig.GameType,
-                    gameInfo.GameConfig.SelectedSubType.LocalizedName,
+                    data.GetSubType(gameInfo.GameConfig),
                     gameInfo.GameServerProcessCode,
                     conf,
                     now,
@@ -74,10 +73,9 @@ public static class Elo
     }
 
     // Returns the confidence level the game leaves, as the account has it.
-    // numControlledCharacters: the player's in this game, as its match history entry will have it
+    // subType: the one the player played the game as (MatchPlayerData.GetSubType), as its match history entry has it
     private static int UpdateConfidence(
         MatchPlayerData player,
-        int numControlledCharacters,
         GameType gameType,
         string subType,
         string processCode,
@@ -88,25 +86,19 @@ public static class Elo
         IAccountUpdater accountUpdater)
     {
         PersistedAccountData account = accountProvider(player.AccountId);
-        // The player's previous matches in the role this key rates: of the subtype as recorded (an asymmetric game is
-        // recorded as its base subtype), controlling as many characters. Otherwise playing one role would build up
-        // the confidence of another. Counted from the game summary, not player.NumControlledCharacters, which leaves
-        // out the bots a ControlAllBots sub type gives the player. Asked for by role, so that a role played rarely is
-        // found however many other matches came after, and only as far back as the longest retention step
-        // (GetOldestMatchTime); filtered here as well.
+        // The player's previous matches in the role this key rates: the ones they played as the same sub type (an
+        // asymmetric one where the game was played as its base). Otherwise playing one role would build up the
+        // confidence of another. Asked for by role, so that a role played rarely is found however many other matches
+        // came after, and only as far back as the longest retention step (GetOldestMatchTime), by when they ended.
         DateTime oldestMatchTime = GetOldestMatchTime(conf, now);
         List<PersistedCharacterMatchData> matches = matchHistoryProvider(new MatchHistoryDao.SubTypeQuery(
                 player.AccountId,
                 gameType,
                 subType,
-                numControlledCharacters,
                 GetHistorySince(oldestMatchTime),
                 GetHistoryLimit(conf)))
             .Where(m => processCode is null || m.GameServerProcessCode != processCode)
-            .Where(m => m.MatchComponent.GameType == gameType
-                        && m.MatchComponent.SubTypeLocTag == subType
-                        && MatchHistoryDao.CountControlledCharacters(m.MatchComponent) == numControlledCharacters
-                        && m.MatchComponent.MatchTime >= oldestMatchTime)
+            .Where(m => m.MatchComponent.MatchTime >= oldestMatchTime)
             .ToList();
         PersistedCharacterMatchData lastMatch = matches.FirstOrDefault();
 
@@ -176,13 +168,6 @@ public static class Elo
     {
         TimeSpan margin = TimeSpan.FromDays(1);
         return oldestMatchTime - DateTime.MinValue <= margin ? DateTime.MinValue : oldestMatchTime - margin;
-    }
-
-    // As the match's history entry counts them (MatchHistoryDao.CountControlledCharacters): one actor for each of the
-    // player's summaries
-    private static int GetNumControlledCharacters(LobbyGameSummary gameSummary, long accountId)
-    {
-        return Math.Max(1, gameSummary.PlayerGameSummaryList.Count(pgs => pgs.AccountId == accountId));
     }
 
     // The team's average of a value of its players, each counted once for each character they control. Every team

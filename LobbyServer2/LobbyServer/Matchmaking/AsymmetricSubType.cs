@@ -111,10 +111,11 @@ namespace CentralServer.LobbyServer.Matchmaking;
   Elo.OnGameEnded deduplicates team lists by AccountId before computing ratings (proxy slots share the
   controlling player's account ID and would otherwise skew averages).
 
-  Confidence: the game is recorded in the match history as the base subtype too. Elo.UpdateConfidence judges a key's
-  decay and upgrades by the player's previous matches in the role it rates: of the subtype as recorded, controlling
-  as many characters (one actor each in the match's history entry). So asymmetric games do not count for the base
-  key, base games do not count for an asymmetric one, and neither do games of another asymmetric subtype.
+  Confidence: the game is recorded in the match history as the base subtype too (MatchComponent.SubTypeLocTag), and
+  each player's entry keeps the subtype they played it as (MatchEntry.SubType, from MatchPlayerData.GetSubType).
+  Elo.UpdateConfidence judges a key's decay and upgrades by the player's previous matches played as its subtype. So
+  asymmetric games do not count for the base key, base games do not count for an asymmetric one, and neither do
+  games of another asymmetric subtype.
  */
 public class AsymmetricSubTypeConfig
 {

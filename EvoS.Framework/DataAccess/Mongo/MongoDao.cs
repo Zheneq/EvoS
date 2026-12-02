@@ -1,8 +1,10 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Linq.Expressions;
 using EvoS.Framework.Misc;
 using log4net;
+using MongoDB.Bson;
 using MongoDB.Driver;
 
 namespace EvoS.Framework.DataAccess.Mongo
@@ -27,6 +29,10 @@ namespace EvoS.Framework.DataAccess.Mongo
                 {
                     mongo.CreateCollection(collectionName); // TODO MONGO settings
                 }
+                catch (MongoCommandException e) when (e.CodeName == "NamespaceExists")
+                {
+                    // Created since it was looked for, by another instance of the DAO
+                }
                 catch (Exception e)
                 {
                     log.Error("Failed to create a collection", e);
@@ -49,6 +55,36 @@ namespace EvoS.Framework.DataAccess.Mongo
                     throw;
                 }
             }
+        }
+
+        protected void DropIndexIfExists(BsonDocument keys)
+        {
+            try
+            {
+                foreach (BsonDocument index in c.Indexes.List().ToList())
+                {
+                    if (SameKeys(index["key"].AsBsonDocument, keys))
+                    {
+                        string name = index["name"].AsString;
+                        log.Info($"Dropping index {name} of {c.CollectionNamespace.CollectionName}, which is no longer used");
+                        c.Indexes.DropOne(name);
+                    }
+                }
+            }
+            catch (Exception e)
+            {
+                log.Error($"Failed to drop the index {keys} of {c.CollectionNamespace.CollectionName}", e);
+            }
+        }
+
+        private static bool SameKeys(BsonDocument a, BsonDocument b)
+        {
+            return a.ElementCount == b.ElementCount
+                   && a.Elements.Zip(b.Elements).All(pair =>
+                       pair.First.Name == pair.Second.Name
+                       && (pair.First.Value.IsNumeric && pair.Second.Value.IsNumeric
+                           ? pair.First.Value.ToDouble() == pair.Second.Value.ToDouble()
+                           : pair.First.Value == pair.Second.Value));
         }
 
         protected TEntry findById(TKey id)

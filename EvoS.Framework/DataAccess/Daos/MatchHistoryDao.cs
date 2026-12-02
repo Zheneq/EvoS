@@ -15,13 +15,10 @@ namespace EvoS.Framework.DataAccess.Daos
         public List<PersistedCharacterMatchData> Find(long accountId, bool isAfter, DateTime afterTime, int limit);
 
         /// <summary>
-        /// The account's matches of the game type and sub type (as recorded:
-        /// <see cref="MatchComponent.SubTypeLocTag"/>) in which it controlled
-        /// <see cref="SubTypeQuery.NumControlledCharacters"/> characters
-        /// (<see cref="CountControlledCharacters"/>), created at <see cref="SubTypeQuery.Since"/> or later
-        /// (<see cref="PersistedCharacterMatchData.CreateDate"/>), newest first, at most
-        /// <see cref="SubTypeQuery.Limit"/>. Unlike <see cref="Find(long)"/>, not limited to the latest matches of any
-        /// kind.
+        /// The account's matches of the game type that it played as the sub type (<see cref="MatchEntry.SubType"/>),
+        /// created at <see cref="SubTypeQuery.Since"/> or later (<see cref="PersistedCharacterMatchData.CreateDate"/>),
+        /// newest first, at most <see cref="SubTypeQuery.Limit"/>. Unlike <see cref="Find(long)"/>, not limited to the
+        /// latest matches of any kind.
         /// </summary>
         public List<PersistedCharacterMatchData> FindBySubType(SubTypeQuery query);
 
@@ -29,19 +26,9 @@ namespace EvoS.Framework.DataAccess.Daos
             long AccountId,
             GameType GameType,
             string SubType,
-            int NumControlledCharacters,
             DateTime Since,
             int Limit);
 
-        /// <summary>
-        /// The characters the account controlled in the match: its actors (the game server reports one for each
-        /// character a player controls, the bots of a ControlAllBots sub type included). A match recorded without
-        /// actors counts as one.
-        /// </summary>
-        public static int CountControlledCharacters(MatchComponent match)
-        {
-            return Math.Max(1, match.Actors?.Count(actor => actor.IsPlayer) ?? 0);
-        }
         public PersistedCharacterMatchData FindByProcessCode(long accountId, string processCode);
         public PersistedCharacterMatchData FindByTimestamp(long accountId, string timestamp);
         public void Save(ICollection<MatchEntry> matchEntries);
@@ -50,9 +37,18 @@ namespace EvoS.Framework.DataAccess.Daos
         public class MatchEntry
         {
             public long AccountId;
+            // The sub type the account played the match as: the one it queued for. In an asymmetric game, a player
+            // controlling several characters plays its asymmetric sub type, while the game is played, and recorded in
+            // MatchComponent.SubTypeLocTag, as the base. Not in MatchComponent, which is sent to the client.
+            public string SubType;
             public PersistedCharacterMatchData Data;
 
-            public static List<MatchEntry> Cons(LobbyGameInfo gameInfo, LobbyGameSummary gameSummary, DateTime matchEndTime)
+            // subTypes: the sub type each account played the match as, by account; the game's for one not in it
+            public static List<MatchEntry> Cons(
+                LobbyGameInfo gameInfo,
+                LobbyGameSummary gameSummary,
+                DateTime matchEndTime,
+                IReadOnlyDictionary<long, string> subTypes)
             {
                 List<long> accountIds = gameSummary.PlayerGameSummaryList.Select(pgs => pgs.AccountId).Distinct().ToList();
                 List<MatchEntry> result = new List<MatchEntry>();
@@ -62,6 +58,7 @@ namespace EvoS.Framework.DataAccess.Daos
                     result.Add(new MatchEntry
                     {
                         AccountId = accountId,
+                        SubType = subTypes.GetValueOrDefault(accountId) ?? gameInfo.GameConfig.SelectedSubType?.LocalizedName,
                         Data = new PersistedCharacterMatchData
                         {
                             CreateDate = new DateTime(gameInfo.CreateTimestamp),

@@ -25,7 +25,29 @@ database that exists already; one that is there is left as it is. One that confl
 index there (the same keys under another name or with other options, or its name taken by
 other keys) fails the start, as any error creating them does. An index is built before the
 DAO is used, which on a large collection makes the first start after it is added slower.
-`MongoDaoIndexTest`.
+Two DAOs starting at once both create a missing collection; the second finds it there. An
+index a DAO no longer creates is not dropped by that: a DAO whose index was replaced by one
+on other keys drops the old one at its start (`MongoDao.DropIndexIfExists`: the same fields
+in the same order and directions, under any name, a direction `1.0` from the shell matching
+`1`; a failure is logged), as `MatchHistoryMongoDao` does for its `FindBySubType` index
+from before `MatchEntry.SubType`. A rolled-back build creates its index again, and the
+next start drops it again. `MongoDaoIndexTest`.
+
+`match_history` entries keep the sub type each player played the match as
+(`MatchEntry.SubType`: the one they queued for, `MatchPlayerData.GetSubType`, set by `Game`),
+which `FindBySubType` looks up and its index leads with. An asymmetric game's
+`MatchComponent.SubTypeLocTag` records its base. Not in `MatchComponent`, which reaches the
+client (`PlayerMatchDataResponse`), and ignored by an older build
+(`[BsonIgnoreExtraElements]`). At its start the Mongo DAO fills it in for the entries saved
+without it, by a build before it or one rolled back to, in one update over the whole
+collection, logging how many and how long: a PvP match recorded as the base of an asymmetric
+sub type, with as many of the player's actors as that sub type's characters, gets it
+(`MatchHistoryMongoDao.AsymmetricSubTypes`, a fixed copy of `AsymmetricPvP.json`), any other
+the sub type it was recorded as. A failure fails the start, since Elo would take those
+roles as never played. The check for such entries reads only the index's null keys, so a
+start with none to fill reads no entries (one recorded with no sub type gets null, and is
+read by the check on every start). The first start after the field was added builds the
+index and fills in every entry. `MatchHistoryBackfillTest`.
 
 `LobbyServices.AddLobbyServices(db)` registers all twelve DAOs in the lobby's container, as
 the instances of the given set (`DB.Get()` when none is given, resolved on first use so that
