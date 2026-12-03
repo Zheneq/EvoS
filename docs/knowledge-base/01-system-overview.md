@@ -6,8 +6,8 @@
 |---------|--------|------|------|
 | `EvoS.Sandbox` | `EvoS.Sandbox/` | console exe | Composition root. Starts DirectoryServer + CentralServer in one process (`Program.cs`) |
 | `EvoS.DirectoryServer` | `EvoS.DirectoryServer/` | library-ish exe | HTTP login endpoint (`DirectoryServer.cs`, single file) |
-| `CentralServer` | `LobbyServer2/` | library-ish exe | Lobby, bridge, matchmaking, social, APIs — the bulk of the logic (~100 files) |
-| `EvoS.Framework` | `EvoS.Framework/` | library | Wire protocol, persistence, auth, game data, shared utilities (~540 files, mostly generated/ported message & data classes) |
+| `CentralServer` | `LobbyServer2/` | library-ish exe | Lobby, bridge, matchmaking, social, APIs — the bulk of the logic |
+| `EvoS.Framework` | `EvoS.Framework/` | library | Wire protocol, persistence, auth, game data, shared utilities (mostly generated/ported message & data classes) |
 | `Tests` | `Tests/` | xUnit | Unit tests for the testable islands |
 | — | `evos.admin/` | React app | Admin web UI (MUI + react-auth-kit) consuming the admin REST API |
 | — | `dll/` | binaries | Game DLL dependencies referenced by the C# projects |
@@ -93,7 +93,7 @@ DirectoryServer thread) before the process dies.
    `RegisterGameClientRequest` → `SessionManager.OnPlayerConnect` promotes the connecting
    session to an active one; the group manager creates a solo group just before
    (`ISessionRegistry.OnSessionStarting`).
-3. Client interacts via ~75 message handlers, registered by the `ILobbyModule`s that
+3. Client interacts via the message handlers registered by the `ILobbyModule`s that
    `LobbyServerProtocol` composes in its constructor (doc 03).
 4. Queueing → matchmaking → `Game` orchestration over the bridge (docs 04–05).
 

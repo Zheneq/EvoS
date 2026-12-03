@@ -9,9 +9,9 @@ Elo, and apply queue penalties (dodging, leaving) and priorities.
 
 | Class | Location | Notes                                                                                                                                                                                                                                                                        |
 |-------|----------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `MatchmakingManager` | `Matchmaking/MatchmakingManager.cs` | Instance behind `IMatchmakingManager`: queue map (`Coop`, `PvP` active; Ranked/Custom commented out; Practice is a solo game, see doc 04), add/remove group, `StartGameAsync` (through `IGameRegistry.CreatePvpGame`), global `Enabled` flag. Owns sub-type mask reconciliation (`UpdateSelectedSubTypes`: the leader's requested mask for the group's game type, kept by the group manager, filtered by what the group can queue for in that game type, into `GroupInfo.SubTypeMask`; skipped while the leader has no connection in `ISessionRegistry`; the refresh after a change goes through that connection, not the notifier — doc 12, B9). Takes the session and group registries, the penalty manager, the per-player blocks (`GameTypeAvailabilityManager`), the priority manager, the game registry, the server pool, the notifier, the account and match history DAOs and a `TimeProvider`; the priority manager, the server pool, the DAOs and the clock only to pass on to the queues it creates, for which it is the `IQueueHost`. Subscribes to `OnMembersChanged` (a group whose members or leader changed leaves the queue), `OnGameTypeChanged` (the group's sub types are filtered again), `QueueBlockApplied` and `GamesBlocked` (the blocked player's group leaves the queue). Static forwarders remain for `Game`, `GameModeManager`, `DiscordBotWrapper`, `StatusController`, `AdminController`, `CentralServer` and `MatchmakingTask` |
+| `MatchmakingManager` | `Matchmaking/MatchmakingManager.cs` | Instance behind `IMatchmakingManager`: queue map (`Coop`, `PvP` active; Ranked/Custom commented out; Practice is a solo game, see doc 04), add/remove group, `StartGameAsync` (through `IGameRegistry.CreatePvpGame`), global `Enabled` flag. Owns sub-type mask reconciliation (`UpdateSelectedSubTypes`: the leader's requested mask for the group's game type, kept by the group manager, filtered by what the group can queue for in that game type, into `GroupInfo.SubTypeMask`, outside the group lock; skipped while the leader is offline; the refresh after a change goes through the notifier). Takes the session and group registries, the penalty manager, the per-player blocks (`GameTypeAvailabilityManager`), the priority manager, the game registry, the server pool, the notifier, the account and match history DAOs and a `TimeProvider`; the priority manager, the server pool, the DAOs and the clock only to pass on to the queues it creates, for which it is the `IQueueHost`. Subscribes to `OnMembersChanged` (a group whose members or leader changed leaves the queue), `OnGameTypeChanged` (the group's sub types are filtered again), `QueueBlockApplied` and `GamesBlocked` (the blocked player's group leaves the queue). Static forwarders (`GetQueue`, `Enabled`, `OnGameEnded`) remain for `Game`, `GameModeManager`, `DiscordBotWrapper` and `AdminController` |
 | `MatchmakingService` | `Matchmaking/MatchmakingService.cs` | Hosted `PeriodicService` calling `IMatchmakingManager.Update()` every 20 s (doc 01)                                                                                                                                                                                                               |
-| `MatchmakingQueue` | `Matchmaking/MatchmakingQueue.cs` | 819 lines. Per-game-type queue: queued groups w/ timestamps, sub-type mask handling, asymmetric sub-types (e.g. one player controlling 3 characters while others control one each), config hot-reload, match scoring across sub-types, queue-status notifications to clients. Built only by `MatchmakingManager` (internal constructor: game type, ranked flag, `IQueueHost`, group registry, server pool, priority manager, notifier, DAOs, `TimeProvider`). Static on purpose: `SelectMap` (also used by `PvpGame`), the Prometheus metrics, sub type loading through `GameModeManager`, configuration getters |
+| `MatchmakingQueue` | `Matchmaking/MatchmakingQueue.cs` | Per-game-type queue: queued groups w/ timestamps, sub-type mask handling, asymmetric sub-types (e.g. one player controlling 3 characters while others control one each), config hot-reload, match scoring across sub-types, queue-status notifications to clients. Built only by `MatchmakingManager` (internal constructor: game type, ranked flag, `IQueueHost`, group registry, server pool, priority manager, notifier, DAOs, `TimeProvider`). Static on purpose: `SelectMap` (also used by `PvpGame`), the Prometheus metrics, sub type loading through `GameModeManager`, configuration getters |
 | `IQueueHost` | `Matchmaking/IQueueHost.cs` | Internal. What a queue needs from the manager that owns it: `Enabled`, `StartGameAsync`, `IsBlockedFromMatch` (blocked from games or queue-blocked, checked before a match is taken from the queue), `UpdateSelectedSubTypes`, `OnGroupLeftQueue`. Replaces the queue's calls to its parent's statics |
 | `Matchmaker` (abstract) | `Matchmaking/Matchmaker.cs` | Contract: `GetMatchesRanked(queuedGroups)` → scored matches; defines `MatchmakingGroup`, `Match`, `ScoredMatch`                                                                                                                                                              |
 | `MatchmakerBase` / `MatchmakerRanked` / `MatchmakerFifo` / `MatchmakerSingleGroup` | `Matchmaking/` | Strategies. `MatchmakerRanked` is Elo-balance-scored with many weighted criteria from `MatchmakingConfiguration`. **Each takes `AccountDao` via constructor** (the testable pattern; the queue passes its own), `MatchmakerRanked` also a config `Func` |
@@ -101,12 +101,10 @@ Elo, and apply queue penalties (dodging, leaving) and priorities.
    ends, and its creation date is saved with no time zone, which Mongo reads as the server's
    local time. The Mongo DAO has an index for it (sub type played, account, game type,
    creation date; created when the lobby starts, doc 07), so the query reads only the role's
-   matches of the account, newest first, and stops at the limit. Before the entry kept the sub
-   type played, the role was told by the sub type as recorded and the characters controlled,
-   counted from the actors on each lookup, which no index served: the query read every match
-   of the sub type in the window, and a role rare among them, an asymmetric one in
-   `RankedCustom`, made it slow (doc 12, B9). The cached DAO passes it to the database: its
-   cache holds only the latest 100.
+   matches of the account, newest first, and stops at the limit. The lookup runs under the
+   global Elo lock on the game server's bridge receive loop, so a slow one holds up other
+   games' Elo updates (not their results, doc 04). The cached DAO passes it to the database:
+   its cache holds only the latest 100.
 
 ## Waiting time in ranked scoring
 
@@ -199,8 +197,8 @@ not to plays a sub type of its own, which no queue lists) and `PreselectedMap` (
 caller validates it, `PvpGame` only warns when it is not in the pool). `IQueueHost` has no
 parameters: a queue match always uses the defaults. `MatchmakingQueue.FindAsymmetricDescriptor`
 finds the asymmetric sub type for a base sub type and a character count, for a caller that
-assigns asymmetric sub types itself. Nothing on the refactoring branch starts a match
-directly (plan 29).
+assigns asymmetric sub types itself. Nothing on master starts a match directly; the
+`tournaments` branch does.
 
 ## Per-player blocks
 
@@ -208,8 +206,7 @@ directly (plan 29).
 `IClientNotifier`) keeps blocks per player: each from a source (a tournament event, an admin)
 with a reason shown to the player and `DisableFlags`: `Games` (being in the queue, readying up
 outside a game, creating or joining any game; in the queue status every game type) and
-`GroupManagement`. A blocked player plays nothing, the tutorial included: until plan 29 the
-queue and custom games were two flags, which nothing ever set apart. A player is blocked from
+`GroupManagement`. A blocked player plays nothing, the tutorial included. A player is blocked from
 something while any of their blocks covers it; one lock guards the blocks, and the queue status
 a block or unblock changes is sent after it is released, to an online player only. A status that
 fails to be built or sent is logged, and the change stands. Blocks are in memory only. A `Games` block takes the player's group out of the queue: `Block` raises
@@ -241,8 +238,8 @@ By design, a block does not take a player out of a game they are already in. The
   everyone in it is ready;
 - practice and the tutorial.
 
-Whoever sets the block handles a player who is busy. On `tournaments`, `MatchEventManager` has
-to (plan 29).
+Whoever sets the block handles a player who is busy. On `tournaments`,
+`MatchEventManager.StartMatch` refuses while a participant is in a game.
 
 Who asks: `MatchmakingModule` (join queue, for every member of the group: a failed response
 with `GameModeUnavailable@Global` and a system message naming the blocked member; ready up
@@ -258,8 +255,8 @@ accepting an invite or request, leave; rejecting is allowed; accepting also asks
 who sent the invite or request, who may have been blocked since; a refused acceptance uses the
 invite or request up, so both players are told why it failed whichever of them is blocked;
 a leader may still kick a blocked member), and `LoginModule` (the queue status
-at login, `GetQueueStatus`). Nothing on the refactoring branch sets a block; the `tournaments`
-branch does (events, admin endpoints).
+at login, `GetQueueStatus`). Nothing on master sets a block; the `tournaments` branch does
+(events, admin endpoints).
 
 What the stock client makes of it: its play menu greys out Practice, Coop, PvP and Ranked from
 the queue status; the Custom button and the tutorial buttons (escape menu, landing page,
@@ -267,7 +264,7 @@ new-player screen) do not read it, so those are refused only when requested. A r
 leaves the client on a broken landing page (no `AllowRetry`; with it, the client would re-request
 every 5 s), which is accepted. Replays are played by the client alone and cannot be blocked
 from the lobby. The client changes that would close both gaps are open issues in doc 12, B9
-("Open: per-player blocks").
+("Per-player blocks").
 
 ## Observations
 
@@ -276,7 +273,9 @@ from the lobby. The client changes that would close both gaps are open issues in
   `QueuePenaltyManagerTest`, `QueuePenaltyIssueTest`, `QueuePenaltyClockTest`,
   `QueuePriorityManagerTest`, `MatchmakingQueueTest`, `MatchmakingManagerTest`).
 - `MatchmakingQueue` and `MatchmakingManager` take ten and eleven constructor parameters, which
-  shows how much the queue does (doc 12, B2): bookkeeping, mask algebra, config reload,
-  match orchestration and status notifications in one class. Splitting it is Stage 5.
+  shows how much the queue does (doc 12, B2): bookkeeping, mask algebra, config reload
+  and asymmetric sub type validation, match orchestration and status
+  notifications in one class. The sub types and config come out first (doc 12, E, "Sub
+  type catalog"); the rest of the split is Stage 5.
 - Group data for matchmaking is pulled through `IGroupRegistry`; queue holds group ids
   and re-resolves membership each tick (robust to group edits, but O(n) lookups everywhere).

@@ -38,27 +38,22 @@ next start drops it again. `MongoDaoIndexTest`.
 which `FindBySubType` looks up and its index leads with. An asymmetric game's
 `MatchComponent.SubTypeLocTag` records its base. Not in `MatchComponent`, which reaches the
 client (`PlayerMatchDataResponse`), and ignored by an older build
-(`[BsonIgnoreExtraElements]`). At its start the Mongo DAO fills it in for the entries saved
-without it, by a build before it or one rolled back to, in one update over the whole
-collection, logging how many and how long: a PvP match recorded as the base of asymmetric
-sub types or as one of them gets the one with as many characters as the player's actors, the
-base for one (`MatchHistoryMongoDao.AsymmetricSubTypes`, a fixed copy of
-`AsymmetricPvP.json`), and its `SubTypeLocTag` becomes the base; any other gets the sub type it
-was recorded as. Until 2026-11-28 a game was recorded as the sub type of the player last sent
-its game info (`Game.SendGameInfo` set it on the game's config), so every entry of an
-asymmetric game could name the asymmetric sub type of one of its players; before 2026-07-10
-an asymmetric game was started as one. A failure fails the start, since Elo would take those
-roles as never played. An entry recorded with no sub type gets null: on production, the
-history before 2025-09-03 (about 393,000 of its 529,000 entries when it was filled in), and
-custom games now and then. Null shares the index's null keys with a missing field, so the
-start does not look for any entry missing it, only for a PvP one since 2025-09-04
-(`MatchHistoryMongoDao.ToFillIn`, `SubTypesRecordedSince`): Elo reads the field for PvP only,
-and every PvP match since then has a sub type recorded. Those bounds skip the null entries
-on the index, so a start with none to fill reads no entries. A build that leaves entries
-without the field saves PvP matches too, and the fill-in then takes every entry missing it,
-custom games included. Older ones are not looked for, being past Elo's window (180 days by
-default). The first start after the field was added builds the index and fills in every
-entry. `MatchHistoryBackfillTest`.
+(`[BsonIgnoreExtraElements]`).
+
+At its start the Mongo DAO fills `SubType` in for entries saved without it (by an older
+build, or one rolled back to), in one update over the whole collection, logging how many and
+how long: a PvP match recorded as the base of asymmetric sub types or as one of them gets the
+one with as many characters as the player's actors, the base for one
+(`MatchHistoryMongoDao.AsymmetricSubTypes`, a fixed copy of `AsymmetricPvP.json`), and its
+`SubTypeLocTag` becomes the base (older builds recorded an asymmetric game under one of its
+players' sub types); any other gets the sub type it was recorded as, or null if none was
+recorded (most production history before 2025-09-03, custom games now and then). A failure
+fails the start, since Elo would take those roles as never played. Whether to fill in is
+decided by looking only for a PvP entry missing the field since `SubTypesRecordedSince`
+(2026-01-01; `MatchHistoryMongoDao.ToFillIn`): the null entries share the index's null keys
+with a missing field, and these bounds skip them on the index, so a start with nothing to
+fill reads no entries. Elo reads the field for PvP only and within its window (180 days by
+default). `MatchHistoryBackfillTest`.
 
 `LobbyServices.AddLobbyServices(db)` registers all twelve DAOs in the lobby's container, as
 the instances of the given set (`DB.Get()` when none is given, resolved on first use so that
@@ -91,10 +86,9 @@ there is no unit-of-work or concurrency control beyond convention.
 - `DB.Get()` is referenced from ~everywhere (handlers, managers, Framework, DirectoryServer),
   so most logic reads the process-wide set; only classes that take their DAOs as
   parameters can be tested on a set of their own.
-- The **memory note** (`flaky-log4net-test-teardown`) records a past race in `DB.Get()`
-  affecting tests — singletons initialized lazily under concurrency are fragile.
-- Schema migration is ad-hoc: `DirectoryServer.PatchAccountData` runs on every login and
-  rewrites the account unconditionally.
-- Tests exist for a few DAOs (`Tests/DataAccess/*`: mongo DAOs run against a test framework
-  in `DbTestFramework.cs`, cached decorators tested in isolation, the in-memory DAOs in
+- Schema migration is ad-hoc: `DirectoryServer.PatchAccountData` runs on every login
+  (writing the account only when a patch changed it), and `MatchHistoryMongoDao` fills in
+  new fields at its start (above).
+- Tests exist for a few DAOs (`Tests/DataAccess/*`: Mongo DAOs on Mongo2Go, started by
+  `DbTestFramework.cs`; cached decorators tested in isolation; the in-memory DAOs in
   `InMemoryDaoTest`).

@@ -14,7 +14,7 @@ state, handle disconnect/reconnect/dodge, and finalize results (stats, Elo, Disc
 | `GameServerKeyManager` | `LobbyServer2/BridgeServer/GameServerKeyManager.cs` | Public-key fingerprint approval workflow (approved/pending/declined/revoked) backed by `GameServerKeyDao`; pending servers wait for admin approval. A container singleton over the server pool, the DAO and the clock; the connection sees it as `IGameServerKeys` (`IsKeyInUse`, `RegisterConnection`, `AddPending`, `RemovePending`), the admin API's `GameServerKeyController` as the class. Raises `AdminAttentionNeeded` with a message for the admins (a new key pending; an approved key connecting from another address, held pending again); `DiscordManager.Start` subscribes and posts it to the admin log |
 | `ServerManager` | `LobbyServer2/BridgeServer/ServerManager.cs` | Pool of registered servers, an instance behind `IServerPool` with static forwarders; pick order (random/alphabetical) from config; reserve-for-game; delayed shutdown after game end |
 | `GameManager` | `LobbyServer2/BridgeServer/GameManager.cs` | Registry `processCode → Game`, an instance behind `IGameRegistry` with static forwarders; creates `PvpGame`s; reconnect-server rebinding; Prometheus game gauges; `OnGameUnregistered` (the shutdown service waits on it) |
-| `Game` (abstract) | `LobbyServer2/BridgeServer/Game.cs` | **1,419 lines.** Match orchestration: team fill (humans + bots), character validation/duplicates, ready state, launch, status transitions, dodge handling & queue-priority compensation, starting the ranked draft (`RunDraft`), reconnection, finalize (stats/Elo/TrustWar/Discord) |
+| `Game` (abstract) | `LobbyServer2/BridgeServer/Game.cs` | The largest class. Match orchestration: team fill (humans + bots), character validation/duplicates, ready state, launch, status transitions, dodge handling & queue-priority compensation, starting the ranked draft (`RunDraft`), reconnection, finalize (stats/Elo/TrustWar/Discord) |
 | `DraftController` | `LobbyServer2/BridgeServer/DraftController.cs` | Ranked draft state (`RankedResolutionPhaseData`, deck, current sub-phase) and the phase loop (`RunAsync`): timers, bot picks, auto-lock on timeout. Created per game by `Game.RunDraft` when the sub type has `RankedFreelancerSelection` (`Game.Draft`, null otherwise). Client requests come in through `Hover`/`Ban`/`Select`/`Trade` (called by `DraftModule`), which check the sub-phase and return a `DraftRequestResult`. Reaches its game only through `IDraftHost` (roster, timeouts, bans setting, connectivity check, cancel, snapshot sending incl. the TeamB swap, final character info), which `Game` implements. Sub-phases wait on an injected `TimeProvider`; a lock-in or the match's cancellation token (cancelled in `CancelMatch`) ends the wait early. One lock per draft guards its state: requests run under it as a whole, and the loop takes it for sub-phase setup, resolution and the final roster update, never across an await or while canceling the match. Bans, lock-ins and trades are rejected once their sub-phase has closed |
 | `PvpGame` | `LobbyServer2/BridgeServer/PvpGame.cs` | Matchmade game: fill teams, pick map, assign players, launch |
 | `CustomGame` | `LobbyServer2/LobbyServer/CustomGames/CustomGame.cs` | Player-created game: owner, team management via `GameInfoUpdateRequest`, starts when owner launches |
@@ -45,9 +45,8 @@ state, handle disconnect/reconnect/dodge, and finalize results (stats, Elo, Disc
 2. `FillTeam`: converts `MatchPlayerData` into `LobbyServerPlayerInfo`s, adds bots where
    configured, validates connectivity. Each player plays `SelectedCharacters[0]` and each
    of their proxies `SelectedCharacters[i+1]` when that is a playable character
-   (`CharacterRules.IsPlayable`); otherwise, as for every queue match until plan 29, the
-   account's last character, and for a proxy its last remote character in that slot or a
-   picked one. The queue's list is the account's characters at match time
+   (`CharacterRules.IsPlayable`); otherwise the account's last character, and for a proxy
+   its last remote character in that slot or a picked one. The queue's list is the account's characters at match time
    (`AccountComponent.GetLastCharacters`), padded with `PendingWillFill`, which is why
    placeholders do not count. `CheckDuplicatedAndFill` resolves duplicate/unavailable
    characters (forced randoms); optional ranked draft (`Game.RunDraft` → `DraftController.RunAsync` — a
@@ -61,16 +60,17 @@ state, handle disconnect/reconnect/dodge, and finalize results (stats, Elo, Disc
    `Started` sets `MatchStarted`), metrics, player disconnect notifications (leave penalties
    via `QueuePenaltyManager` — see doc 05, queue-priority grants to innocents when a match is
    cancelled).
-5. End: `ServerGameSummaryNotification` → `OnGameEnded` → `FinalizeGame`: processes
-   accolades/badges, then starts the results (`MatchResultsNotification`,
+5. End: `ServerGameSummaryNotification` → `OnGameEnded` (on the bridge receive loop):
+   processes accolades/badges, then starts the results (`MatchResultsNotification`,
    `SendMatchResultsAfterGG`) on a timer: they go out when the GG window (`ServerGGTime`)
    ends, counted from the summary, however long what follows takes (the client gives up on
-   them 15 s after its GG-pack timer). Then it persists match history, updates Elo (`MatchmakingManager.OnGameEnded` →
+   them 15 s after its GG-pack timer). Then it persists match history (with no `try`: a
+   failing save stops the end here, doc 12, B9), updates Elo (`MatchmakingManager.OnGameEnded` →
    queue → `Elo`; skipped when `SkipEloUpdate` is set), raises `Game.OnGameFinished` (after the summary is set and Elo
    is updated, before the status becomes `Stopped`; each handler is called on its own
    (`Extensions.InvokeEach`), so a throwing one is logged and the other handlers and the
-   rest of the end still run; nothing subscribes on the refactoring branch, the game
-   factory step is meant to move the Elo update onto it, doc 12, 3d. It is raised once for
+   rest of the end still run; nothing on master subscribes (the `tournaments` branch does),
+   and the game factory step is meant to move the Elo update onto it, doc 12, 3d. It is raised once for
    every end of a game: here, and with no summary by a cancelled match (`CancelMatch`,
    `IsCancelled`) and by the lobby shutting down (`GameManager.StopAllGames`, before the
    status becomes `Stopped`). A custom game that ends in its lobby (`Assembling`) does not
@@ -78,10 +78,10 @@ state, handle disconnect/reconnect/dodge, and finalize results (stats, Elo, Disc
    only gathering for it (`Game.HasBegun`). Neither does `StartCustomGame` terminating the
    gathering game it then launches), pardons leavers
    when there's no result, they came back, or the match was won right after they left
-   (`QueuePenaltyManager.OnGameEnded`), and starts the reports (Trust War contributions,
-   stats, Discord game log; `SendReports`, off the bridge receive loop), which nothing
-   waits for, so a slow or failing one does not hold up the end. After the results and
-   `ServerShutdownTime`, clients get `Stopped` (unassigned) and the game terminates;
+   (`QueuePenaltyManager.OnGameEnded`), and starts `FinalizeGame`. That starts the reports
+   (Trust War contributions, stats, Discord game log; `SendReports`, off the bridge receive
+   loop), which nothing waits for, so a slow or failing one does not hold up the end. After
+   the results and `ServerShutdownTime`, clients get `Stopped` (unassigned) and the game terminates;
    `ServerManager.DisconnectServer` shuts the server down after configured delays.
    - If the game server disconnects and doesn't come back within `ServerReconnectionTimeout`,
      `OnServerDisconnect` ends the game with no summary: recorded as a tie, but
@@ -99,6 +99,14 @@ sends its ready state (`PlayerInfoUpdateRequest`) and only requests the game onc
 acknowledged; `MatchmakingModule.UpdateGroupReadyState` doesn't queue non-queueable game types.
 `SoloGame.Start` refuses players in a group of more than one (`BadGroupSizeForQueue@Matchmaking`); the
 client already hides both modes from grouped players.
+
+A solo game ends when its player leaves, and cannot be rejoined; the same holds for any game with
+one human, such as Coop against bots. The lobby does nothing itself: the game server ends a game
+with no human connected (`ServerGameManager.CheckDisconnected`), with a `NoResult` summary, so
+nothing is saved. That is at once when the player leaves the game (the lobby has the game server
+disconnect them), and 30 s after a dropped connection (`GameServerClientReconnectTimeout`). A
+player who comes back within those 30 s is offered a rejoin, but coming back has the lobby
+disconnect them first ("Reconnection"), which ends the game.
 
 ## Creating a custom game
 
@@ -141,11 +149,59 @@ drops it when:
 
 A stale popup clicked after that gets "no longer available", or nothing if the player is in a game.
 
+## Spectators
+
+Only custom games have spectators: slots in `Team.Spectator`, taken by joining as a spectator,
+or as an invitee when the teams are full. The game server gets them in `LaunchGameRequest` as
+it gets players: each has a player state, and loading waits for them to connect (one who never
+does hits a null connection at the load timeout, hc `ServerGameManager`). Nobody can join a
+running game as an observer: `JoinGameAsObserverRequest` is not in the lobby's bridge message
+table, and the game server answers it with a failure.
+
+Already leaving spectators out: the connectivity checks before launch
+(`CheckIfPlayersAreConnected`), `GetHumanPlayerInfos` (Trust War, the everyone-left pardon), the
+Discord game report, Elo (it reads `MatchPlayerData`, which spectators don't have), match history
+and accolades (the game server's summary has entries for characters only) and queue priority
+(queue entry times). The client handles spectators in PvP character select and in the ranked
+draft screen (it shows them team A's side), and the game server does not replace a spectator who
+leaves with a bot. Not leaving them out, in custom games: the draft, leaving a started game and
+rejoining (doc 12, B9).
+
+PvP games have no spectators, and the PvP code assumes so. A PvP game with spectators (say
+tournament casters, passed in `MatchParameters`) needs each of these changed:
+- Assignment: `PvpGame.StartGameAsync` sends `GameAssignmentNotification` to `Players`
+  (`MatchPlayerData`) only, while `GetClients().JoinGame` joins every connection in the roster, so
+  a spectator would be in the game for the lobby and not for their client.
+- Leaving before launch: `PvpGame.OnPlayerLeft` cancels the match for anyone, with the leaver as
+  the dodger, penalized (the draft penalty in a draft) and logged to Discord. A spectator who has
+  gone must also be out of the roster at launch.
+- Leaving a running match: the game server reports a spectator's disconnect as it does a
+  player's, and `Game.OnPlayerDisconnect` marks them replaced with bots and penalizes them
+  (`IssueQueuePenalties` does not look at the team). Spectators who left also count towards the
+  collapse threshold (doc 05), after which leavers are not penalized.
+- Rejoining: `ReconnectPlayer` requires `MatchPlayerData`, as for custom games.
+- Character selection: `CheckIfAllSelected` and the wait for duplicates go through every account
+  in the roster (`GetPlayers`). A spectator who is not ready holds the wait, and one with a
+  character that is not playable gets a random one and "forced change" messages; spectators
+  have to be created ready.
+- The draft: positions 0–7 get turns, so spectators have to come after both teams (doc 12, B9).
+- On the `tournaments` branch, `MatchEventManager.StartMatch` refuses team players who are in a
+  game, and would have to refuse spectators too: joining moves a connection out of its current
+  game (see "Creating a custom game"). `SkipEloUpdate` does not turn penalties off.
+
+`BuildGameInfo` counts spectators in `ActiveHumanPlayers` (cosmetic).
+
 ## Reconnection
 
 `SessionManager.CreateSession` preserves the session token when its caller (the directory
-server, asking `GameManager.GetGameWithPlayer`) reports a live game; `Game.ReconnectPlayer` re-attaches the new connection,
-`BridgeServerProtocol.StartGameForReconnection` tells the game server the new session id.
+server, asking `GameManager.GetGameWithPlayer`) reports a live game: one launched and not stopped,
+whose server is connected, of any kind. Coming back, the client asks for its previous game
+(`PreviousGameInfoRequest`); if the player has not been replaced with a bot yet, the lobby first
+has the game server disconnect them. On `RejoinGameRequest`, `Game.ReconnectPlayer` re-attaches the new connection,
+`BridgeServerProtocol.StartGameForReconnection` tells the game server the new session id. Only a
+PvP game's players can rejoin: `ReconnectPlayer` needs their `MatchPlayerData` (a defect for
+custom games, doc 12, B9). A game with one human cannot be rejoined by design: the disconnect on
+coming back leaves no human connected, and the game server ends the game ("Solo games").
 
 ## Observations
 
@@ -153,5 +209,5 @@ server, asking `GameManager.GetGameWithPlayer`) reports a live game; `Game.Recon
   `IGameServerConnection` interface exists, auth is clean. But `Game` itself is a god class
   aggregating team assembly, draft UX, penalty policy, and result persistence.
 - `ServerManager`/`GameManager` (instances, but still reached through static forwarders by `Game` and the bridge) and the static `CustomGameManager` use ad-hoc locking
-  (`lock(ServerPool)` around a plain `Dictionary`, `ConcurrentDictionary` elsewhere).
+  (`lock (_serverPool)` around a plain `Dictionary`, `ConcurrentDictionary` elsewhere).
 - `ReserveForGame` has an acknowledged leak (`// TODO release if game did not start?`).

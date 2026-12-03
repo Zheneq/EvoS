@@ -33,8 +33,9 @@ Each API server has a container of its own, which hands out the lobby's singleto
 interfaces, the twelve DAOs, `TimeProvider`. A handler takes them as parameters, static or
 not (`StatusController.GetStatus(IServerPool, IGameRegistry, ISessionRegistry, ...)`,
 `UserApiServer.PlayerInfo(handle, AccountDao, ISessionRegistry)`), and a test calls it
-with services of its own (`StatusControllerTest`). `AdminController`, `MatchController`,
-`ModerationController` and `GameServerKeyController` still use the statics.
+with services of its own (`StatusControllerTest`). `GameServerKeyController` takes the key
+manager that way but still reads one DAO through `DB.Get()`; `AdminController`,
+`MatchController` and `ModerationController` still use the statics.
 
 ## Admin web UI (`evos.admin/`)
 

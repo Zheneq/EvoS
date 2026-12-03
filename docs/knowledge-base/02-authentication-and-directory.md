@@ -26,11 +26,14 @@ and JWT-based auth for the REST APIs and launcher tickets.
      token and reconnect token against the session registry's live/disconnected sessions.
    - Else if ticket auth enabled, try `AuthTicket` → `HandleConnectionWithToken`: JWT validation
      + account-id match + IP address check (loopback exemptions).
-3. Fallback: username/password → `LoginManager.RegisterOrLogin`
-   (auto-registration if `AutoRegisterNewUsers`).
+3. Fallback: username/password (`HandleConnectionWithPassword`, refused unless
+   `AllowUsernamePasswordAuth`) → `LoginManager.RegisterOrLogin` (auto-registration if
+   `AutoRegisterNewUsers`).
 4. `HandleConnection`:
-   - Fast-path concurrent-login rejection, then authoritative atomic check inside
-     `ISessionRegistry.CreateSession(rejectIfActive: true)` (throws `ConflictException`).
+   - Waits for the account's previous session to end (`WaitForPreviousSessionToEnd`, up to
+     `ConcurrentLoginWaitPeriod`; doc 03) and fails the login if it does not, then the
+     authoritative atomic check inside `ISessionRegistry.CreateSession(rejectIfActive: true)`
+     (throws `ConflictException`, e.g. when two logins waited out the same session).
    - Loads or creates the account. A DB exception propagates to the top-level handler,
      which fails the login with "Unexpected server error".
    - `PatchAccountData`: in-login data migration (placeholder-character loadouts,
@@ -44,8 +47,8 @@ and JWT-based auth for the REST APIs and launcher tickets.
   `v2:`; legacy single-pass SHA-256 hashes verified then transparently upgraded on login.
 - Pepper = `Database.Salt` config value; the insecure default (`"salt"`) is rejected outside
   DevMode (`ValidateConfiguration`).
-- Dummy-hash verification for unknown users (timing-attack mitigation, see commit
-  `01b19f8 Dummy pw verification`).
+- Dummy-hash verification for unknown users (timing-attack mitigation,
+  `UnknownUserDummyHash`).
 - Username validation regexes, banned username/password lists, min length from config.
 
 ## Trust boundaries

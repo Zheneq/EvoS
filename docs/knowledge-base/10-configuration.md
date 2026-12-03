@@ -16,7 +16,7 @@
 
 ## Patterns
 
-- `EvosConfiguration` exposes ~35 static getters (`GetLobbyServerPort()` etc.) over a
+- `EvosConfiguration` exposes static getters (`GetLobbyServerPort()` etc.) over a
   YAML-deserialized instance; startup validation (`ValidateConfiguration`) enforces
   DevMode-vs-persistent-DB exclusivity and API-key strength (min 32 chars). Tests
   (`EvosConfigurationTest`) target the internal validation overloads because the static

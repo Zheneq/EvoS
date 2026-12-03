@@ -3,9 +3,10 @@
 ## Infrastructure (`Tests/`)
 
 - xUnit; `Tests/Lib/EvosTest.cs` base class wires log4net output into xUnit's
-  `ITestOutputHelper` (with careful once-only `XmlConfigurator.Configure` and appender
-  teardown — see the memory note about the formerly flaky teardown; suite failures are
-  real regressions now).
+  `ITestOutputHelper` through `TestOutputAppender` (with careful once-only
+  `XmlConfigurator.Configure` and appender teardown, which used to be racy). The known
+  flaky tests are fixed, so a suite failure is a real regression; Mongo DAO timeouts
+  usually mean a full disk.
 - `Tests/Lib/TestAccountHelper.cs` — account fixtures.
 - `Tests/Lib/TestIds.cs` — the one source of account ids for tests that share the account
   store or the global managers: `Next()` from a counter, `Next(count)` for a block in
@@ -112,12 +113,12 @@
 | `GameServerKeyManagerTest` | approve completes a held-pending connection, reject declines or revokes (and disconnects the servers on the key through the pool), a key in use while pending or by another server in the pool, address pinning; the admin messages (a new key pending, an approved key from another address held pending again, none for a known approved key); `FirstSeenAt`, `LastConnectedAt` and `ApprovedAt` from the clock | own instance over `FakeServerPool` (it answers `HasOtherServerWithFingerprint` and records `DisconnectByFingerprint`), an in-memory `GameServerKeyDao` and a `FakeTimeProvider` |
 | `BridgeRegistrationTest` | a game server connection joins the pool once however many times its registration completes, and its close takes it out of the pool and the pending keys | `BridgeServerProtocol` without a socket over a `ServerManager` of its own and a Moq `IGameServerKeys`; the close through `RunConnection` over a `ClosingWebSocket` |
 | `ConcreteConnectionUsageTest` | no field, property, parameter or return type outside `LobbyServer/Session` mentions `LobbyServerProtocol` (doc 12, B4); locals are not visible to it | reflection over the `CentralServer` assembly, with a fixture type that proves each kind of mention is found |
-| `StaticStateRatchetTest` | no new static state in `CentralServer`: every static field (constants, loggers, Prometheus metrics and readonly fields of primitive, enum, `string`, `decimal`, `DateTime`, `TimeSpan`, `Guid`, `Regex` and delegate types aside; auto-properties and field-like events under their own names) and every static `Instance`, `Get()` or `GetInstance()`; 90 listed on 2026-11-16 | reflection; compiler-generated and source-generated types skipped |
-| `AsyncVoidRatchetTest` | no new `async void` method, lambda or local function in `CentralServer` (the last two listed under the method they are written in); 17 listed | reflection (`AsyncStateMachineAttribute`) over `IlCalls.MethodsOf` |
-| `InjectedClassPurityTest` | the implementation types `AddLobbyServices` registers and every `ILobbyModule` call no `DB.Get()`, `DateTime`/`DateTimeOffset` `Now`/`UtcNow` or `Task.Delay`, in their own code, lambdas and nested types; static constructors (the pre-initialized `Instance`s) exempt; 14 listed | IL scan over the descriptors of a fresh `ServiceCollection().AddLobbyServices()` that have an implementation type |
+| `StaticStateRatchetTest` | no new static state in `CentralServer`: every static field (constants, loggers, Prometheus metrics and readonly fields of primitive, enum, `string`, `decimal`, `DateTime`, `TimeSpan`, `Guid`, `Regex` and delegate types aside; auto-properties and field-like events under their own names) and every static `Instance`, `Get()` or `GetInstance()` | reflection; compiler-generated and source-generated types skipped |
+| `AsyncVoidRatchetTest` | no new `async void` method, lambda or local function in `CentralServer` (the last two listed under the method they are written in) | reflection (`AsyncStateMachineAttribute`) over `IlCalls.MethodsOf` |
+| `InjectedClassPurityTest` | the implementation types `AddLobbyServices` registers and every `ILobbyModule` call no `DB.Get()`, `DateTime`/`DateTimeOffset` `Now`/`UtcNow` or `Task.Delay`, in their own code, lambdas and nested types; static constructors (the pre-initialized `Instance`s) exempt; the allowlist names the classes not yet clean | IL scan over the descriptors of a fresh `ServiceCollection().AddLobbyServices()` that have an implementation type |
 | `ConstructorSubscriberTest` | a `CentralServer` class whose constructor subscribes to an event declared in `CentralServer` or `EvoS.Framework` (directly or through its own methods the constructor calls; not in the handlers it passes) is a singleton in `AddLobbyServices`; none listed | IL scan following `call`/`callvirt`, not `ldftn`; checks that `GroupManager`'s two subscriptions are seen |
 | `MetricsCallbackTest` | only `LobbyMetrics` calls `AddBeforeCollectCallback`, in `CentralServer`, `EvoS.Framework` and `EvoS.DirectoryServer` | IL scan, lambdas included |
-| `NamespaceRatchetTest` | `EvoS.Framework` declares no type under `CentralServer` or `EvoS.DirectoryServer` (10 listed, doc 12, B3), `CentralServer` none under `EvoS` (`LobbyConfiguration`); the global namespace and the game's own namespaces are left alone | reflection, one line per type |
+| `NamespaceRatchetTest` | `EvoS.Framework` declares no type under `CentralServer` or `EvoS.DirectoryServer` (the types listed are in doc 08), `CentralServer` none under `EvoS` (`LobbyConfiguration`); the global namespace and the game's own namespaces are left alone | reflection, one line per type |
 | `IlCallsTest`, `RatchetTest` | the IL reader: each kind of use, lambda and async bodies in nested types, static initializers, a call told from a delegate creation, operands of every size (constants made of bytes that are no opcode, so a wrong size fails instead of drifting back into step), every method of `CentralServer` and `EvoS.Framework` read without error; the allowlist comparison and its message | fixture types |
 | `InviteRulesTest` | checks shared by group and custom game invites | static rules, `RecordingClientConnection` |
 | `CustomGameInvitesTest` | pending invite bookkeeping | plain instance class |
@@ -125,7 +126,7 @@
 | `PracticeManagerTest` | character checks before a practice game starts | static manager, mock DAO mode |
 | `DraftPhasesTest` | draft phase order for regular, no-ban and multilancer rosters | pure static `DraftController.GetDraftPhases` |
 | `DraftBotPickTest`, `DraftTradeTest` | bot picks on deck, trading slot resolution | `DraftController` over `FakeDraftHost` with hand-built roster and draft state |
-| `DraftControllerTest` | sub-phase timing (full timeout for humans, 5 s for bots, lock-in and match cancellation end the wait, time left in snapshots); `Hover`/`Ban`/`Select`/`Trade` cases; full runs (everyone locks in, only bots, no bans, `ControlAllBots`, AFK pick, hover auto-locked, disconnect, unknown bot); concurrency: requests after a sub-phase closed (the draft held between sub-phases by a `FakeDraftHost` hook), two lock-ins of one character at once, hovers while the draft moves on; a few tests pin current behavior that may be wrong (see doc 12, Stage 4a) | `DraftController` over `FakeDraftHost` and a `FakeTimeProvider` that counts the draft's waits, so a test knows when the draft has set up the next sub-phase |
+| `DraftControllerTest` | sub-phase timing (full timeout for humans, 5 s for bots, lock-in and match cancellation end the wait, time left in snapshots); `Hover`/`Ban`/`Select`/`Trade` cases; full runs (everyone locks in, only bots, no bans, `ControlAllBots`, AFK pick, hover auto-locked, disconnect, unknown bot); concurrency: requests after a sub-phase closed (the draft held between sub-phases by a `FakeDraftHost` hook), two lock-ins of one character at once, hovers while the draft moves on; a few tests pin current behavior that may be wrong (see doc 12, B9) | `DraftController` over `FakeDraftHost` and a `FakeTimeProvider` that counts the draft's waits, so a test knows when the draft has set up the next sub-phase |
 | `DraftModuleTest` | draft requests: response type and content per result, not drafting, wrong phase | module from `TestLobby` over `RecordingClientConnection` + `TestGame : PvpGame(null)` with a controller attached (the module needs a `Game` for `CurrentGame`) |
 | `CharacterSelectionTest` | `CharacterRules`, character updates per game status | `TestGame : PvpGame(null)` |
 | `QueuePenaltyManagerTest` | penalty escalation, parole and pardon arithmetic, the enforcement grace | pure `internal static` `EvaluatePenalty`/`IsQueueBlocked` |
@@ -152,7 +153,8 @@
 | `EvosAuthTest`, `AuthTicketTest`, `GameServerAuthTest` | JWT/ticket/game-server auth | mostly pure crypto/logic |
 | `EvosConfigurationTest` | startup validation | internal overloads taking values |
 | `LogRedactionTest` | log masking | pure |
-| `Tests/DataAccess/*` | Mongo DAOs, cached decorators | `DbTestFramework` |
+| `LobbyServerUtilsTest`, `PersistedAccountDataTest` | the user name in a handle; a character's info from the account (last character by default, or the one given) | pure |
+| `Tests/DataAccess/*` | Mongo DAOs (`GameServerKeyMongoDaoTest`, `UserMetadataMongoDaoTest` and the ones below), cached decorators (`MatchHistoryDaoCachedTest`) | `DbTestFramework` |
 | `InMemoryDaoTest` | the no-database DAOs keep an account through cache eviction (5,000 others), hand back the instance they were given, count users, find saved matches before and after a time (the admin API's lookup); two `DB.CreateInMemory()` sets and `DB.Get()` share nothing | a set of its own per test |
 | `MatchHistoryFindBySubTypeTest` | `MatchHistoryDao.FindBySubType` (the history Elo confidence reads): only the game type and the sub type played asked for (`MatchEntry.SubType`, not the one recorded: an asymmetric match recorded as its base is found for the asymmetric sub type only), newest first, limited; a match behind more than the latest 100 of any kind is found | each case on the Mongo DAO (Mongo2Go) and on a `DB.CreateInMemory()` set; accounts of its own, as the Mongo collection is shared |
 | `MongoDaoIndexTest` | a Mongo DAO starting on a collection that exists already creates the indexes it is missing and keeps the ones there, and a second start changes nothing; an index on the same keys under another name fails the start (`IndexOptionsConflict`); `DropIndexIfExists` drops the index on those keys, created by the driver or from the shell (`1.0`) under any name, and leaves the others (the same fields in other directions), and drops nothing when there is no such index | a test DAO on a collection of its own per test (Mongo2Go) |
@@ -174,7 +176,8 @@
 - Managers against a real connection, beyond `GroupManagerConnectionTest`. Manager tests
   use `RecordingClientNotifier`, module tests use `RecordingClientConnection`; neither
   calls back into the managers the way `LobbyServerProtocol` does (its group refresh looks
-  the group up again), which is how the join/leave defect in doc 12, B9 passed the suite.
+  the group up again), which is how a defect in group joins and leaves (the refresh created
+  a second group mid-move) once passed the suite.
   Only group changes are covered with real connections; the matchmaking manager's
   refreshes are not.
 - Concurrency of the group manager beyond lookups during moves
@@ -182,25 +185,23 @@
 
 ## Notes on shared static state in tests
 
-Fixed race: every `MatchmakingQueue` constructor loads sub types through
+Every `MatchmakingQueue` constructor loads sub types through
 `GameModeManager.LoadGameSubTypes`, which records each sub type's bans setting in a static
-map. It was a plain `Dictionary`, so building two `MatchmakingManager`s at once (the
-container's and the static one, in parallel test classes) could corrupt it and fail
-`MatchmakingManager`'s type initializer for the rest of the run. It is a
-`ConcurrentDictionary` now. Queues are built in parallel more often since
-`MatchmakingQueueTest` and `MatchmakingManagerTest` build their own. A queue constructor
-also publishes its labeled metric children in Prometheus' default registry, which is
-thread-safe. Tests register no before-collect callbacks (only `LobbyMetrics.Register`
+map (`LocalizedNameToBans`, a `ConcurrentDictionary`: parallel test classes build queues at
+the same time, and a plain dictionary once failed `MatchmakingManager`'s type initializer
+for the rest of the run). A queue constructor also publishes its labeled metric children in
+Prometheus' default registry, which is thread-safe. Tests register no before-collect callbacks (only `LobbyMetrics.Register`
 does, at startup). The gauges are process-wide, so a test that reads one calls
 `CollectMetrics()` on its own instance, and only one test class collects each gauge
 (`SessionManagerTest` the lobby ones, `MatchmakingQueueTest` the Coop queue sizes,
 `GameManagerTest` the games gauge, `LobbyBackgroundServicesTest` the audience gauge).
 
-## Known weaknesses of the infrastructure (review of 2026-11-16)
+## Known weaknesses of the infrastructure
 
-From reading; none has been seen to fail a run. Doc 12, Stage 0 lists the fixes.
+From reading; none has been seen to fail a run. Most go away with the per-test graph (doc
+12, Stage 3).
 
-- **The `ClientNotifierSeam` collection** (11 classes) serializes those classes against
+- **The `ClientNotifierSeam` collection** serializes those classes against
   each other only. A class outside it that makes the shared services notify writes into
   whatever recorder a `ClientNotifierScope` has installed; `RecordingClientNotifier`
   keeps plain lists.
@@ -209,8 +210,10 @@ From reading; none has been seen to fail a run. Doc 12, Stage 0 lists the fixes.
   in the static `CustomGameManager` and the shared game registry.
 - **Mongo starts for every run**: `DbTestFramework` is the assembly's test framework, so
   a run of unit tests alone starts Mongo2Go too.
-- **No shared fakes for the managers**: no shared fake exists for `IGroupRegistry`, `IGameRegistry`, `IMatchmakingManager`,
-  `IQueuePenaltyManager` or any DAO.
+- **No shared fakes for most managers**: besides `FakeSessionRegistry` and
+  `FakeServerPool`, tests use the real `GroupManager`, Moq, or the in-memory DAOs; there is
+  no shared fake for `IGroupRegistry`, `IGameRegistry`, `IMatchmakingManager` or
+  `IQueuePenaltyManager`.
 - **`QueuePenaltyIssueTest.TestGame.End` re-implements `Game.OnGameEnded`** instead of
   calling it, so it can drift from the real code (its comment says so); its time checks bracket the wall clock
   because the shared penalty manager runs on the system clock. `GameEndedTest` shows the real
@@ -236,9 +239,8 @@ From reading; none has been seen to fail a run. Doc 12, Stage 0 lists the fixes.
 4. Time (`DateTime.Now/UtcNow`) and `Task.Delay` used directly (start flows, server
    shutdown delays; the draft is on `TimeProvider` now).
 
-Doc 12 addresses these in order: the draft is done (Stage 4a: `DraftController` on a
-`TimeProvider`); the test foundation above comes next (Stage 0); constructor injection
-everywhere with a per-test `TestLobby` graph replacing the shared `Instance`s is under
-way (Stage 3), with the game factory and the rest of the `Game` split inside it (3d,
-Stage 4b–4d); scenario tests that run a whole game come after the static shims are gone
-(Stage 6).
+Doc 12 addresses these in order: the game's end becomes a component reached through a host
+interface (Stage 4b, next, as the draft was in 4a); constructor injection everywhere with a
+per-test `TestLobby` graph replacing the shared `Instance`s continues (Stage 3), with the
+game factory and the rest of the `Game` split inside it (3d, Stage 4c–4d); scenario tests
+that run a whole game come after the static shims are gone (Stage 6).

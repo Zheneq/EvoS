@@ -58,9 +58,8 @@ group manager listens to both. A third, `OnSessionStarted(IClientConnection)`, i
 once the session is registered and the lock released, so a handler may call back into the
 registry; it is not raised for a rejected connection. It is raised inside `OnPlayerConnect`,
 before `LoginModule` sends `RegisterGameClientResponse` and `LobbyServerReadyNotification`, so
-anything a listener sends reaches a client that has not finished logging in. Nothing on the refactoring branch
-listens to it; it is where master raised `SessionManager.OnPlayerConnected`, which the
-`tournaments` branch's managers use (plan 29). A listener of `OnSessionEnded` that throws
+anything a listener sends reaches a client that has not finished logging in. Nothing on master
+listens to it; the `tournaments` branch's managers do. A listener of `OnSessionEnded` that throws
 is logged and does not stop the teardown (the other listeners, `LastLogout`, closing a
 killed session's connection, the login that killed it): the session is gone by then. A
 listener of `OnSessionStarted` that throws is logged as well; the other listeners run and the
@@ -74,38 +73,46 @@ Token generation is weak by design (`GenerateToken` = GUID string hashcode); tok
 session-scoped, not secrets equivalent to passwords, but the TODO in
 `DirectoryServer.HandleReconnection` acknowledges hijack potential.
 
-## Handler groups (formerly the `LobbyServerProtocol` god class)
+## Lobby modules
 
-Handler groups. They were all instance methods of this class; each group now lives in an
-`ILobbyModule` (see the table above), and some details below predate that move:
+Each `ILobbyModule` registers its handlers with the connection (`IHandlerRegistry.Register`,
+which throws on a message type registered twice; `LobbyHandlerRegistrationTest` locks the
+set). The modules live in the feature folders under `LobbyServer2/LobbyServer/`:
 
-- **Session/bootstrap**: `HandleRegisterGame`, options, keybinds, region.
-- **Account state**: `HandlePlayerInfoUpdateRequest` (character select/loadouts — with a
-  `characterSelectionLock` shared with `Game`), `HandleSelectBanner/Title/Ribbon`, dev tag.
-- **Store**: ~12 `HandlePurchase*` handlers (banners, mods, taunts, vfx, loadout slots...)
-  — each mutates `PersistedAccountData`, saves via DAO, replies.
-- **Groups**: invite/join/leave/kick/promote/confirmation — heavy logic here (e.g.
-  `HandleGroupInviteRequest` is ~150 lines), delegating partially to `GroupManager`.
-- **Queue**: join/leave matchmaking queue, ready-state (`SetContextualReadyState` — an
-  important state machine deciding queue join vs custom-game ready vs game load).
-- **Game**: create/join custom games, rejoin, leave, spectate, game invitations.
-- **Ranked draft** (`DraftModule`): hover/ban/selection/trade requests, passed to
+- **`LoginModule`**: `RegisterGameClientRequest` (session registration, the ready
+  notification with the queue status, patch notes).
+- **`AccountModule`**: options, keybinds, region, UI state, dev tag, banner/title/ribbon
+  selection, account status, RAF stubs, the player's match data.
+- **`CharacterModule`**: `PlayerInfoUpdateRequest` (character, loadouts, game type, and the
+  ready state, passed to `MatchmakingModule.SetContextualReadyState`, which decides between
+  joining the queue, readying in a custom game and loading a game) and remote characters.
+- **`StoreModule`**: prices and the `Purchase*` handlers — each mutates
+  `PersistedAccountData`, saves via the DAO, replies.
+- **`GroupModule`**: invite, join request, confirmation, suggestion, leave, kick, promote,
+  the leader's game type; the moves themselves are `GroupManager`'s (doc 06).
+- **`MatchmakingModule`**: join/leave queue, sub type selection.
+- **`GameLifecycleModule`**: create/join/leave/rejoin games (custom, practice, tutorial),
+  custom game browser and invites, in-game requests (overcons, GG packs), leaderboard and
+  freelancer stats stubs.
+- **`DraftModule`**: hover/ban/selection/trade requests, passed to
   `DraftController.Hover`/`Ban`/`Select`/`Trade` of the current game (doc 04); the module
   only maps results onto responses.
-- **Chat**: `HandleChatNotification` → `ChatManager` (via event `OnChatNotification`).
-- **Telemetry**: client status/error/feedback/performance reports → DAOs + Discord.
-- **Friends**: `HandleFriendUpdate` (~250 lines: add/accept/reject/block/note...).
+- **`ChatModule`**: chat and group chat → `ChatManager`.
+- **`TelemetryModule`**: client status/error/feedback/performance reports → DAOs + Discord.
+- **`FriendModule`**: `FriendUpdateRequest` (add/accept/reject/block/note...) and the
+  player's status.
+- **`AdminModule`**: admin slash commands.
 
-State pushed to clients goes through composed notifications (`SendGameInfoNotifications`,
-`BroadcastRefreshFriendList`, `BroadcastRefreshGroup`, `SendSystemMessage`, ...), often
-broadcast by iterating `SessionManager` connections.
+State pushed to clients goes through `IClientNotifier` or the connection's own
+callbacks (`SendGameInfoNotifications`, `BroadcastRefreshFriendList`,
+`BroadcastRefreshGroup`, `SendSystemMessage`, ...).
 
 ## Observations
 
 - `LobbyServerProtocol` used to mix transport identity with player domain logic and
   fan-out to other players. The domain logic is in the modules now; what the connection
   still carries beyond transport is the refresh and game callbacks other code calls on it
-  through `IClientConnection` (31 members; doc 12, B4).
+  through `IClientConnection` (a wide interface; doc 12, B4).
 - `HandleClose` cleans up for three subsystems inline (game, custom game invites, session;
   the group follows from the session's end). The game and invite cleanup runs even when the
   closing socket is an old one whose session a newer connection has taken over, on

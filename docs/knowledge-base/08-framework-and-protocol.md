@@ -1,6 +1,6 @@
 # 08 – Framework & Wire Protocol
 
-`EvoS.Framework` (~544 files) is mostly a port of the original game's data model and
+`EvoS.Framework` is mostly a port of the original game's data model and
 network protocol; the majority of files are passive DTOs. The genuinely shared *logic* is a
 small fraction (auth, data access, config, a few utilities).
 
@@ -8,11 +8,11 @@ small fraction (auth, data access, config, a few utilities).
 
 | Area | Contents |
 |------|----------|
-| `NetworkMessages/` (165 files) | Client↔lobby message classes (`RegisterGameClientRequest`, `GameInfoNotification`, purchase requests, ...). Marked with `[EvosMessage(id)]` attributes |
-| `Static/` (120 files) | Persisted/shared data structures from the game: `PersistedAccountData` and its components (`AccountComponent`, `CharacterComponent`, `ExperienceComponent`, `AdminComponent`, `SocialComponent`, ...), `LobbyGameInfo`, `LobbyServerPlayerInfo`, `GameSubType`, `EloValues`, plus `BinarySerializer` |
+| `NetworkMessages/` | Client↔lobby message classes (`RegisterGameClientRequest`, `GameInfoNotification`, purchase requests, ...). Marked with `[EvosMessage(id)]` attributes |
+| `Static/` | Persisted/shared data structures from the game: `PersistedAccountData` and its components (`AccountComponent`, `CharacterComponent`, `ExperienceComponent`, `AdminComponent`, `SocialComponent`, ...), `LobbyGameInfo`, `LobbyServerPlayerInfo`, `GameSubType`, `EloValues`, plus `BinarySerializer` |
 | `EvosSerializer.cs` | Reflection-based binary serializer replicating the game's wire format; discovers `[EvosMessage]` types at startup (this is why Docker publish must not trim) |
 | `WebSocket/` | `WebSocketMessage` base + response base for the lobby protocol |
-| `Unity/` (10 files) | Minimal ports of Unity networking primitives (`NetworkReader/Writer`, hlapi bits) needed by the wire format |
+| `Unity/` | Minimal ports of Unity networking primitives (`NetworkReader/Writer`, hlapi bits) needed by the wire format |
 | `ProtocolVersion.cs` | Supported client protocol versions |
 
 Bridge (lobby↔game server) messages are separate:
@@ -78,7 +78,7 @@ Static singletons loading JSON snapshots of game content:
 & skins/taunts/colors, `GGPackData`, `LootMatrixPackData`, `BannedWords`, `MapData`, keybinds.
 Accessed via `X.Get()` everywhere (character validation, store pricing, map selection).
 
-## Constants (`EvoS.Framework/Constants/Enums/`, 65 files)
+## Constants (`EvoS.Framework/Constants/Enums/`)
 
 Game enums: `CharacterType`, `GameType`, `GameStatus`, `GameResult`, `Team`, `ActionType`, currency, etc.
 `GameStatus` ordering is load-bearing (`game.GameStatus is >= GameStatus.Launched and < GameStatus.Stopped`).
@@ -92,15 +92,20 @@ Game enums: `CharacterType`, `GameType`, `GameStatus`, `GameResult`, `Team`, `Ac
 ## Misplaced logic (namespace ≠ location)
 
 These live in Framework but declare DirectoryServer/CentralServer namespaces — evidence of
-past moves without cleanup, and of Framework absorbing app logic:
+past moves without cleanup, and of Framework absorbing app logic. `NamespaceRatchetTest`
+(doc 11) keeps the list:
 
-- `DataAccess/LoginManager.cs` → `EvoS.DirectoryServer.Account`
-- `DataAccess/AccountManager.cs` → `EvoS.DirectoryServer.Account`
+- `DataAccess/LoginManager.cs`, `DataAccess/AccountManager.cs` → `EvoS.DirectoryServer.Account`
 - `Character/CharacterManager.cs` → `EvoS.DirectoryServer.Character`
 - `Server/Inventory/InventoryManager.cs` → `EvoS.DirectoryServer.Inventory`
-- `Auth/EvosAuth.cs`, `Auth/SteamWebApiConnector.cs` → partially `EvoS.DirectoryServer`
-- Two files in `CentralServer.LobbyServer.Config` namespaces (e.g. lobby config types used
-  by `EvosConfiguration`)
+- `Auth/EvosAuth.cs` → `EvoS.DirectoryServer`; `Auth/SteamWebApiConnector.cs` →
+  `EvoS.DirectoryServer.ARLauncher`
+- `Server/Characters/CharacterConfigs.cs`, `SkinHelper.cs` → `CentralServer.LobbyServer.Character`
+- `Server/GameServerPickOrder.cs`, `EvosServerMessageSeverity.cs` →
+  `CentralServer.LobbyServer.Config` (enums used by the configuration)
+
+The other way round, `LobbyConfiguration` is in the `CentralServer` project under namespace
+`EvoS.Framework`.
 
 Consequence: the dependency direction is muddled — Framework (bottom layer) contains code
 that conceptually belongs to the apps above it, and `LobbyServer2` has a second
