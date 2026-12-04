@@ -710,7 +710,7 @@ public class CustomGame : Game
         GameInfo.AcceptedPlayers = TeamInfo.TeamPlayerInfo.Count;
         GameInfo.ActiveHumanPlayers = TeamInfo.TeamPlayerInfo.Count(p => p.IsHumanControlled);
         GameInfo.GameConfig.TeamAPlayers = TeamInfo.TeamAPlayerInfo.Count();
-        GameInfo.GameConfig.TeamAPlayers = TeamInfo.TeamAPlayerInfo.Count();
+        GameInfo.GameConfig.TeamBPlayers = TeamInfo.TeamBPlayerInfo.Count();
         GameInfo.GameConfig.Spectators = TeamInfo.SpectatorInfo.Count();
         GameInfo.GameServerAddress = Server?.URI;
         GameInfo.GameServerProcessCode = Server?.ProcessCode;
