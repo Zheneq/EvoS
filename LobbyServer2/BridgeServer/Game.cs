@@ -1448,7 +1448,7 @@ public abstract class Game : IDraftHost
         return Draft;
     }
 
-    IReadOnlyList<LobbyServerPlayerInfo> IDraftHost.Roster => TeamInfo.TeamPlayerInfo;
+    IReadOnlyList<LobbyServerPlayerInfo> IDraftHost.Roster => [.. TeamInfo.TeamAPlayerInfo, .. TeamInfo.TeamBPlayerInfo];
 
     LobbyServerPlayerInfo IDraftHost.GetMainSlot(long accountId) => GetPlayerInfo(accountId);
 

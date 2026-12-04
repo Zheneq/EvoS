@@ -9,6 +9,8 @@ namespace CentralServer.BridgeServer;
 // What a draft needs from its game. Game implements the members it does not already have explicitly.
 public interface IDraftHost
 {
+    // The draft's slots: team A's, then team B's, no spectators. The phase table (DraftController.DraftPhases)
+    // expects team A at positions 0–3 and team B at 4–7.
     IReadOnlyList<LobbyServerPlayerInfo> Roster { get; }
     LobbyServerPlayerInfo GetPlayerById(int playerId);
     // The slot of the account itself, not one of the slots it controls

@@ -867,6 +867,32 @@ public class DraftControllerTest : EvosTest
         Assert.Empty(host.Cancellations);
     }
 
+    // A custom game's slots, team A's then team B's: its humans have the first ids (team A's, team B's, a spectator
+    // left out of the draft), its bots the next ones, so team B's human, at position 4, is player 2
+    [Fact]
+    public void Run_PlayerIdsNotInPositionOrder_LocksInHoverForTheRightSlot()
+    {
+        host.HasBans = false;
+        AddSlots(host, Human, Bot, Bot, Bot, Human2, Bot, Bot, Bot);
+        int[] playerIds = [1, 4, 5, 6, 2, 7, 8, 9];
+        for (int i = 0; i < playerIds.Length; i++)
+        {
+            host.Players[i].PlayerId = playerIds[i];
+        }
+        _ = draft.RunAsync();
+        Assert.True(draft.Select(Human, Tank).Success);
+        WaitForSubPhase(2);
+        Assert.Equal([2, 7], Deck());
+        draft.Hover(Human2, Support);
+
+        time.Advance(host.Timeouts.Pick);
+
+        WaitForSubPhase(3);
+        Assert.Equal(Support, Data.EnemyTeamSelections[2]);
+        Assert.Equal([Tank], Data.FriendlyTeamSelections.Values);
+        Assert.Empty(host.Cancellations);
+    }
+
     // Before, the draft canceled the match and then crashed on the missing bot
     [Fact]
     public async Task Run_BotNotInDraft_CancelsMatch()

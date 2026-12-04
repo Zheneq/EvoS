@@ -54,7 +54,14 @@ state, handle disconnect/reconnect/dodge, and finalize results (stats, Elo, Disc
    characters (forced randoms); optional ranked draft (`Game.RunDraft` → `DraftController.RunAsync` — a
    multi-sub-phase async state machine with timers, trades, bans). The phase order comes from
    `DraftController.GetDraftPhases`: a double pick whose two slots belong to one account (proxies) is split
-   into two single picks, and there is no trade phase under `ControlAllBots`.
+   into two single picks, and there is no trade phase under `ControlAllBots`. The draft's slots
+   (`IDraftHost.Roster`) are team A's, then team B's, without spectators, read once when it starts;
+   the phase table gives turns by position (team A at 0–3, team B at 4–7), and the draft finds a
+   slot by its `PlayerId` everywhere else. A PvP roster is in that order already; a custom game's
+   lists its humans first (team A, team B, spectators, as the client sends them;
+   `CustomGame.CreateTeamInfo`), then its bots and proxies. The phase table assumes 4v4: the client
+   fixes both teams at 4 for a draft sub type (hc `UIGameSettingsPanel`), and the lobby does not
+   check it (doc 12, B9).
 3. `BuildGameInfo` + `AssignServer`: subscribes `Game` methods to the server connection's
    events. `SendGameAssignmentNotification` to clients; when all load,
    `BridgeServerProtocol.LaunchGame` sends `LaunchGameRequest` with team/session info.
@@ -165,10 +172,10 @@ Already leaving spectators out: the connectivity checks before launch
 (`CheckIfPlayersAreConnected`), `GetHumanPlayerInfos` (Trust War, the everyone-left pardon), the
 Discord game report, Elo (it reads `MatchPlayerData`, which spectators don't have), match history
 and accolades (the game server's summary has entries for characters only) and queue priority
-(queue entry times). The client handles spectators in PvP character select and in the ranked
-draft screen (it shows them team A's side), and the game server does not replace a spectator who
-leaves with a bot. Not leaving them out, in custom games: the draft, leaving a started game and
-rejoining (doc 12, B9).
+(queue entry times), and the draft (`IDraftHost.Roster`). The client handles spectators in PvP
+character select and in the ranked draft screen (it shows them team A's side), and the game server
+does not replace a spectator who leaves with a bot. Not leaving them out, in custom games: leaving
+a started game and rejoining (doc 12, B9).
 
 PvP games have no spectators, and the PvP code assumes so. A PvP game with spectators (say
 tournament casters, passed in `MatchParameters`) needs each of these changed:
@@ -187,7 +194,6 @@ tournament casters, passed in `MatchParameters`) needs each of these changed:
   in the roster (`GetPlayers`). A spectator who is not ready holds the wait, and one with a
   character that is not playable gets a random one and "forced change" messages; spectators
   have to be created ready.
-- The draft: positions 0–7 get turns, so spectators have to come after both teams (doc 12, B9).
 - On the `tournaments` branch, `MatchEventManager.StartMatch` refuses team players who are in a
   game, and would have to refuse spectators too: joining moves a connection out of its current
   game (see "Creating a custom game"). `SkipEloUpdate` does not turn penalties off.

@@ -44,11 +44,12 @@ public class DraftController(IDraftHost host, TimeProvider timeProvider = null)
 
     public async Task RunAsync()
     {
+        IReadOnlyList<LobbyServerPlayerInfo> roster = host.Roster;
         List<KeyValuePair<int, FreelancerResolutionPhaseSubType>> phases;
         lock (_lock)
         {
             // Initialize unselected player states
-            var unselectedPlayerStates = host.Roster.Select(player =>
+            var unselectedPlayerStates = roster.Select(player =>
                 new RankedResolutionPlayerState
                 {
                     PlayerId = player.PlayerId,
@@ -67,12 +68,12 @@ public class DraftController(IDraftHost host, TimeProvider timeProvider = null)
                 FriendlyTeamSelections = new Dictionary<int, CharacterType>(),
                 EnemyTeamSelections = new Dictionary<int, CharacterType>(),
                 TradeActions = new List<RankedTradeData>(),
-                PlayerIdByImporance = host.Roster.Select(p => p.PlayerId).ToList(),
+                PlayerIdByImporance = roster.Select(p => p.PlayerId).ToList(),
             };
 
             // Define phase order
             // A player controlling all characters of their team has no one to trade with
-            phases = GetDraftPhases(host.Roster, host.HasBans, hasTrade: !host.IsControlAllBots);
+            phases = GetDraftPhases(roster, host.HasBans, hasTrade: !host.IsControlAllBots);
         }
 
         bool sendGameInfoNotify = true;
@@ -91,8 +92,8 @@ public class DraftController(IDraftHost host, TimeProvider timeProvider = null)
             {
                 PhaseSubType = subPhase.Value;
 
-                player1 = GetPlayerInfo(subPhase.Key, host.Roster);
-                LobbyServerPlayerInfo player2 = GetPlayerInfo(subPhase.Key + 1, host.Roster);
+                player1 = GetPlayerInfo(subPhase.Key, roster);
+                LobbyServerPlayerInfo player2 = GetPlayerInfo(subPhase.Key + 1, roster);
 
                 if (PhaseSubType == FreelancerResolutionPhaseSubType.FREELANCER_TRADE || player1 == null)
                 {
@@ -230,7 +231,7 @@ public class DraftController(IDraftHost host, TimeProvider timeProvider = null)
                 continue;
             }
 
-            LobbyServerPlayerInfo player = GetPlayerInfo(playersInDeck.PlayerId - 1, host.Roster);
+            LobbyServerPlayerInfo player = host.GetPlayerById(playersInDeck.PlayerId);
             CharacterType characterType = playersInDeck.Intention;
             // Let bans be random if they do not select a freelancer (or it was taken in the meantime)
             if (isBanPhase && (characterType == CharacterType.None || usedCharacterTypes.Contains(characterType)))
@@ -278,7 +279,7 @@ public class DraftController(IDraftHost host, TimeProvider timeProvider = null)
         foreach (int deckIndex in autoSelectedDeckIndexes)
         {
             RankedResolutionPlayerState playersInDeck = RankedResolutionPhaseData.PlayersOnDeck[deckIndex];
-            LobbyServerPlayerInfo player = GetPlayerInfo(playersInDeck.PlayerId - 1, host.Roster);
+            LobbyServerPlayerInfo player = host.GetPlayerById(playersInDeck.PlayerId);
             if (isBanPhase)
             {
                 AddToTeamBanSelection(player, playersInDeck.Intention);
@@ -320,7 +321,7 @@ public class DraftController(IDraftHost host, TimeProvider timeProvider = null)
     // Teams NEED to be min 8 and max 8 only
     private static readonly List<KeyValuePair<int, FreelancerResolutionPhaseSubType>> DraftPhases = new()
     {
-        // Playerid (-1)                           Phase
+        // Position in IDraftHost.Roster          Phase
         new(0, FreelancerResolutionPhaseSubType.PICK_BANS1),    // TeamA First Person
         new(4, FreelancerResolutionPhaseSubType.PICK_BANS1),    // TeamB First Person
         new(0, FreelancerResolutionPhaseSubType.PICK_FREELANCER1),  // TeamA First Person

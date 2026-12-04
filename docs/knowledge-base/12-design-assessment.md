@@ -367,21 +367,25 @@ they are already in; whoever sets the block handles that (on `tournaments`,
 
 - **A custom game's draft can get stuck** (major for custom games). A player who is not
   the owner leaves during the draft and their roster entry is removed
-  (`CustomGame.OnPlayerLeft`); the draft finds slots by position, so it reads the wrong
-  slot or throws (next entries). The owner leaving a started game disperses it
+  (`CustomGame.OnPlayerLeft`). The draft keeps the slots it started with, but finds a slot
+  by `PlayerId` in the roster, where the leaver no longer is: their turn throws and the
+  start flow cancels the match, unless it is a pick they had not hovered, which passes with
+  no pick, and the game launches without them. The owner leaving a started game disperses it
   (`DisperseCustomGame` and `Terminate`) without cancelling the match, so the draft loop
   goes on, finds everyone gone at its next connectivity check and cancels, sending a
   "PlayerDisconnected" message to players who are back in the lobby.
-- **Spectators take part in a custom game's draft** (major for custom games with bots and
-  spectators). `IDraftHost.Roster` is the whole roster, and the draft gives turns by
-  position (`DraftController.DraftPhases`: 0–3 team A, 4–7 team B) and finds a deck slot
-  by `PlayerId - 1`. A PvP roster is in that order; a custom game's lists the humans first
-  (team A, team B, spectators, as the client sends them; `CustomGame.CreateTeamInfo`), then
-  bots and proxies. With bots in the game, a spectator can hold a position: in a ban turn
-  they get a random ban, and in a pick turn they cannot pick, are taken for AFK and cancel
-  the match as its dodger; a slot pushed past position 7 never drafts, and team B's humans
-  draft in team A's turns. A spectator who leaves during the draft shifts the positions as
-  a player does.
+- **The lobby does not check that a draft game is 4v4** (minor: the client fixes a draft
+  custom game at 4v4, and every draft sub type in the config is 4v4). The phase table
+  (`DraftController.DraftPhases`) gives its turns to positions 0–3 (team A) and 4–7 (team
+  B) of `IDraftHost.Roster`. A custom game's team sizes are what its owner's client sends
+  (`GameInfoUpdateRequest`); the client fixes both at 4 for a draft sub type (hc
+  `UIGameSettingsPanel.SetupOptionRestrictions`), and the lobby takes whatever comes. A
+  queue's come from its sub type's config, which is not checked when it is loaded. With
+  smaller teams, team B's slots draft in team A's turns, a turn at a position past the
+  roster waits its full timeout for nobody, and a ban turn there throws, which cancels the
+  match; with larger ones, the slots past a team's fourth never draft. Fix: refuse a draft
+  sub type with other team sizes, when the config is loaded and in
+  `CustomGame.UpdateGameInfo`.
 - **A custom game's player cannot rejoin it** (major for custom games).
   `Game.ReconnectPlayer` requires the player's `MatchPlayerData` (`Players`), which only
   `FillTeam` fills, and only `PvpGame` calls it. A player who comes back to a launched
@@ -463,7 +467,7 @@ Only features with a follow-up left.
 | Asymmetric sub types, Elo per role | `AsymmetricSubType`, `MatchmakingQueue`, `GameModeManager`, `Elo`, `MatchEntry.SubType` | OK; grew `MatchmakingQueue` and the end of the game | The sub type catalog and 4b (E) |
 | Queue penalties (leave time, pardons) | `QueuePenaltyManager` (an instance), state on `Game.PenalizedPlayers` | Well tested through `TestGame`; state lives in the wrong class | Stage 4c |
 | Admin panel | `AdminController` | Works; one large static class | Split by area when controllers move to DI (3e) |
-| Spectators | Custom games only (`Team.Spectator` slots) | Piecemeal: the end of the game leaves them out, the draft, leaving and rejoining do not (B9) | PvP spectators (e.g. tournament casters) need the changes doc 04, "Spectators", lists |
+| Spectators | Custom games only (`Team.Spectator` slots) | Piecemeal: the end of the game and the draft leave them out, leaving and rejoining do not (B9) | PvP spectators (e.g. tournament casters) need the changes doc 04, "Spectators", lists |
 
 ## E. Roadmap
 
