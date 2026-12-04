@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using CentralServer.BridgeServer;
 using CentralServer.LobbyServer.Character;
@@ -26,6 +27,9 @@ public class CustomGame : Game
     private const bool AllowBots = true;
     
     public readonly long Owner;
+
+    // Guards taking a spectator who leaves a started game out of the roster
+    private readonly Lock _rosterLock = new();
     
     public CustomGame(long accountId, LobbyGameConfig gameConfig)
     {
@@ -460,6 +464,11 @@ public class CustomGame : Game
         {
             return;
         }
+        if (GameStatus >= GameStatus.FreelancerSelecting)
+        {
+            OnPlayerLeftNotYetLaunchedGame(accountId);
+            return;
+        }
         if (accountId == Owner)
         {
             log.Info($"Owner Left Game kicking all players");
@@ -483,6 +492,29 @@ public class CustomGame : Game
             CustomGameManager.DeleteGame(Owner);
         }
         CustomGameManager.NotifyUpdate();
+    }
+
+    // Nobody can rejoin a game that hasn't launched, and the draft and the start flow go by the roster it started
+    // with, so a player who leaves cancels the game, as in PvP. A spectator just goes: the game server must not
+    // wait for them.
+    private void OnPlayerLeftNotYetLaunchedGame(long accountId)
+    {
+        LobbyServerPlayerInfo playerInfo = GetPlayerInfo(accountId);
+        if (playerInfo is null)
+        {
+            return;
+        }
+        if (playerInfo.IsSpectator)
+        {
+            lock (_rosterLock)
+            {
+                // A new list: other threads may be going through the old one
+                TeamInfo.TeamPlayerInfo = TeamInfo.TeamPlayerInfo.Where(p => p.AccountId != accountId).ToList();
+            }
+            SendGameInfoNotifications();
+            return;
+        }
+        CancelMatch(playerInfo.Handle, accountId);
     }
 
     private void DisperseCustomGame(GameResult gameResult, long accountIdToIgnore = 0)

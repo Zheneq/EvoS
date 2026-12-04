@@ -129,6 +129,24 @@ with them as the dodger, and in one in progress their chat would go to the custo
 client offers Custom whatever the members are doing; it only shows a ring for a member in a game.
 A member blocked from games keeps it from being created too (doc 05, "Per-player blocks").
 
+## Leaving a custom game
+
+A player leaves with `LeaveGameRequest` (`CustomGame.DisconnectPlayer`) or when their connection
+closes (`OnPlayerDisconnectedFromLobby`). What `CustomGame.OnPlayerLeft` does depends on how far the
+game has got:
+- In its lobby (`Assembling`): the player is taken out of the roster, and the others get the new
+  game info. The owner leaving disperses the game: everyone else is unassigned with `OwnerLeft`,
+  and the game is unlisted and terminated.
+- Started, before launch (`FreelancerSelecting` to `Launching`): nobody can rejoin a game that has
+  not launched, and the draft and the start flow go by the roster it started with, so a player who
+  leaves cancels the match, as in PvP, the owner included (`CancelMatch`: a "PlayerDisconnected"
+  message and an unassignment to everyone still in it, `OnGameFinished`, the game server shut
+  down; no penalty and no dodge log). The game was unlisted when it started, so everyone is back
+  in the main lobby. A spectator who leaves is taken out of the roster instead, so that the game
+  server does not wait for them at launch, and the game goes on.
+- Launched: the lobby leaves it to the game server, which has a bot take over a player's
+  characters. Nobody can rejoin a launched custom game (doc 12, B9).
+
 ## Custom game invites
 
 `GameLifecycleModule` handles both messages. Anyone in a custom game lobby can invite with
@@ -172,10 +190,11 @@ Already leaving spectators out: the connectivity checks before launch
 (`CheckIfPlayersAreConnected`), `GetHumanPlayerInfos` (Trust War, the everyone-left pardon), the
 Discord game report, Elo (it reads `MatchPlayerData`, which spectators don't have), match history
 and accolades (the game server's summary has entries for characters only) and queue priority
-(queue entry times), and the draft (`IDraftHost.Roster`). The client handles spectators in PvP
-character select and in the ranked draft screen (it shows them team A's side), and the game server
-does not replace a spectator who leaves with a bot. Not leaving them out, in custom games: leaving
-a started game and rejoining (doc 12, B9).
+(queue entry times), the draft (`IDraftHost.Roster`), and leaving a started custom game: one who
+leaves before launch is taken out of the roster and the game goes on ("Leaving a custom game").
+The client handles spectators in PvP character select and in the ranked draft screen (it shows
+them team A's side), and the game server does not replace a spectator who leaves with a bot. Not
+leaving them out, in custom games: rejoining (doc 12, B9).
 
 PvP games have no spectators, and the PvP code assumes so. A PvP game with spectators (say
 tournament casters, passed in `MatchParameters`) needs each of these changed:
@@ -184,7 +203,7 @@ tournament casters, passed in `MatchParameters`) needs each of these changed:
   a spectator would be in the game for the lobby and not for their client.
 - Leaving before launch: `PvpGame.OnPlayerLeft` cancels the match for anyone, with the leaver as
   the dodger, penalized (the draft penalty in a draft) and logged to Discord. A spectator who has
-  gone must also be out of the roster at launch.
+  gone must also be out of the roster at launch, as `CustomGame` does.
 - Leaving a running match: the game server reports a spectator's disconnect as it does a
   player's, and `Game.OnPlayerDisconnect` marks them replaced with bots and penalizes them
   (`IssueQueuePenalties` does not look at the team). Spectators who left also count towards the

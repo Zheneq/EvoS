@@ -365,15 +365,6 @@ they are already in; whoever sets the block handles that (on `tournaments`,
 
 #### Games and the draft
 
-- **A custom game's draft can get stuck** (major for custom games). A player who is not
-  the owner leaves during the draft and their roster entry is removed
-  (`CustomGame.OnPlayerLeft`). The draft keeps the slots it started with, but finds a slot
-  by `PlayerId` in the roster, where the leaver no longer is: their turn throws and the
-  start flow cancels the match, unless it is a pick they had not hovered, which passes with
-  no pick, and the game launches without them. The owner leaving a started game disperses it
-  (`DisperseCustomGame` and `Terminate`) without cancelling the match, so the draft loop
-  goes on, finds everyone gone at its next connectivity check and cancels, sending a
-  "PlayerDisconnected" message to players who are back in the lobby.
 - **The lobby does not check that a draft game is 4v4** (minor: the client fixes a draft
   custom game at 4v4, and every draft sub type in the config is 4v4). The phase table
   (`DraftController.DraftPhases`) gives its turns to positions 0–3 (team A) and 4–7 (team
@@ -467,7 +458,7 @@ Only features with a follow-up left.
 | Asymmetric sub types, Elo per role | `AsymmetricSubType`, `MatchmakingQueue`, `GameModeManager`, `Elo`, `MatchEntry.SubType` | OK; grew `MatchmakingQueue` and the end of the game | The sub type catalog and 4b (E) |
 | Queue penalties (leave time, pardons) | `QueuePenaltyManager` (an instance), state on `Game.PenalizedPlayers` | Well tested through `TestGame`; state lives in the wrong class | Stage 4c |
 | Admin panel | `AdminController` | Works; one large static class | Split by area when controllers move to DI (3e) |
-| Spectators | Custom games only (`Team.Spectator` slots) | Piecemeal: the end of the game and the draft leave them out, leaving and rejoining do not (B9) | PvP spectators (e.g. tournament casters) need the changes doc 04, "Spectators", lists |
+| Spectators | Custom games only (`Team.Spectator` slots) | Piecemeal: the end of the game, the draft and leaving a started custom game leave them out, rejoining does not (B9) | PvP spectators (e.g. tournament casters) need the changes doc 04, "Spectators", lists |
 
 ## E. Roadmap
 
