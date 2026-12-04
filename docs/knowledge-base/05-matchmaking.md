@@ -169,7 +169,7 @@ offense no longer counts, and the block is cut to 15 s. Reasons (`PardonReason`)
 - `NoResult`: a started match ended without a win or a tie (`Game.HasResult`) — the game server
   was lost (no summary, recorded as a tie), an admin ended it with no result
   (`Game.AdminEndGame(GameResult.NoResult)`, sent to the game server as a tie), or the lobby
-  shut down (`GameManager.StopAllGames`). Canceled matches never started, so their dodger stays
+  shut down (`IGameRegistry.StopAllGames`). Canceled matches never started, so their dodger stays
   penalized.
 - `CameBack`: the game ended with a result, and the leaver had reconnected and stayed until
   the end.

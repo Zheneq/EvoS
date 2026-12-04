@@ -15,7 +15,7 @@ remaining steps (section E).
 
 | Stage | State | What is left |
 |-------|-------|--------------|
-| 0 – Cheap wins and test foundation | Done: ratchet tests for section F, shared test helpers, in-memory DAOs, all DAOs in the container, the hosts get the lobby's services, a shutdown service, hosted periodic services | Two static forwarders without callers (B1) |
+| 0 – Cheap wins and test foundation | Done: ratchet tests for section F, shared test helpers, in-memory DAOs, all DAOs in the container, the hosts get the lobby's services, a shutdown service, hosted periodic services | — |
 | 1 – Handler modules | Done | — |
 | 2 – `IClientNotifier` | Done | — |
 | 3 – De-static the managers | 3a, 3b; 3c items 1–5: one composition root (`LobbyServices`), no cycles between the converted managers, modules and `LobbyServerProtocol` use injected interfaces only for them, nothing outside `LobbyServer/Session` has `LobbyServerProtocol` in a signature | The callers of the converted managers' static forwarders and of `ClientNotifier.Get()`, and the statics left inside converted classes (B1); 3c items 6–8; 3d–3f |
@@ -74,9 +74,7 @@ Converted classes are not free of statics either:
 The half-converted state costs more than either end state: a forwarded manager method is
 declared four times (interface, static forwarder, explicit implementation, `*Core`), and
 production runs two generations of each manager for a moment at startup (the
-pre-initialized `Instance` and the container's). Two forwarders have no caller, here or on
-`tournaments`: `GameManager.GetGameWithPlayer` and `GameManager.StopAllGames` (only
-comments name them).
+pre-initialized `Instance` and the container's).
 
 Four containers run in the process: the lobby's (the only one with `AddLobbyServices`),
 one per API server (`AdminApiServer`, `UserApiServer`) and the directory server's. The
@@ -501,18 +499,14 @@ Decisions (2026-11-13 to 2026-11-16):
 Order (revised 2026-12-03). Every step is one reviewable change with no behavior change
 unless stated; `tournaments` is rebased after each step or a few.
 
-1. **Fix the end of the game first** (bug fixes, B9): a failing match history save or
-   penalty pass is logged and the end goes on; a custom game's draft is started with
-   `LogError` and survives a player leaving it. They come before 4b so that 4b only moves
-   code. With them, delete the two static forwarders without callers (B1).
-2. **4b, `MatchFinalizer`** (moved ahead of 3c items 6–8 and 3d). The end of the game took
+1. **4b, `MatchFinalizer`** (moved ahead of 3c items 6–8 and 3d). The end of the game took
    five fixes in four days (one for players stuck on the GG screen in production), each of
    them in `Game.cs`, and `GameEndedTest` already drives it. Like 4a, it needs no factory: it reaches the game
    through a host interface and gets its services from `Game` (the history DAO, the Elo
    update, the penalty manager, the reports) until 3d hands them over. Decide here whether
    the history save and the Elo update leave the bridge receive loop, as the reports did
    (B5).
-3. **Sub type catalog** (moved from Stage 5 and 3c item 8). Per game type, an immutable
+2. **Sub type catalog** (moved from Stage 5 and 3c item 8). Per game type, an immutable
    snapshot of the sub types, their asymmetric descriptors and the matchmaking config,
    built and validated by a loader (the asymmetric checks of
    `MatchmakingQueue.RegisterAsymmetricSubType`) and swapped as a whole each tick. The
@@ -521,11 +515,11 @@ unless stated; `tournaments` is rebased after each step or a few.
    ↔ Matchmaking cycle, and takes about 200 lines out of `MatchmakingQueue`. Optionally, the
    queue can then build the matchmakers a new sub type needs instead of skipping it until a
    restart.
-4. **3c items 6–8** (leaves first).
-5. **3d**, the game factory.
-6. **4c, 4d**, the rest of `Game`.
-7. **3e** (hosts), then **3f** (delete the shims).
-8. **Stage 6** (scenario tests), then the rest of **Stage 5**.
+3. **3c items 6–8** (leaves first).
+4. **3d**, the game factory.
+5. **4c, 4d**, the rest of `Game`.
+6. **3e** (hosts), then **3f** (delete the shims).
+7. **Stage 6** (scenario tests), then the rest of **Stage 5**.
 
 The earlier order put 3c items 6–8 and 3d before Stage 4 because `tournaments` changed
 `Game`, `AdminController` and `GroupModule` most; since its rebuild it changes none of
@@ -652,7 +646,7 @@ through `IDraftHost`. Cleanest cut first.
   each subclass supplies, replacing the virtual hooks. Waits on the `TimeProvider`. Handles
   a game that was cancelled or never assembled, raises `OnGameFinished` once per end
   (`HasBegun`), and terminates the game whatever throws; the reports run apart from it.
-  `GameManager.StopAllGames` is a third way a game ends and goes through it too. Do not
+  `IGameRegistry.StopAllGames` is a third way a game ends and goes through it too. Do not
   hang it on `Terminate`: `CustomGame` calls `Terminate` to unlist itself when it starts.
   `GameEndedTest` moves onto it and loses its `PvpGame` subclass hooks.
 - **4c. `MatchCancellation`** (about 165 lines). `CancelMatch`, the connectivity checks,

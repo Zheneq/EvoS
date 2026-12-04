@@ -81,7 +81,7 @@ state, handle disconnect/reconnect/dodge, and finalize results (stats, Elo, Disc
    rest of the end still run; nothing on master subscribes (the `tournaments` branch does),
    and the game factory step is meant to move the Elo update onto it, doc 12, 3d. It is raised once for
    every end of a game: here, and with no summary by a cancelled match (`CancelMatch`,
-   `IsCancelled`) and by the lobby shutting down (`GameManager.StopAllGames`, before the
+   `IsCancelled`) and by the lobby shutting down (`IGameRegistry.StopAllGames`, before the
    status becomes `Stopped`). A custom game that ends in its lobby (`Assembling`) does not
    raise it, whether it is closed, fails to start or the lobby shuts down: its players were
    only gathering for it (`Game.HasBegun`). Neither does `StartCustomGame` terminating the
@@ -222,7 +222,7 @@ tournament casters, passed in `MatchParameters`) needs each of these changed:
 ## Reconnection
 
 `SessionManager.CreateSession` preserves the session token when its caller (the directory
-server, asking `GameManager.GetGameWithPlayer`) reports a live game: one launched and not stopped,
+server, asking `IGameRegistry.GetGameWithPlayer`) reports a live game: one launched and not stopped,
 whose server is connected, of any kind. Coming back, the client asks for its previous game
 (`PreviousGameInfoRequest`); if the player has not been replaced with a bot yet, the lobby first
 has the game server disconnect them. On `RejoinGameRequest`, `Game.ReconnectPlayer` re-attaches the new connection,

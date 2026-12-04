@@ -58,9 +58,7 @@ public class GameManager : IGameRegistry
 
     public static bool RegisterGame(string processCode, Game game) => Instance.RegisterGameCore(processCode, game);
     public static bool UnregisterGame(string processCode) => Instance.UnregisterGameCore(processCode);
-    public static Game GetGameWithPlayer(long accountId) => Instance.GetGameWithPlayerCore(accountId);
     public static List<Game> GetGames() => Instance.GetGamesCore();
-    public static void StopAllGames() => Instance.StopAllGamesCore();
 
     // --- IGameRegistry explicit implementation ---
 

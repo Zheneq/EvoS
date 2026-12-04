@@ -36,7 +36,7 @@ public abstract class Game : IDraftHost
     /// <summary>
     /// Raised once when the game ends, whichever way it does: the game server reports the end of the game or is lost,
     /// the match is cancelled (<see cref="IsCancelled"/>; a server lost while the game is being set up cancels it), or
-    /// the lobby shuts down (<see cref="GameManager.StopAllGames"/>). When the game server reports the end,
+    /// the lobby shuts down (<see cref="IGameRegistry.StopAllGames"/>). When the game server reports the end,
     /// <see cref="GameSummary"/> is set and Elo is updated first; any other end has no summary. Raised before the
     /// game's status becomes <see cref="GameStatus.Stopped"/> (a cancelled match keeps its status). Not raised for a
     /// game that has not begun (<see cref="HasBegun"/>): a custom game that ends in its lobby, whether it is closed,
@@ -765,7 +765,7 @@ public abstract class Game : IDraftHost
         GameManager.UnregisterGame(ProcessCode);
     }
 
-    // Internal for GameManager.StopAllGames
+    // Internal for IGameRegistry.StopAllGames
     internal void RaiseGameFinished()
     {
         if (!HasBegun)
