@@ -64,8 +64,8 @@ state, handle disconnect/reconnect/dodge, and finalize results (stats, Elo, Disc
    processes accolades/badges, then starts the results (`MatchResultsNotification`,
    `SendMatchResultsAfterGG`) on a timer: they go out when the GG window (`ServerGGTime`)
    ends, counted from the summary, however long what follows takes (the client gives up on
-   them 15 s after its GG-pack timer). Then it persists match history (with no `try`: a
-   failing save stops the end here, doc 12, B9), updates Elo (`MatchmakingManager.OnGameEnded` →
+   them 15 s after its GG-pack timer). Then it persists match history, updates Elo
+   (`MatchmakingManager.OnGameEnded` →
    queue → `Elo`; skipped when `SkipEloUpdate` is set), raises `Game.OnGameFinished` (after the summary is set and Elo
    is updated, before the status becomes `Stopped`; each handler is called on its own
    (`Extensions.InvokeEach`), so a throwing one is logged and the other handlers and the
@@ -78,7 +78,8 @@ state, handle disconnect/reconnect/dodge, and finalize results (stats, Elo, Disc
    only gathering for it (`Game.HasBegun`). Neither does `StartCustomGame` terminating the
    gathering game it then launches), pardons leavers
    when there's no result, they came back, or the match was won right after they left
-   (`QueuePenaltyManager.OnGameEnded`), and starts `FinalizeGame`. That starts the reports
+   (`QueuePenaltyManager.OnGameEnded`), and starts `FinalizeGame`. A failing history save or
+   pardon pass is logged and the end goes on. `FinalizeGame` starts the reports
    (Trust War contributions, stats, Discord game log; `SendReports`, off the bridge receive
    loop), which nothing waits for, so a slow or failing one does not hold up the end. After
    the results and `ServerShutdownTime`, clients get `Stopped` (unassigned) and the game terminates;

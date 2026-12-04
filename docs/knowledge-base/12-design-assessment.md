@@ -365,16 +365,6 @@ they are already in; whoever sets the block handles that (on `tournaments`,
 
 #### Games and the draft
 
-- **A failing match history save leaves the game unfinished** (major when it happens: the
-  game is stuck until its server disconnects). `Game.OnGameEnded` saves the history
-  (`MatchHistoryDao.Save`, which also reads the account's latest matches into
-  `MatchHistoryDaoCached` when they are not cached) with no `try`, on the bridge receive
-  loop. If Mongo throws (a timeout, say), nothing after the save runs: no Elo update, no
-  `OnGameFinished`, no pardons (`QueuePenaltyManager.OnGameEnded`, which has no `try`
-  either), the status never becomes `Stopped`, and `FinalizeGame` is never started, so the
-  clients never get `Stopped` and the game is not terminated. The results still go out.
-  The game ends only if its server disconnects on its own (`OnServerDisconnect`, as one
-  with no summary). Fix: log a failed save and go on; the same for the penalty pass.
 - **A custom game's draft can get stuck** (major for custom games). A player who is not
   the owner leaves during the draft and their roster entry is removed
   (`CustomGame.OnPlayerLeft`); the draft finds slots by position, so it reads the wrong

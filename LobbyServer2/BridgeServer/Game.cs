@@ -193,13 +193,20 @@ public abstract class Game : IDraftHost
 
             if (hasGameResult)
             {
-                DB.Get().MatchHistoryDao.Save(MatchHistoryDao.MatchEntry.Cons(
-                    GameInfo,
-                    GameSummary,
-                    matchEndTime,
-                    Players
-                        .DistinctBy(data => data.AccountId)
-                        .ToDictionary(data => data.AccountId, data => data.GetSubType(GameInfo.GameConfig))));
+                try
+                {
+                    MatchHistory.Save(MatchHistoryDao.MatchEntry.Cons(
+                        GameInfo,
+                        GameSummary,
+                        matchEndTime,
+                        Players
+                            .DistinctBy(data => data.AccountId)
+                            .ToDictionary(data => data.AccountId, data => data.GetSubType(GameInfo.GameConfig))));
+                }
+                catch (Exception e)
+                {
+                    log.Error($"Failed to save the match history of {ProcessCode}", e);
+                }
             }
         }
         else
@@ -225,7 +232,14 @@ public abstract class Game : IDraftHost
             GameInfo.GameStatus = GameStatus.Stopped;
         }
 
-        QueuePenaltyManager.OnGameEnded(this);
+        try
+        {
+            QueuePenaltyManager.OnGameEnded(this);
+        }
+        catch (Exception e)
+        {
+            log.Error($"Failed to pardon the queue penalties of {ProcessCode}", e);
+        }
 
         _ = FinalizeGame();
     }
@@ -789,6 +803,9 @@ public abstract class Game : IDraftHost
     {
         return true;
     }
+
+    // The match history the game is saved to; a test's game can stand a failing one in
+    protected virtual MatchHistoryDao MatchHistory => DB.Get().MatchHistoryDao;
 
     // Sends the results to the players when the GG window ends. Nothing observes a failure but the log: FinalizeGame
     // waits for this and carries on.

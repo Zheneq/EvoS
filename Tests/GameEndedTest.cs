@@ -96,6 +96,11 @@ public class GameEndedTest(ITestOutputHelper output) : EvosTest(output)
 
         public int Terminations { get; private set; }
 
+        // Stands in for the database's match history; null for the database's
+        public MatchHistoryDao? History { get; set; }
+
+        protected override MatchHistoryDao MatchHistory => History ?? base.MatchHistory;
+
         protected override bool ShouldProcessAccolades() => false;
 
         protected override TimeSpan GetFinalizeGameDelay() => GGDelay;
@@ -113,6 +118,23 @@ public class GameEndedTest(ITestOutputHelper output) : EvosTest(output)
             Terminations++;
             base.Terminate();
         }
+    }
+
+    // A match history that is down
+    private sealed class FailingMatchHistoryDao : MatchHistoryDao
+    {
+        public List<PersistedCharacterMatchData> Find(long accountId) => [];
+
+        public List<PersistedCharacterMatchData> Find(long accountId, bool isAfter, DateTime afterTime, int limit) => [];
+
+        public List<PersistedCharacterMatchData> FindBySubType(MatchHistoryDao.SubTypeQuery query) => [];
+
+        public PersistedCharacterMatchData? FindByProcessCode(long accountId, string processCode) => null;
+
+        public PersistedCharacterMatchData? FindByTimestamp(long accountId, string timestamp) => null;
+
+        public void Save(ICollection<MatchHistoryDao.MatchEntry> matchEntries) =>
+            throw new InvalidOperationException("match history is down");
     }
 
     private MatchPlayerData MakePlayer(int subTypeIndex = 0)
@@ -400,6 +422,66 @@ public class GameEndedTest(ITestOutputHelper output) : EvosTest(output)
         game.End(Won(teamA, teamB));
 
         Assert.Equal(1, game.ReportsStarted);
+        Assert.Equal(1, game.Terminations);
+    }
+
+    // A match history that can't be saved to is logged: Elo, the event, the pardon pass and the game server's shutdown
+    // still follow
+    [Fact]
+    public void End_HistorySaveFails_RestOfTheEndStillRuns()
+    {
+        using ClientNotifierScope _ = new();
+        (EndingGame game, MatchPlayerData teamA, MatchPlayerData teamB) = StartGame();
+        game.History = new FailingMatchHistoryDao();
+        game.GGDelay = TimeSpan.Zero;
+        game.ShutdownDelay = TimeSpan.Zero;
+        LobbyServerPlayerInfo leaver = game.GetPlayerInfo(teamA.AccountId);
+        leaver.ReplacedWithBots = true;
+        Lobby.Penalties.IssueQueuePenalties(teamA.AccountId, game);
+        leaver.ReplacedWithBots = false; // reconnected (Game.ReconnectPlayer)
+        Assert.Equal(1, OffenseCount(teamA.AccountId));
+        int raised = 0;
+        game.OnGameFinished += _ => raised++;
+
+        game.End(Won(teamA, teamB));
+
+        Assert.True(CurrentElo(teamA) > 1500);
+        Assert.Equal(1, raised);
+        Assert.Equal(GameStatus.Stopped, game.GameStatus);
+        Assert.Equal(0, OffenseCount(teamA.AccountId));
+        Assert.Equal(1, game.Terminations);
+    }
+
+    // Nor does a pardon pass that fails (here a pardon's subscriber, as the Discord audit is) keep the game server up
+    [Fact]
+    public void End_PardonFails_GameStillFinalized()
+    {
+        using ClientNotifierScope _ = new();
+        (EndingGame game, MatchPlayerData teamA, MatchPlayerData teamB) = StartGame();
+        game.GGDelay = TimeSpan.Zero;
+        game.ShutdownDelay = TimeSpan.Zero;
+        LobbyServerPlayerInfo leaver = game.GetPlayerInfo(teamA.AccountId);
+        leaver.ReplacedWithBots = true;
+        Lobby.Penalties.IssueQueuePenalties(teamA.AccountId, game);
+        leaver.ReplacedWithBots = false; // reconnected (Game.ReconnectPlayer)
+        int pardons = 0;
+        Action<QueuePenaltyManager.PardonReport> handler = report =>
+        {
+            if (report.Game != game) return;
+            pardons++;
+            throw new InvalidOperationException("pardon audit failed");
+        };
+        Lobby.Penalties.OnPardon += handler;
+        try
+        {
+            game.End(Won(teamA, teamB));
+        }
+        finally
+        {
+            Lobby.Penalties.OnPardon -= handler;
+        }
+
+        Assert.Equal(1, pardons);
         Assert.Equal(1, game.Terminations);
     }
 
