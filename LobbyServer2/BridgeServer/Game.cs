@@ -1414,6 +1414,28 @@ public abstract class Game : IDraftHost
         return true;
     }
 
+    // Runs a start flow. One that throws would leave the players in character select until they leave,
+    // so it is logged and the match is cancelled, as SoloGame does. The returned task does not fault.
+    protected async Task RunStartFlow(Func<Task> startFlow) // TODO get rid of the argument, move it to class level?
+    {
+        try
+        {
+            await startFlow();
+        }
+        catch (Exception e)
+        {
+            log.Error($"Failed to start {GetType().Name} {ProcessCode}", e);
+            try
+            {
+                CancelMatch();
+            }
+            catch (Exception cancelError)
+            {
+                log.Error($"Failed to cancel {ProcessCode}", cancelError);
+            }
+        }
+    }
+
     // Add RankedFreelancerSelection in any of the GameSubTypes to enable drafting
     protected Task RunDraft()
     {

@@ -574,7 +574,9 @@ public class CustomGame : Game
         SendGameInfoNotifications();
     }
 
-    public async Task StartCustomGameAsync()
+    public Task StartCustomGameAsync() => RunStartFlow(StartCustomGameFlowAsync);
+
+    private async Task StartCustomGameFlowAsync()
     {
         // this all loads me into a custom game
         TeamInfo.TeamPlayerInfo.ForEach(p => log.Info($"Player {p.AccountId} is on team {p.TeamId}"));

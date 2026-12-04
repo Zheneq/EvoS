@@ -372,11 +372,6 @@ they are already in; whoever sets the block handles that (on `tournaments`,
   (`DisperseCustomGame` and `Terminate`) without cancelling the match, so the draft loop
   goes on, finds everyone gone at its next connectivity check and cancels, sending a
   "PlayerDisconnected" message to players who are back in the lobby.
-- **A start flow that throws strands its game** (major when it happens): its players stay
-  in character select until they leave. `StartCustomGameAsync` is started without
-  `LogError`, so the exception is not even logged; the PvP start is logged
-  (`MatchmakingQueue.StartMatch`), but nothing cancels the match. `SoloGame.StartAsync`
-  logs and cancels.
 - **Spectators take part in a custom game's draft** (major for custom games with bots and
   spectators). `IDraftHost.Roster` is the whole roster, and the draft gives turns by
   position (`DraftController.DraftPhases`: 0–3 team A, 4–7 team B) and finds a deck slot

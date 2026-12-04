@@ -41,7 +41,9 @@ state, handle disconnect/reconnect/dodge, and finalize results (stats, Elo, Disc
 
 1. `MatchmakingManager.StartGameAsync` → `GameManager.CreatePvpGame` (reserves a server) →
    `PvpGame.StartGameAsync`, with optional `MatchParameters` (preselected map, no Elo
-   update; doc 05).
+   update; doc 05). A start flow that throws, this one or a custom game's
+   (`Game.RunStartFlow`), is logged and cancels the match, as `SoloGame.StartAsync` does;
+   otherwise its players would stay in character select until they left.
 2. `FillTeam`: converts `MatchPlayerData` into `LobbyServerPlayerInfo`s, adds bots where
    configured, validates connectivity. Each player plays `SelectedCharacters[0]` and each
    of their proxies `SelectedCharacters[i+1]` when that is a playable character

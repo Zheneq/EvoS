@@ -56,7 +56,13 @@ public class RecordingClientConnection : IClientConnection
     public void OnAccountVisualsUpdated() => VisualsUpdates++;
     public void ResetReadyState() => ResetReadyStateCalls++;
     public void SendGameUnassignmentNotification() => GameUnassignmentCalls++;
-    public void OnGameAssigned(Game game) => AssignedGames.Add(game);
+    // Called by OnGameAssigned, after the game is recorded: a test can make it throw
+    public Action<Game>? GameAssignedHook { get; set; }
+    public void OnGameAssigned(Game game)
+    {
+        AssignedGames.Add(game);
+        GameAssignedHook?.Invoke(game);
+    }
     public void JoinGame(Game game) { }
     public bool LeaveGame(Game game)
     {

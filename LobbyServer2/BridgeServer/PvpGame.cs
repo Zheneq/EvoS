@@ -43,7 +43,7 @@ public class PvpGame: Game
         }
     }
 
-    public async Task StartGameAsync(
+    public Task StartGameAsync(
         List<MatchPlayerData> teamA,
         List<MatchPlayerData> teamB,
         GameType gameType,
@@ -51,6 +51,19 @@ public class PvpGame: Game
         int subTypeIndex,
         Dictionary<long, DateTime> queueEntryTimes = null,
         MatchParameters parameters = null)
+    {
+        return RunStartFlow(() => StartGameFlowAsync(
+            teamA, teamB, gameType, gameSubTypes, subTypeIndex, queueEntryTimes, parameters));
+    }
+
+    private async Task StartGameFlowAsync(
+        List<MatchPlayerData> teamA,
+        List<MatchPlayerData> teamB,
+        GameType gameType,
+        List<GameSubType> gameSubTypes,
+        int subTypeIndex,
+        Dictionary<long, DateTime> queueEntryTimes,
+        MatchParameters parameters)
     {
         parameters ??= MatchParameters.Default;
         SkipEloUpdate = parameters.SkipEloUpdate;
