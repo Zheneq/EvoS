@@ -326,7 +326,8 @@ behaviour now, in docs 03–07); git history keeps the entry.
 
 #### Per-player blocks
 
-Nothing on master sets a block; the `tournaments` branch does (events, the admin endpoint).
+Admins set blocks through the admin API (`GameTypeBlockController`); on the `tournaments`
+branch, events set them too.
 See doc 05, "Per-player blocks". By design, a block does not take a player out of a game
 they are already in; whoever sets the block handles that (on `tournaments`,
 `MatchEventManager.StartMatch` refuses while a participant is in a game).

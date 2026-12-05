@@ -23,6 +23,12 @@ Endpoints are defined as static minimal-API style controller classes:
 - `ModerationController` — reported chat history, user feedback browsing.
 - `MatchController` — match history/details/freelancer stats models (large response models).
 - `GameServerKeyController` — approve/decline/revoke game-server keys (doc 04).
+- `GameTypeBlockController` — a player's blocks (doc 05, "Per-player blocks"): list, add,
+  edit, lift (`/api/admin/player/gameTypeBlocks`, GET/POST/PUT/DELETE). Tournament controller
+  sets them before an event, so that a player does not start or join something by mistake.
+  Admins can add, modify, and lift blocks in case something goes wrong. Adding a source
+  the player has a block from is a 409 and editing or lifting a block that is gone a 404,
+  each with a message for the admin, whose list may be stale.
 - `XMLResult.cs` — XML responses for game-client-facing bits.
 
 `ApiAuthMiddleware` + `EvosAuth.Context` separate token audiences; `LogRedaction` keeps
@@ -33,7 +39,7 @@ Each API server has a container of its own, which hands out the lobby's singleto
 interfaces, the twelve DAOs, `TimeProvider`. A handler takes them as parameters, static or
 not (`StatusController.GetStatus(IServerPool, IGameRegistry, ISessionRegistry, ...)`,
 `UserApiServer.PlayerInfo(handle, AccountDao, ISessionRegistry)`), and a test calls it
-with services of its own (`StatusControllerTest`). `GameServerKeyController` takes the key
+with services of its own (`StatusControllerTest`, `GameTypeBlockControllerTest`). `GameServerKeyController` takes the key
 manager that way but still reads one DAO through `DB.Get()`; `AdminController`,
 `MatchController` and `ModerationController` still use the statics.
 

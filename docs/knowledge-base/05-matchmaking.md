@@ -259,8 +259,9 @@ accepting an invite or request, leave; rejecting is allowed; accepting also asks
 who sent the invite or request, who may have been blocked since; a refused acceptance uses the
 invite or request up, so both players are told why it failed whichever of them is blocked;
 a leader may still kick a blocked member), and `LoginModule` (the queue status
-at login, `GetQueueStatus`). Nothing on master sets a block; the `tournaments` branch does
-(events, admin endpoints).
+at login, `GetQueueStatus`). Admins set blocks through the admin API (`GameTypeBlockController`,
+doc 09) with `TryAddBlock` and `TryReplaceBlock`; on the `tournaments` branch, events set them
+with `Block`.
 
 What the stock client makes of it: its play menu greys out Practice, Coop, PvP and Ranked from
 the queue status; the Custom button and the tutorial buttons (escape menu, landing page,

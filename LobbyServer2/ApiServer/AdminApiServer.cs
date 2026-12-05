@@ -65,6 +65,10 @@ public class AdminApiServer : ApiServer
         app.MapPost("/api/admin/player/banned", AdminController.BanUser).RequireAuthorization("api_admin");
         app.MapPost("/api/admin/player/vip", AdminController.SetVip).RequireAuthorization("api_admin");
         app.MapPost("/api/admin/player/queuePenalty/clear", AdminController.ClearQueuePenalty).RequireAuthorization("api_admin");
+        app.MapGet("/api/admin/player/gameTypeBlocks", GameTypeBlockController.GetBlocks).RequireAuthorization("api_admin");
+        app.MapPost("/api/admin/player/gameTypeBlocks", GameTypeBlockController.AddBlock).RequireAuthorization("api_admin");
+        app.MapPut("/api/admin/player/gameTypeBlocks", GameTypeBlockController.EditBlock).RequireAuthorization("api_admin");
+        app.MapDelete("/api/admin/player/gameTypeBlocks", GameTypeBlockController.LiftBlock).RequireAuthorization("api_admin");
         app.MapPost("/api/admin/player/whisper", AdminController.SendWhisper).RequireAuthorization("api_admin");
         app.MapPost("/api/admin/player/adminMessage", AdminController.SendAdminMessage).RequireAuthorization("api_admin");
         app.MapGet("/api/admin/player/adminMessage", AdminController.GetAdminMessages).RequireAuthorization("api_admin");
