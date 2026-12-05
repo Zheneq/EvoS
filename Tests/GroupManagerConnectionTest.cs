@@ -95,10 +95,12 @@ public class GroupManagerConnectionTest : EvosTest, IAsyncLifetime
     }
 
     // Starts a session with a new connection. The connection replaces the player's previous one, if any, only after
-    // the session has started: the order of a login.
+    // the session has started: the order of a login. Then the client is ready, so the connection sends group updates.
     private LobbyServerProtocol Connect(long accountId)
     {
-        return _sessions.StartSession(MakeConnection(accountId));
+        LobbyServerProtocol conn = _sessions.StartSession(MakeConnection(accountId));
+        _sessions.OnPlayerReady(conn);
+        return conn;
     }
 
     // A group led by the first player, the others joining in order, all of them online. Formed while they are offline,
@@ -113,7 +115,7 @@ public class GroupManagerConnectionTest : EvosTest, IAsyncLifetime
         }
         foreach (long member in members)
         {
-            _sessions.Attach(MakeConnection(member));
+            _sessions.OnPlayerReady(_sessions.Attach(MakeConnection(member)));
         }
         AssertConsistent();
         return _groups.GetGroup(groupId);
@@ -213,6 +215,25 @@ public class GroupManagerConnectionTest : EvosTest, IAsyncLifetime
             Assert.Equal(new[] { A, B }, update.Members.Select(member => member.AccountID));
             Assert.All(update.Members, member => Assert.False(member.IsReady));
         }
+    }
+
+    // A client that has not been sent its ready notification gets no group update: the notification replaces its
+    // group. Once ready, it is sent the group as it is then, with the changes made while it was logging in.
+    [Fact]
+    public void Join_PlayerLoggingIn_ToldOnceReady()
+    {
+        Connect(A);
+        LobbyServerProtocol connB = _sessions.StartSession(MakeConnection(B));
+        RecordingWebSocket socketB = OpenSocket(B);
+
+        Change(() => _groups.JoinGroup(_groups.GetGroupID(A), B));
+
+        Assert.Empty(socketB.Sent.OfType<GroupUpdateNotification>());
+
+        _sessions.OnPlayerReady(connB);
+
+        GroupUpdateNotification update = Assert.Single(socketB.Sent.OfType<GroupUpdateNotification>());
+        Assert.Equal(new[] { A, B }, update.Members.Select(member => member.AccountID));
     }
 
     [Fact]

@@ -53,6 +53,9 @@ public class RecordingClientConnection : IClientConnection
     public void RefreshFriendList() => FriendListSends++;
     public void BroadcastRefreshGroup(bool resetReadyState = false) => GroupRefreshes.Add(resetReadyState);
     public void RefreshGroup() => GroupSends++;
+    // For each SetLobbyReady, how many messages had been sent by then
+    public readonly List<int> LobbyReadySentCounts = new();
+    public void SetLobbyReady() => LobbyReadySentCounts.Add(Sent.Count);
     public void OnAccountVisualsUpdated() => VisualsUpdates++;
     public void ResetReadyState() => ResetReadyStateCalls++;
     public void SendGameUnassignmentNotification() => GameUnassignmentCalls++;

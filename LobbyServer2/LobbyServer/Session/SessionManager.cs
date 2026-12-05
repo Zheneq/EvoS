@@ -76,6 +76,7 @@ namespace CentralServer.LobbyServer.Session
 
         public event Action<long> OnSessionStarting;
         public event Action<IClientConnection> OnSessionStarted;
+        public event Action<IClientConnection> OnSessionReady;
         public event Action<long> OnSessionEnded;
 
         internal static readonly Gauge LobbySize = Metrics
@@ -165,6 +166,9 @@ namespace CentralServer.LobbyServer.Session
         void ISessionRegistry.OnPlayerConnect(IClientConnection client, RegisterGameClientRequest registerRequest)
             => OnPlayerConnectCore(client, registerRequest);
 
+        void ISessionRegistry.OnPlayerReady(IClientConnection client)
+            => OnPlayerReadyCore(client);
+
         void ISessionRegistry.OnPlayerDisconnect(IClientConnection client)
             => OnPlayerDisconnectCore(client);
 
@@ -215,6 +219,20 @@ namespace CentralServer.LobbyServer.Session
             }
 
             OnSessionStarted.InvokeEach(client, $"Failed to handle the start of the session of {client.AccountId}");
+        }
+
+        // Not under the session lock, so a handler may call back into the registry. A newer login can take the
+        // session over meanwhile; its own OnPlayerReady follows.
+        private void OnPlayerReadyCore(IClientConnection client)
+        {
+            if (GetClientConnectionCore(client.AccountId) != client)
+            {
+                log.Info($"{client.AccountId} is ready on a connection that no longer holds their session");
+                return;
+            }
+
+            client.SetLobbyReady();
+            OnSessionReady.InvokeEach(client, $"Failed to handle the client of {client.AccountId} being ready");
         }
 
         private void OnPlayerDisconnectCore(IClientConnection client)

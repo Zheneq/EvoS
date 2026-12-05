@@ -24,8 +24,14 @@ public interface IClientConnection
     /// <paramref name="resetReadyState"/>, all of them are reset first, since each update lists everyone's ready state.
     /// </summary>
     void BroadcastRefreshGroup(bool resetReadyState = false);
-    /// <summary>Sends the player their group</summary>
+    /// <summary>Sends the player their group, once the client is ready for it (<see cref="SetLobbyReady"/>)</summary>
     void RefreshGroup();
+    /// <summary>
+    /// The client has been sent its <c>LobbyServerReadyNotification</c>, which carries its group: from now on
+    /// <see cref="RefreshGroup"/> sends, starting with an update now. Called by
+    /// <see cref="ISessionRegistry.OnPlayerReady"/>.
+    /// </summary>
+    void SetLobbyReady();
     bool IsInGroup();
     Game CurrentGame { get; }
     bool IsInGame();

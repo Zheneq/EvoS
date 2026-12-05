@@ -6,11 +6,11 @@ Handoff notes for an agent picking up the fixes. First written 2026-11-13; last 
 
 - Branch `tournaments` at `cce4d76`, 9 commits on `master` at `140ab80`. 53 files changed, +5,179 / -30 lines.
 - The branch's features are to be merged into `master` one part at a time, fixing the findings on the way; see "Merging into master".
-- The plumbing the branch needs in shared files is on `master`: `MatchParameters` (`SkipEloUpdate`, `PreselectedMap`), `Game.OnGameFinished`, the characters a match is started with, `ISessionRegistry.OnSessionStarted`, `ApiServer.ConfigureAuth`, `LobbyServerUtils.ExtractUsername`, `MatchmakingQueue.FindAsymmetricDescriptor`, and the per-player blocks (`GameTypeAvailabilityManager` in `LobbyServer2/LobbyServer/GameMode`, with the module checks) with their admin controls (P1).
+- The plumbing the branch needs in shared files is on `master`: `MatchParameters` (`SkipEloUpdate`, `PreselectedMap`), `Game.OnGameFinished`, the characters a match is started with, `ISessionRegistry.OnSessionStarted`, `ApiServer.ConfigureAuth`, `LobbyServerUtils.ExtractUsername`, `MatchmakingQueue.FindAsymmetricDescriptor`, the per-player blocks (`GameTypeAvailabilityManager` in `LobbyServer2/LobbyServer/GameMode`, with the module checks) with their admin controls (P1), and the lobby-ready signal (`ISessionRegistry.OnSessionReady`, P2).
 - The branch's managers are static classes that receive their dependencies through `Initialize(...)`, called from `CentralServer`. The admin endpoints are in `TournamentAdminController`.
 - Every finding below was checked against `cce4d76` on 2026-11-30 by reading the code. Nothing was built or run for that check.
 - Line numbers are omitted on purpose. Findings name the file and function; grep for the function.
-- Fixed findings are removed, and their IDs are not reused: D2, D11, L6, L11, and the blocks race that was the first half of L7. `docs/knowledge-base/12-design-assessment.md` refers to D2 and L7.
+- Fixed findings are removed, and their IDs are not reused: D2, D11, L4, L6, L11, and the blocks race that was the first half of L7. `docs/knowledge-base/12-design-assessment.md` refers to D2 and L7.
 - Other branches: `tournaments-pre-rebase` (the original 44-commit history), `tournaments-pre-master-rebase` (the branch on `refactor-6`, before its rebase onto `master`), `tournaments-bak` (not looked at).
 
 ### How to reproduce the view
@@ -40,7 +40,7 @@ git log --oneline master..tournaments
 | `Tournament` bot | `LobbyServer2/LobbyServer/Chat/TournamentRegistrationManager.cs`, `TournamentRegistrationSession.cs`, `TournamentManager.cs` | Captain builds a roster from their friends list by whisper; confirmed roster goes out by webhook. |
 | `Maps` bot | `LobbyServer2/LobbyServer/Chat/MapPickBanSession.cs` | Existing pick/ban now has a session registry, abort, and a result webhook. |
 | Tournament record | `MiscDao.TournamentEntry` | A single "active tournament" entry under key `ActiveTournament`. |
-| Lobby changes | `LobbyServerProtocol.cs`, `IClientConnection.cs`, `StoreModule.cs`, `GameLifecycleModule.cs`, `GameModeManager.cs`, `LoginManager.cs` | `OnLobbyReady` / `SetLobbyReady` (L4); `HandlePreviousGameInfoRequest` answers empty when the connection already has a game (D9); `GameType.Solo` in the queue status (on `master` with P1); `tournament` is a banned username (S5). |
+| Lobby changes | `LobbyServerProtocol.cs`, `IClientConnection.cs`, `StoreModule.cs`, `GameLifecycleModule.cs`, `GameModeManager.cs`, `LoginManager.cs` | `OnLobbyReady` / `SetLobbyReady`, set from `StoreModule`'s `PricesRequest` handler (superseded by `master`'s P2; drop them when porting); `HandlePreviousGameInfoRequest` answers empty when the connection already has a game (D9); `GameType.Solo` in the queue status (on `master` with P1); `tournament` is a banned username (S5). |
 | Startup | `CentralServer.cs`, `LobbyServices.cs` | `Initialize` for the three managers, the service API server, the two new DAOs in the container. |
 | Admin API | `LobbyServer2/ApiServer/TournamentAdminController.cs`, `AdminApiServer.cs` | Endpoints for events, prompts, pick/ban sessions, blocks, tournament, service tokens. |
 | Admin UI | `evos.admin/src/components/pages/DebugPage.tsx`, `ServiceTokensPage.tsx`, `controls/GameTypeBlocks.tsx`, `PlayerPicker.tsx`, `CharacterPicker.tsx`, `lib/Evos.ts` | Service tokens page, expanded debug page, block controls on the profile page. TypeScript 4.9 → 5.9. |
@@ -52,22 +52,18 @@ New config: `ServiceApiKey`, `ServiceApiPort` (3003), `ServiceTokenLifetimeDays`
 
 The branch's features move to `master` one part at a time, each completed and fixed on the way. The table above lists code areas; the parts below are features. Each part is a vertical slice: its manager, data access, admin endpoints, admin UI page, service API endpoints, tests and docs. Parts are numbered P1–P8 so that they do not clash with finding IDs.
 
-Already on `master`: the per-player blocks, their enforcement and their admin controls (P1), `MatchParameters` (`SkipEloUpdate`, `PreselectedMap`), `Game.OnGameFinished`, the characters a match starts with, `MatchmakingQueue.FindAsymmetricDescriptor`, the chat bot plumbing (`ChatManager.RegisterWhisperHandler`, `SendSystemWhisper`, `BotHandlePrefix`), and the `Maps` bot with an admin start endpoint (`AdminController`).
+Already on `master`: the per-player blocks, their enforcement and their admin controls (P1), the lobby-ready signal (P2), `MatchParameters` (`SkipEloUpdate`, `PreselectedMap`), `Game.OnGameFinished`, the characters a match starts with, `MatchmakingQueue.FindAsymmetricDescriptor`, the chat bot plumbing (`ChatManager.RegisterWhisperHandler`, `SendSystemWhisper`, `BotHandlePrefix`), and the `Maps` bot with an admin start endpoint (`AdminController`).
 
 ### The parts
 
 **P1. Admin controls for blocks.** Done: on `master` as `GameTypeBlockController` (knowledge-base doc 09) and the Blocks card on the profile page (`controls/GameTypeBlocks.tsx`), which supersede the branch's endpoints and control. Adding refuses a source the player already has a block from, a listed block is changed through its own Edit dialog, lifting asks for confirmation, and editing or lifting a block that is gone is reported to the admin. `GameType.Solo` came along: under a `Games` block the client's play menu selects Solo and throws if the queue status has none, which admin blocks made reachable on `master` (knowledge-base doc 05, "Per-player blocks").
 
-**P2. Lobby-ready signal.** `IClientConnection.OnLobbyReady` / `SetLobbyReady` and the gate in `RefreshGroup`.
-
-- Depends on: nothing, but it changes group updates for every player.
-- Fix on the way: L4. Find a real "client finished logging in" signal in `../hc` to replace `PricesRequest`, and find out what the gate protects against.
-- On its own: nothing visible. P3 and P6 need it.
+**P2. Lobby-ready signal.** Done: on `master` as `ISessionRegistry.OnSessionReady` and the gate in `LobbyServerProtocol.RefreshGroup` (knowledge-base doc 03, "Session lifecycle"). It replaces the branch's `IClientConnection.OnLobbyReady` and `StoreModule`'s `SetLobbyReady` call. `LoginModule` calls `ISessionRegistry.OnPlayerReady` once it has sent `LobbyServerReadyNotification`. That makes the connection ready (`SetLobbyReady`, which sends one group update) and raises `OnSessionReady`. The client sets its own `IsReady` on that notification and handles messages in order, so the lobby needs no signal from the client. A branch manager that subscribed to `OnSessionStarted` and then to `conn.OnLobbyReady` subscribes to `OnSessionReady` once instead.
 
 **P3. Match events.** The core, in three steps.
 
 - **P3a. Events run from the admin panel:** `MatchEvent`, `MatchEventManager`, the admin event endpoints, an Events page, `PlayerPicker` and `CharacterPicker`.
-  - Depends on: P2 (regrouping a player after login).
+  - Depends on: P2 (regrouping a player after login: `MatchEventManager.OnEventPlayerReconnected` listens to `ISessionRegistry.OnSessionReady`).
   - Fix on the way: D1 (state machine), D3 to D6, D8, D10, L1, L5, L10 (dedicated sub types), the L8 UI bugs, tests for the state machine.
   - Decide: design questions 1 and 4.
   - On its own: admins can run matches between fixed teams by hand.
@@ -87,7 +83,7 @@ Already on `master`: the per-player blocks, their enforcement and their admin co
 
 **P6. Confirmation prompts (`Confirm` bot).**
 
-- **P6a. Admin only:** `ConfirmationPromptDao` + Mongo/Mock, `ConfirmationPromptManager`, the admin endpoints, an admin page. Depends on P2.
+- **P6a. Admin only:** `ConfirmationPromptDao` + Mongo/Mock, `ConfirmationPromptManager`, the admin endpoints, an admin page. Depends on P2 (showing the next prompt after login, from `ISessionRegistry.OnSessionReady`).
 - **P6b. In the service API:** the create/get/cancel endpoints and the answer webhook. Depends on P6a, P4 and P5.
 - Fix on the way: S5, prompts never expiring, the response type (L9).
 - On its own: ask a player a yes/no question and read the answer.
@@ -122,7 +118,7 @@ The left half (P1, P2, P3a, P6a, P7a) works from the admin panel alone. The righ
 
 ### Order
 
-P1 (done) → P2 → P3a → P4 → P5 → P3c → P6 → P7b → P8. P7a can land at any point, and P3b when it is needed.
+P1 (done) → P2 (done) → P3a → P4 → P5 → P3c → P6 → P7b → P8. P7a can land at any point, and P3b when it is needed.
 
 P3a comes early because it holds the main feature and most of the defects. P4 and P5 come before the first service API feature. P8 is last because it depends most on external software and has the most open design. If driving the lobby from external software is the near-term goal, P4 and P5 move to the front; the rest of the order stays.
 
@@ -228,12 +224,6 @@ Decided: in memory is acceptable for now. Persisting events, and with them block
 ### L3. Map pick/ban sessions never time out (Confirmed)
 
 `MapPickBanSession.Start` throws when either captain has an active session. An abandoned session blocks both captains until an admin or the service aborts it. Add a timeout, or abort on captain disconnect.
-
-### L4. Lobby-ready is fragile (Confirmed mechanism, Unverified impact)
-
-`LobbyServerProtocol.RefreshGroup` is a no-op until `SetLobbyReady`. The only caller is `StoreModule`'s `PricesRequest` handler, marked `// TODO HACK`. In the client (`../hc/Assembly-CSharp/CommerceClient.cs`, `HandleLobbyStatusNotification`), `PricesRequest` is sent after each `LobbyStatusNotification` only when `ClientAccessLevel > Locked`. A client that never sends it gets no group updates, no prompts and no event regrouping. This affects all players, not only event participants. Find a more reliable ready signal, or add a fallback.
-
-Whatever replaces this gate must still come after the login. `ISessionRegistry.OnSessionStarted` is raised inside `OnPlayerConnect`, before `LoginModule` sends `RegisterGameClientResponse` and `LobbyServerReadyNotification`, so whatever a listener sends then reaches a client that has not finished logging in. `MatchEventManager` and `ConfirmationPromptManager` rightly wait for `OnLobbyReady` before sending (`TournamentRegistrationManager` only registers a whisper handler).
 
 ### L5. `EnforceCharacter` only notifies the client (Confirmed)
 
@@ -344,13 +334,13 @@ Do not re-investigate these unless the code has changed.
 
 - **Client and game server source** is in the sibling repo `../hc` (Atlas Reactor). Check it for what the client actually sends. New client logic there must be guarded with `#if EVOS`.
 - **C# style for new code**: primary constructors and `System.Threading.Lock`. The branch already follows this.
-- **Tests**: the known flaky tests in this suite have been fixed, so treat any failure as a real regression. `Tests/Lib/RecordingClientConnection.cs` is the fake connection; the branch adds `OnLobbyReady` and `SetLobbyReady` to it.
+- **Tests**: the known flaky tests in this suite have been fixed, so treat any failure as a real regression. `Tests/Lib/RecordingClientConnection.cs` is the fake connection; on `master` its `SetLobbyReady` records how many messages had been sent by then (`LobbyReadySentCounts`), and the branch's `OnLobbyReady` is not needed. `TestLobby.LogIn` makes the connection ready, as a login does.
 - **Review workflow**: the repo owner prefers multi-part changes one small chunk at a time, committing between chunks, with real design choices raised up front. Do not commit or push without being asked.
 - **Design questions to raise before coding**:
   1. Should Complete be allowed while a match is in progress, and should Cancel terminate the game?
   2. Should events and blocks be persisted (L2), or is in-memory acceptable for now? Decided: in memory for now; persistence is a feature for later.
   3. Webhook policy: allow-list per deployment, per token, or none (S1), and whether to sign payloads (S2).
   4. Should `StartMatch` stay blocking, or return once the game is created (D4)?
-  5. What should signal "lobby ready" instead of `PricesRequest` (L4)?
+  5. What should signal "lobby ready" instead of `PricesRequest` (L4)? Decided: the lobby, once `LoginModule` has sent `LobbyServerReadyNotification` (P2).
   6. Which comes first: events run from the admin panel, or driving the lobby from external software? It decides where P4 and P5 go in the merge order.
   7. Should the lobby store tournament registrations itself (P8)?

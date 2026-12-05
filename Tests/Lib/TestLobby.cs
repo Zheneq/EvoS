@@ -62,8 +62,8 @@ public sealed class TestLobby
     }
 
     /// <summary>
-    /// Logs in the way the directory server (<c>CreateSession</c>) and <c>LoginModule</c> (<c>OnPlayerConnect</c>)
-    /// do, and returns the player's connection. The account must exist.
+    /// Logs in the way the directory server (<c>CreateSession</c>) and <c>LoginModule</c> (<c>OnPlayerConnect</c>,
+    /// then <c>OnPlayerReady</c>) do, and returns the player's connection. The account must exist.
     /// </summary>
     public RecordingClientConnection LogIn(long accountId, string? buildVersion = null)
     {
@@ -83,6 +83,7 @@ public sealed class TestLobby
         {
             SessionInfo = new LobbySessionInfo { AccountId = accountId, SessionToken = session.SessionToken }
         });
+        sessions.OnPlayerReady(conn);
         return conn;
     }
 

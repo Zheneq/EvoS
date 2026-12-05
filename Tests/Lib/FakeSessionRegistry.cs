@@ -18,6 +18,7 @@ public class FakeSessionRegistry : ISessionRegistry
 
     public event Action<long>? OnSessionStarting;
     public event Action<IClientConnection>? OnSessionStarted;
+    public event Action<IClientConnection>? OnSessionReady;
     public event Action<long>? OnSessionEnded;
 
     /// <summary>
@@ -96,6 +97,16 @@ public class FakeSessionRegistry : ISessionRegistry
 
     public void OnPlayerConnect(IClientConnection client, RegisterGameClientRequest registerRequest) =>
         throw new NotSupportedException();
+
+    // Only for the connection that holds the session, as the session manager does
+    public void OnPlayerReady(IClientConnection client)
+    {
+        if (_connections.GetValueOrDefault(client.AccountId) == client)
+        {
+            client.SetLobbyReady();
+            OnSessionReady?.Invoke(client);
+        }
+    }
 
     // Ends the session only if the connection still holds it, as the session manager does
     public void OnPlayerDisconnect(IClientConnection client)

@@ -116,6 +116,9 @@ public class LoginModule : ILobbyModule
             return;
         }
         _conn.BroadcastRefreshFriendList();
+        // The client has logged in once it handles the ready notification (it sets its own IsReady there), and it
+        // handles messages in order, so what is sent from here on reaches a logged-in client
+        _sessionRegistry.OnPlayerReady(_conn);
     }
 
     private void SendLobbyServerReadyNotification()

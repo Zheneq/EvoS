@@ -273,6 +273,63 @@ public class SessionManagerTest : EvosTest
         Assert.Empty(started);
     }
 
+    // ---- OnSessionReady ----
+
+    // The connections OnSessionReady is raised for, on this class's own session manager
+    private List<IClientConnection> RecordSessionsReady()
+    {
+        List<IClientConnection> ready = [];
+        Sessions.OnSessionReady += ready.Add;
+        return ready;
+    }
+
+    // The connection sends group updates by the time the handlers run, so a handler can change the player's group
+    [Fact]
+    public void Ready_MarksTheConnectionReadyThenRaisesSessionReady()
+    {
+        long accountId = MakeOwnAccount();
+        List<IClientConnection> ready = RecordSessionsReady();
+        int? readyCallsWhenRaised = null;
+        Sessions.OnSessionReady += conn => readyCallsWhenRaised = ((RecordingClientConnection)conn).LobbyReadySentCounts.Count;
+
+        RecordingClientConnection conn = _lobby.LogIn(_sessions, accountId);
+
+        Assert.Equal([conn], ready);
+        Assert.Single(conn.LobbyReadySentCounts);
+        Assert.Equal(1, readyCallsWhenRaised);
+    }
+
+    // A newer login took the session over before the old connection's client was ready: that connection is about to
+    // close, and the newer one is made ready by its own login
+    [Fact]
+    public void Ready_ReplacedConnection_DoesNothing()
+    {
+        long accountId = MakeOwnAccount();
+        RecordingClientConnection first = _lobby.LogIn(_sessions, accountId);
+        _lobby.LogIn(_sessions, accountId);
+        List<IClientConnection> ready = RecordSessionsReady();
+        int firstReadyCalls = first.LobbyReadySentCounts.Count;
+
+        Sessions.OnPlayerReady(first);
+
+        Assert.Empty(ready);
+        Assert.Equal(firstReadyCalls, first.LobbyReadySentCounts.Count);
+    }
+
+    [Fact]
+    public void Ready_HandlerThrows_RunsTheOthersAndLogs()
+    {
+        long accountId = MakeOwnAccount();
+        Sessions.OnSessionReady += _ => throw new InvalidOperationException("handler failed");
+        List<IClientConnection> ready = RecordSessionsReady();
+        using LogCapture log = new();
+
+        RecordingClientConnection conn = _lobby.LogIn(_sessions, accountId);
+
+        Assert.Equal([conn], ready);
+        Assert.Single(log.ErrorsAbout(accountId));
+    }
+
     // ---- OnSessionEnded ----
 
     [Fact]

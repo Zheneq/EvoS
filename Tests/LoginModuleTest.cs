@@ -32,10 +32,15 @@ public class LoginModuleTest(ITestOutputHelper output) : EvosTest(output)
         return accountId;
     }
 
-    // Registers the client the way it does after the directory server's login; returns what the lobby sent it
-    private List<WebSocketMessage> Register(long accountId)
+    // Registers the client the way it does after the directory server's login; returns its connection
+    private RecordingClientConnection Register(long accountId)
     {
         LobbySessionInfo session = _lobby.Sessions.CreateSession(accountId, null, IPAddress.Loopback, hasLiveGame: false);
+        return Register(accountId, session.SessionToken);
+    }
+
+    private RecordingClientConnection Register(long accountId, long sessionToken)
+    {
         RecordingClientConnection conn = _lobby.Connect(accountId);
         CapturingRegistry registry = new();
         _lobby.LoginModule(conn).Register(registry);
@@ -44,10 +49,10 @@ public class LoginModuleTest(ITestOutputHelper output) : EvosTest(output)
         {
             RequestId = 1,
             AuthInfo = new AuthInfo(),
-            SessionInfo = new LobbySessionInfo { AccountId = accountId, SessionToken = session.SessionToken },
+            SessionInfo = new LobbySessionInfo { AccountId = accountId, SessionToken = sessionToken },
         });
 
-        return conn.Sent;
+        return conn;
     }
 
     private static Dictionary<GameType, bool> Active(List<WebSocketMessage> sent)
@@ -61,10 +66,35 @@ public class LoginModuleTest(ITestOutputHelper output) : EvosTest(output)
     {
         long accountId = MakeAccount();
 
-        Dictionary<GameType, bool> active = Active(Register(accountId));
+        Dictionary<GameType, bool> active = Active(Register(accountId).Sent);
 
         Assert.Equal(Active(_lobby.Availability.GetQueueStatus(TestIds.Next())), active);
         Assert.True(active[GameType.PvP]);
+    }
+
+    // The client has logged in once it handles the ready notification, and it handles messages in order: the
+    // connection is ready, and sends group updates, only after the notification is sent
+    [Fact]
+    public void Login_ReadyAfterTheReadyNotification()
+    {
+        long accountId = MakeAccount();
+
+        RecordingClientConnection conn = Register(accountId);
+
+        int sentWhenReady = Assert.Single(conn.LobbyReadySentCounts);
+        int readyNotification = conn.Sent.FindIndex(message => message is LobbyServerReadyNotification);
+        Assert.InRange(readyNotification, 0, sentWhenReady - 1);
+    }
+
+    [Fact]
+    public void Login_Rejected_NotReady()
+    {
+        long accountId = MakeAccount();
+
+        RecordingClientConnection conn = Register(accountId, sessionToken: 1);
+
+        Assert.False(Assert.Single(conn.Sent.OfType<RegisterGameClientResponse>()).Success);
+        Assert.Empty(conn.LobbyReadySentCounts);
     }
 
     // A block set before the login (e.g. by an event the player is in) shows from the first queue status on
@@ -74,7 +104,7 @@ public class LoginModuleTest(ITestOutputHelper output) : EvosTest(output)
         long accountId = MakeAccount();
         _lobby.Availability.Block(accountId, "event", "a tournament match", DisableFlags.Games);
 
-        Dictionary<GameType, bool> active = Active(Register(accountId));
+        Dictionary<GameType, bool> active = Active(Register(accountId).Sent);
 
         Assert.False(active[GameType.PvP]);
         Assert.Equal(Active(_lobby.Availability.GetQueueStatus(accountId)), active);

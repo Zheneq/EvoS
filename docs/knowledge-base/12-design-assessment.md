@@ -22,7 +22,7 @@ remaining steps (section E).
 | 4 – Split `Game` | 4a: the draft is a `DraftController` behind `IDraftHost` | 4b (next, E) – 4d |
 | 5 – Hygiene | `PatchAccountData` writes only on change | Everything else; the sub type catalog is pulled forward (E) |
 | 6 – Scenario tests | Not started | Everything; after 3f |
-| `tournaments` (decision 8) | A separate branch. Its plumbing is on master and does nothing there: `MatchParameters`, `Game.OnGameFinished` and `SkipEloUpdate`, the characters a match is started with, `ISessionRegistry.OnSessionStarted`, `GameTypeAvailabilityManager` and the module checks that ask it | Keep it rebased onto master; convert its managers on the branch; play a match and an event with a real client on both branches |
+| `tournaments` (decision 8) | A separate branch. Its plumbing is on master and does nothing there: `MatchParameters`, `Game.OnGameFinished` and `SkipEloUpdate`, the characters a match is started with, `ISessionRegistry.OnSessionStarted` and `OnSessionReady`, `GameTypeAvailabilityManager` and the module checks that ask it | Keep it rebased onto master; convert its managers on the branch; play a match and an event with a real client on both branches |
 
 New features mostly come with tests, and the tests show where the seams are still
 missing: character selection, penalty and game-end tests subclass `PvpGame(null)` to reach

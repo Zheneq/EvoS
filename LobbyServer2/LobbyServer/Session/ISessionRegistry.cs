@@ -24,6 +24,15 @@ public interface ISessionRegistry
     event Action<IClientConnection> OnSessionStarted;
 
     /// <summary>
+    /// A player's client has logged in: <see cref="OnPlayerReady"/> was called once the client was sent its
+    /// <c>LobbyServerReadyNotification</c>. The client handles messages in order, so what a handler sends reaches a
+    /// client that has its lobby state, unlike what an <see cref="OnSessionStarted"/> handler sends. The connection
+    /// sends group updates by then. Not raised for a connection that no longer holds the session. A handler that
+    /// throws is logged; the other handlers still run.
+    /// </summary>
+    event Action<IClientConnection> OnSessionReady;
+
+    /// <summary>
     /// A player's session has ended: their connection closed (<see cref="OnPlayerDisconnect"/>) or the session was
     /// killed (<see cref="KillSession"/>, which a new login does as well). The player is already offline. Not raised
     /// when a connection that no longer holds the session closes. Raised under the session lock, so that a new
@@ -64,6 +73,13 @@ public interface ISessionRegistry
     /// missing or stale or the account is banned.
     /// </summary>
     void OnPlayerConnect(IClientConnection client, RegisterGameClientRequest registerRequest);
+
+    /// <summary>
+    /// The client <see cref="OnPlayerConnect"/> registered has been sent its <c>LobbyServerReadyNotification</c>:
+    /// lets the connection send group updates (<see cref="IClientConnection.SetLobbyReady"/>), then raises
+    /// <see cref="OnSessionReady"/>. Does nothing if the connection no longer holds the session.
+    /// </summary>
+    void OnPlayerReady(IClientConnection client);
 
     /// <summary>
     /// A client's websocket closed. If the connection still holds the account's current session (a reconnect

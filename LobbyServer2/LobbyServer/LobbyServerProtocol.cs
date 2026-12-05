@@ -44,6 +44,9 @@ namespace CentralServer.LobbyServer
         public string UserName { get; private set; }
         public long SessionToken { get; private set; }
 
+        // Whether the client has been sent its LobbyServerReadyNotification (SetLobbyReady); no group update before
+        private volatile bool _lobbyReady;
+
         private readonly ISessionRegistry _sessionRegistry;
         private readonly IGroupRegistry _groupRegistry;
         private readonly IGameRegistry _gameRegistry;
@@ -273,6 +276,13 @@ namespace CentralServer.LobbyServer
 
         public void RefreshGroup()
         {
+            if (!_lobbyReady)
+            {
+                // The client is not ready to recieve group notifications yet.
+                // Group info will be refreshed in <see cref="SetLobbyReady"/>.
+                return;
+            }
+
             LobbyPlayerGroupInfo info = _groupRegistry.GetGroupInfo(AccountId);
 
             Send(new GroupUpdateNotification
@@ -284,6 +294,16 @@ namespace CentralServer.LobbyServer
                 EnemyDifficulty = BotDifficulty.Medium,
                 GroupId = _groupRegistry.GetGroupID(AccountId)
             });
+        }
+
+        public void SetLobbyReady()
+        {
+            if (_lobbyReady) return;
+            
+            _lobbyReady = true;
+            // The ready notification may predate a group change whose update RefreshGroup dropped. The group is read
+            // after the flag is set (under the group lock), so each change either shows here or is sent on its own.
+            RefreshGroup();
         }
 
         public void SendGameUnassignmentNotification()

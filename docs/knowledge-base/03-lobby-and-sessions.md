@@ -34,6 +34,10 @@ draft interactions, error/feedback reporting.
    raises `OnSessionStarting` (the group manager puts the player in a new solo group), then
    moves the session to `SessionInfos`. The event is raised under the session lock before
    the session is registered, so a registered session always has a group.
+   **OnPlayerReady** (also from `LoginModule.HandleRegisterGame`, once the client has been sent
+   `RegisterGameClientResponse` and `LobbyServerReadyNotification`): the client has logged in.
+   It lets the connection send group updates and raises `OnSessionReady` (below). A rejected
+   registration never gets here.
 3. **OnPlayerDisconnect** (from `LobbyServerProtocol.HandleClose`): ends the session only
    for the connection that holds it (reconnects can race the old close event, and a
    reconnect into a live game keeps the session token, so the connection is compared, not
@@ -58,16 +62,29 @@ group manager listens to both. A third, `OnSessionStarted(IClientConnection)`, i
 once the session is registered and the lock released, so a handler may call back into the
 registry; it is not raised for a rejected connection. It is raised inside `OnPlayerConnect`,
 before `LoginModule` sends `RegisterGameClientResponse` and `LobbyServerReadyNotification`, so
-anything a listener sends reaches a client that has not finished logging in. Nothing on master
-listens to it; the `tournaments` branch's managers do. A listener of `OnSessionEnded` that throws
-is logged and does not stop the teardown (the other listeners, `LastLogout`, closing a
-killed session's connection, the login that killed it): the session is gone by then. A
-listener of `OnSessionStarted` that throws is logged as well; the other listeners run and the
-login succeeds, since the session is registered by then. Both events call each listener on its
-own through `Extensions.InvokeEach` (`EvoS.Framework`). A listener of `OnSessionStarting` that
-throws fails the registration. `SessionManager` calls
-no other manager:
-`LobbyShutdown` stops the games before `NotifyServerShutdown` tells the sessions.
+anything a listener sends reaches a client that has not finished logging in. A fourth,
+`OnSessionReady(IClientConnection)`, is raised by `OnPlayerReady` after those two have been sent,
+also outside the lock. The stock client counts itself logged in once it handles
+`LobbyServerReadyNotification` (it sets `ClientGameManager.IsReady` there) and handles messages
+in order, so what a listener sends reaches a logged-in client. `OnPlayerReady` does nothing for a
+connection that no longer holds the session (a newer login took it over; that login raises its
+own). Nothing on master listens to `OnSessionStarted` or `OnSessionReady`; the `tournaments`
+branch's managers are to (P3 and P6 in `docs/tournaments-branch-review.md`). A listener of
+`OnSessionEnded` that throws is logged and does not stop the teardown (the other listeners,
+`LastLogout`, closing a killed session's connection, the login that killed it): the session is
+gone by then. A listener of `OnSessionStarted` or `OnSessionReady` that throws is logged as
+well; the other listeners run and the login succeeds, since the session is registered by then.
+These three events call each listener on its own through `Extensions.InvokeEach`
+(`EvoS.Framework`). A listener of `OnSessionStarting` that throws fails the registration.
+`SessionManager` calls no other manager: `LobbyShutdown` stops the games before
+`NotifyServerShutdown` tells the sessions.
+
+Until `OnPlayerReady`, the connection sends no group update (`LobbyServerProtocol.RefreshGroup`
+returns early). `LobbyServerReadyNotification` replaces the stock client's group, so an update
+sent before it is lost, and one that lists members throws in a client that has no account data
+yet (`ClientGameManager.HandleGroupUpdateNotification`). `SetLobbyReady` then sends one update,
+so a group change made after the ready notification read the group still reaches the client.
+That is one extra `GroupUpdateNotification` per login.
 
 Token generation is weak by design (`GenerateToken` = GUID string hashcode); tokens are
 session-scoped, not secrets equivalent to passwords, but the TODO in
@@ -80,7 +97,7 @@ which throws on a message type registered twice; `LobbyHandlerRegistrationTest` 
 set). The modules live in the feature folders under `LobbyServer2/LobbyServer/`:
 
 - **`LoginModule`**: `RegisterGameClientRequest` (session registration, the ready
-  notification with the queue status, patch notes).
+  notification with the queue status, patch notes, then `OnPlayerReady`).
 - **`AccountModule`**: options, keybinds, region, UI state, dev tag, banner/title/ribbon
   selection, account status, RAF stubs, the player's match data.
 - **`CharacterModule`**: `PlayerInfoUpdateRequest` (character, loadouts, game type, and the
