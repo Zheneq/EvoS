@@ -4,6 +4,7 @@ using System.Runtime.CompilerServices;
 using CentralServer.BridgeServer;
 using CentralServer.LobbyServer;
 using CentralServer.LobbyServer.Admin;
+using CentralServer.LobbyServer.Event;
 using CentralServer.LobbyServer.Gamemode;
 using CentralServer.LobbyServer.Group;
 using CentralServer.LobbyServer.Matchmaking;
@@ -31,6 +32,7 @@ public static class LobbyServices
         services.AddSingleton<IMatchmakingManager, MatchmakingManager>();
         services.AddSingleton<IClientNotifier, SessionManagerClientNotifier>();
         services.AddSingleton<GameTypeAvailabilityManager>();
+        services.AddSingleton<MatchEventManager>();
         services.AddSingleton<LobbyShutdown>(); // TODO do not use concrete implementation
         services.AddSingleton<ILobbyShutdown>(provider => provider.GetRequiredService<LobbyShutdown>());
         services.AddSingleton<GameServerKeyManager>();

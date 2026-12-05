@@ -120,6 +120,12 @@ namespace CentralServer.LobbyServer.Matchmaking
                 d.BaseSubTypeName == baseSubTypeName && d.NumControlledCharacters == numControlledCharacters);
         }
 
+        /// <summary>Whether the queue's sub type of that name is an asymmetric one.</summary>
+        public bool IsAsymmetric(string subTypeName)
+        {
+            return AsymmetricDescriptors.ContainsKey(subTypeName);
+        }
+
         public int SubTypeCount => MatchmakingQueueInfo.GameConfig.SubTypes.Count;
         
         public List<List<long>> GetRawQueuedGroupsBySubType()
