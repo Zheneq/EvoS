@@ -50,13 +50,26 @@ public abstract class ApiServer
             log.Info($"{authContext} api server is not enabled");
             return null;
         }
-        
+
+        WebApplication app = Build(lobby);
+
+        string url = $"http://0.0.0.0:{apiPort}";
+        _ = app.RunAsync(url);
+
+        log.Info($"Started {authContext} api server at {url}");
+        return app;
+    }
+
+    // The server with its routes, not started: Init starts it on its port, a test on one of its own
+    internal WebApplication Build(IServiceProvider lobby)
+    {
         WebApplicationBuilder builder = WebApplication.CreateBuilder();
         builder.Services.AddControllersWithViews();
         builder.Logging.ClearProviders();
         builder.Logging.AddLog4Net(new Log4NetProviderOptions("log4net.xml")
-        { 
+        {
             LogLevelTranslator = new CustomLogLevelTranslator(),
+            ExternalConfigurationSetup = true,
         });
         builder.Services.AddCors(options =>
         {
@@ -66,12 +79,7 @@ public abstract class ApiServer
                     policy.AllowAnyMethod().AllowAnyOrigin().AllowAnyHeader();
                 });
         });
-        builder.Services.AddAuthentication()
-            .AddJwtBearer(o =>
-            {
-                o.SecurityTokenValidators.Clear();
-                o.SecurityTokenValidators.Add(new EvosSecurityTokenValidator(authContext));
-            });
+        ConfigureAuthentication(builder.Services);
         builder.Services.AddLobbyServicesFrom(lobby);
         ConfigureBuilder(builder);
         WebApplication app = builder.Build();
@@ -122,11 +130,6 @@ public abstract class ApiServer
         });
         
         ConfigureApp(app);
-        
-        string url = $"http://0.0.0.0:{apiPort}";
-        _ = app.RunAsync(url);
-        
-        log.Info($"Started {authContext} api server at {url}");
         return app;
     }
 
@@ -140,6 +143,17 @@ public abstract class ApiServer
     protected virtual void ConfigureBuilder(WebApplicationBuilder builder)
     {
         
+    }
+
+    // Reads a request's token: a player's or an admin's JWT unless a server has tokens of its own
+    protected virtual void ConfigureAuthentication(IServiceCollection services)
+    {
+        services.AddAuthentication()
+            .AddJwtBearer(o =>
+            {
+                o.SecurityTokenValidators.Clear();
+                o.SecurityTokenValidators.Add(new EvosSecurityTokenValidator(authContext));
+            });
     }
 
     // Authenticates requests: the player and admin token middleware unless a server has an auth of its own

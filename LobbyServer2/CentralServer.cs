@@ -90,6 +90,7 @@ namespace CentralServer
 
             var adminApi = new AdminApiServer().Init(_app.Services);
             var userApi = new UserApiServer().Init(_app.Services);
+            var serviceApi = new ServiceApiServer().Init(_app.Services);
 
             if (EvosConfiguration.GetGameServerExecutable().IsNullOrEmpty())
             {

@@ -25,7 +25,8 @@ public class EvosAuth
         UNKNOWN,
         USER_API,
         ADMIN_API,
-        TICKET_AUTH
+        TICKET_AUTH,
+        SERVICE_API,
     }
     
     public class TokenData

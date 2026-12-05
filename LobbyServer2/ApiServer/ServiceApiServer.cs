@@ -1,0 +1,83 @@
+using System.Collections.Generic;
+using System.Threading.Tasks;
+using EvoS.DirectoryServer;
+using EvoS.Framework;
+using log4net;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.OpenApi.Models;
+using Scalar.AspNetCore;
+
+namespace CentralServer.ApiServer;
+
+/// <summary>
+/// The API for external software, such as a tournament's, on <c>ServiceApiPort</c>; off unless <c>ServiceApiKey</c> is
+/// set. A request is authenticated by a service token (<see cref="ServiceApiAuthenticationHandler"/>), and a feature's
+/// routes take a token with its scope (<see cref="ServiceApiAuthorization"/>). Each feature maps its own routes. The
+/// OpenAPI document (<c>/openapi/v1.json</c>) and its reference page (<c>/scalar/v1</c>) are open to anyone: they show
+/// the routes, not data.
+/// </summary>
+public class ServiceApiServer() : ApiServer(
+    LogManager.GetLogger(typeof(ServiceApiServer)),
+    EvosConfiguration.GetServiceApiKey(),
+    EvosConfiguration.GetServiceApiPort(),
+    EvosAuth.Context.SERVICE_API)
+{
+    protected override void ConfigureAuthentication(IServiceCollection services)
+    {
+        services.AddAuthentication(ServiceApiAuthenticationHandler.SchemeName)
+            .AddScheme<AuthenticationSchemeOptions, ServiceApiAuthenticationHandler>(
+                ServiceApiAuthenticationHandler.SchemeName, null);
+    }
+
+    protected override void ConfigureBuilder(WebApplicationBuilder builder)
+    {
+        builder.Services.AddServiceApiAuthorization();
+        builder.Services.AddOpenApi("v1", options => options.AddDocumentTransformer((document, _, _) =>
+        {
+            document.Info = new OpenApiInfo { Title = "EvoS Service API", Version = "v1" };
+            document.Components ??= new OpenApiComponents();
+            document.Components.SecuritySchemes["Bearer"] = new OpenApiSecurityScheme
+            {
+                Type = SecuritySchemeType.Http,
+                Scheme = "bearer",
+                BearerFormat = "JWT",
+                Description = "A service token, which an admin creates on the admin panel's Service Tokens page. " +
+                              "Each route but these docs takes one, and a feature's routes one with its scope."
+            };
+            document.SecurityRequirements =
+            [
+                new OpenApiSecurityRequirement
+                {
+                    {
+                        new OpenApiSecurityScheme
+                        {
+                            Reference = new OpenApiReference { Type = ReferenceType.SecurityScheme, Id = "Bearer" }
+                        },
+                        new List<string>()
+                    }
+                }
+            ];
+            return Task.CompletedTask;
+        }));
+    }
+
+    // Authenticated by the scheme ConfigureAuthentication adds
+    protected override void ConfigureAuth(WebApplication app)
+    {
+    }
+
+    protected override void ConfigureApp(WebApplication app)
+    {
+        app.MapOpenApi().AllowAnonymous();
+        app.MapScalarApiReference(options => options
+                .WithTitle("EvoS Service API")
+                .WithDefaultFonts(false)) // do not use external Scalar's CDN
+            .AllowAnonymous();
+
+        ServiceApiTokenController.MapRoutes(app);
+
+        app.UseAuthorization();
+    }
+}
