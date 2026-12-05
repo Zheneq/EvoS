@@ -59,9 +59,11 @@ Already on `master`: the per-player blocks and their enforcement, `MatchParamete
 **P1. Admin controls for blocks.** The `GameTypeBlocks` endpoints (list, add, remove) and the control on the profile page.
 
 - Depends on: nothing.
-- Fix on the way: L9 `Solo`. It came in `da2de44` ("Fix GameTypeAvailabilities") with the block-driven queue-status updates. `master` already sends those updates without it, so check whether the client needs it; if it does, that is a bug on `master` today.
-- Decide: whether admin-created blocks survive a restart (L2). That matters more for a moderation tool than for events.
-- On its own: moderators can block a player from games or group management, with a reason.
+- Fix on the way:
+  - L9 `Solo`. It came in `da2de44` ("Fix GameTypeAvailabilities") with the block-driven queue-status updates. `master` already sends those updates without it, so check whether the client needs it; if it does, that is a bug on `master` today.
+  - Replacing a block. The source is a free-text field, and `Block` silently replaces the block the player already has from that source. Admins may edit any block, event blocks included, in case something goes wrong. The control must make it clear that an existing block is being changed: a separate edit flow for a listed block, or at least a confirmation prompt. The list does not reload on its own and can be stale, so the add endpoint should also refuse a source the player already has unless the request says it replaces that block.
+  - Lifting a block that is already gone. The endpoint answers 200, and `Unblock` logs an error. Tell the admin instead (e.g. 404 with a message the control shows), and do not log an error. Once admins can lift event blocks, the event's own cleanup (`MatchEventManager.RemoveEventPlayers`) will also find a missing block in normal use.
+- On its own: before an event, admins can block a player from games or group management, with a reason, so that the player does not start or join something by mistake. It is not a moderation tool. Blocks stay in memory only (L2).
 
 **P2. Lobby-ready signal.** `IClientConnection.OnLobbyReady` / `SetLobbyReady` and the gate in `RefreshGroup`.
 
@@ -74,7 +76,7 @@ Already on `master`: the per-player blocks and their enforcement, `MatchParamete
 - **P3a. Events run from the admin panel:** `MatchEvent`, `MatchEventManager`, the admin event endpoints, an Events page, `PlayerPicker` and `CharacterPicker`.
   - Depends on: P2 (regrouping a player after login).
   - Fix on the way: D1 (state machine), D3 to D6, D8, D10, L1, L5, L10 (dedicated sub types), the L8 UI bugs, tests for the state machine.
-  - Decide: design questions 1, 2 and 4.
+  - Decide: design questions 1 and 4.
   - On its own: admins can run matches between fixed teams by hand.
 - **P3b. Automatic reconnect into a running event game (D9):** depends on P3a. It includes the guard in `GameLifecycleModule.HandlePreviousGameInfoRequest`, which came in `528bdc2` ("Tweak reconnection to an event match"). First check whether the normal reconnect already works for event games; if it does, P3b is optional.
 - **P3c. Events in the service API:** the event endpoints and the result webhook. Depends on P3a, P4 and P5. Also covers webhooks for admin-created events and a result for a crashed game (D8).
@@ -228,6 +230,8 @@ Note that `MatchPlayerData.NumControlledCharacters` is `SelectedCharacters.Count
 
 `Events`, `PlayerToEvent` and the `OnMatchResult` webhook closures are static dictionaries in `MatchEventManager`, and master's `GameTypeAvailabilityManager` keeps its blocks in memory too. A lobby restart loses events, match history, webhook callbacks and admin-created blocks. `Events` is never pruned, so `ListEvents` grows without bound.
 
+Decided: in memory is acceptable for now. Persisting events, and with them blocks, is a feature for later. Pruning `Events` is still needed.
+
 ### L3. Map pick/ban sessions never time out (Confirmed)
 
 `MapPickBanSession.Start` throws when either captain has an active session. An abandoned session blocks both captains until an admin or the service aborts it. Add a timeout, or abort on captain disconnect.
@@ -352,7 +356,7 @@ Do not re-investigate these unless the code has changed.
 - **Review workflow**: the repo owner prefers multi-part changes one small chunk at a time, committing between chunks, with real design choices raised up front. Do not commit or push without being asked.
 - **Design questions to raise before coding**:
   1. Should Complete be allowed while a match is in progress, and should Cancel terminate the game?
-  2. Should events and blocks be persisted (L2), or is in-memory acceptable for now?
+  2. Should events and blocks be persisted (L2), or is in-memory acceptable for now? Decided: in memory for now; persistence is a feature for later.
   3. Webhook policy: allow-list per deployment, per token, or none (S1), and whether to sign payloads (S2).
   4. Should `StartMatch` stay blocking, or return once the game is created (D4)?
   5. What should signal "lobby ready" instead of `PricesRequest` (L4)?
