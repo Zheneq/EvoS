@@ -32,6 +32,7 @@ import MuteBanPlayer from "../controls/MuteBanPlayer";
 import AdminMessages from "../controls/AdminMessages";
 import TempPassword from "../controls/TempPassword";
 import SendWhisper from "../controls/SendWhisper";
+import GameTypeBlocks from "../controls/GameTypeBlocks";
 import BaseDialog from "../generic/BaseDialog";
 import useInterval from "../../lib/useInterval";
 import useHasFocus from "../../lib/useHasFocus";
@@ -423,6 +424,12 @@ export default function ProfilePage() {
                             actionText={"ban"}
                             doneText={"banned"}
                             onCommit={handleCommit}
+                        />
+
+                        {/* Blocks Card */}
+                        <GameTypeBlocks
+                            accountId={playerDetails?.player.accountId ?? 0}
+                            handle={handle}
                         />
                     </Stack>
                 </Grid>

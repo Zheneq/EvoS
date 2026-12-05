@@ -835,3 +835,49 @@ export function setGameServerKeyStatus(abort: AbortController, authHeader: strin
         { approve },
         { headers: { 'Authorization': authHeader }, signal: abort.signal });
 }
+
+// Must match DisableFlags in LobbyServer2/LobbyServer/GameMode/GameTypeAvailabilityManager.cs
+export enum DisableFlags {
+    None = 0,
+    Games = 1, // being in the queue, readying up outside a game, creating or joining any game
+    GroupManagement = 2, // inviting, joining, leaving, kicking, promoting
+}
+
+export interface GameTypeBlock {
+    source: string;
+    reason: string;
+    flags: number;
+}
+
+export interface GameTypeBlocksResponse {
+    blocks: GameTypeBlock[];
+}
+
+export function getGameTypeBlocks(abort: AbortController, authHeader: string, accountId: number) {
+    return axios.get<GameTypeBlocksResponse>(
+        baseUrl + "/api/admin/player/gameTypeBlocks",
+        { params: { accountId }, headers: { 'Authorization': authHeader }, signal: abort.signal });
+}
+
+// Refused (409) if the player already has a block from the source
+export function addGameTypeBlock(abort: AbortController, authHeader: string, accountId: number, block: GameTypeBlock) {
+    return axios.post(
+        baseUrl + "/api/admin/player/gameTypeBlocks",
+        { accountId, ...block },
+        { headers: { 'Authorization': authHeader }, signal: abort.signal });
+}
+
+// Refused (404) if the player no longer has a block from the source
+export function editGameTypeBlock(abort: AbortController, authHeader: string, accountId: number, block: GameTypeBlock) {
+    return axios.put(
+        baseUrl + "/api/admin/player/gameTypeBlocks",
+        { accountId, ...block },
+        { headers: { 'Authorization': authHeader }, signal: abort.signal });
+}
+
+// Refused (404) if the player no longer has a block from the source
+export function liftGameTypeBlock(abort: AbortController, authHeader: string, accountId: number, source: string) {
+    return axios.delete(
+        baseUrl + "/api/admin/player/gameTypeBlocks",
+        { data: { accountId, source }, headers: { 'Authorization': authHeader }, signal: abort.signal });
+}
