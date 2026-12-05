@@ -101,40 +101,6 @@ public class MatchEventManagerTest : EvosTest
             _notifier, _accounts, _time);
     }
 
-    // A game with no server that runs nothing. A test plays its part: what its start does, what its server reports.
-    private sealed class EventGame : PvpGame
-    {
-        public const string TestMap = "TestMap";
-
-        public EventGame() : base(null)
-        {
-            // As the start leaves it: it waits for the players to pick
-            GameInfo = TestGames.PvpGameInfo(GameStatus.FreelancerSelecting);
-            Map = TestMap;
-        }
-
-        public void SetStatus(GameStatus status) => GameInfo.GameStatus = status;
-
-        // As the game server reports the end, with a summary, or with none (abruptly)
-        public void End(GameResult? result, int teamAPoints = 0, int teamBPoints = 0, int turns = 0)
-        {
-            if (result is not null)
-            {
-                GameSummary = new LobbyGameSummary
-                {
-                    GameResult = result.Value,
-                    TeamAPoints = teamAPoints,
-                    TeamBPoints = teamBPoints,
-                    NumOfTurns = turns,
-                };
-            }
-            RaiseGameFinished();
-        }
-
-        // As a dodge, or a player or the server lost before launch
-        public void Cancel() => CancelMatch();
-    }
-
     // The in-memory accounts, recording the ones saved
     private sealed class SavingAccountDao(AccountDao accounts) : AccountDao
     {
@@ -1013,25 +979,5 @@ public class MatchEventManagerTest : EvosTest
         Assert.Null(_manager.GetStatus(finished.Id));
         Assert.Equal(MatchEventError.NotFound, _manager.CancelEvent(finished.Id).Error);
         Assert.NotNull(_manager.GetStatus(pending.Id));
-    }
-
-    // IQueueHost is internal, which Moq cannot proxy
-    private sealed class IdleQueueHost : IQueueHost
-    {
-        public bool Enabled => false;
-
-        public Task StartGameAsync(List<MatchPlayerData> teamA, List<MatchPlayerData> teamB, GameType gameType,
-            List<GameSubType> gameSubTypes, int subTypeIndex, Dictionary<long, DateTime> queueEntryTimes) =>
-            throw new InvalidOperationException("The queue does not start games in these tests");
-
-        public bool IsBlockedFromMatch(long accountId, GameType gameType) => false;
-
-        public void UpdateSelectedSubTypes(GroupInfo groupInfo, bool resetReadyStateIfUpdated = true)
-        {
-        }
-
-        public void OnGroupLeftQueue(long groupId)
-        {
-        }
     }
 }

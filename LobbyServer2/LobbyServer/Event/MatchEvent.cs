@@ -52,6 +52,19 @@ public record EventMatch(
 /// or matching asymmetric.</param>
 public record EventPlayer(long AccountId, string Handle, IReadOnlyList<CharacterType> Characters, int SubTypeIndex);
 
+/// <summary>A sub type an event can be played as.</summary>
+/// <param name="TeamACharacters">How many characters team A's players control in all, as an event's team A must: one
+/// each, or as many as they are given. <paramref name="TeamBCharacters"/> likewise.</param>
+/// <param name="CharactersPerPlayer">How many characters a player can be given: 1 (none is one, the player's
+/// selection), and the counts the sub type's asymmetric ones have a player control.</param>
+/// <param name="Maps">The maps a match can be played on.</param>
+public record EventSubType(
+    string Name,
+    int TeamACharacters,
+    int TeamBCharacters,
+    IReadOnlyList<int> CharactersPerPlayer,
+    IReadOnlyList<string> Maps);
+
 /// <summary>A player as an admin asks for an event to have them.</summary>
 /// <param name="Characters">As <see cref="EventPlayer.Characters"/>.</param>
 public record EventPlayerRequest(long AccountId, IReadOnlyList<CharacterType> Characters);

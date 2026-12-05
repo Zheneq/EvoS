@@ -84,6 +84,14 @@ public class AdminApiServer : ApiServer
         app.MapGet("/api/admin/moderation/sentFeedback", ModerationController.GetSentFeedback).RequireAuthorization("api_admin");
         app.MapGet("/api/admin/moderation/receivedFeedback", ModerationController.GetReceivedFeedback).RequireAuthorization("api_admin");
         app.MapGet("/api/admin/match", MatchController.GetMatch).RequireAuthorization("api_admin");
+        app.MapGet("/api/admin/event", MatchEventController.ListEvents).RequireAuthorization("api_admin");
+        app.MapGet("/api/admin/event/subTypes", MatchEventController.GetSubTypes).RequireAuthorization("api_admin");
+        app.MapGet("/api/admin/event/{id:guid}", MatchEventController.GetEvent).RequireAuthorization("api_admin");
+        app.MapPost("/api/admin/event", MatchEventController.CreateEvent).RequireAuthorization("api_admin");
+        app.MapPost("/api/admin/event/{id:guid}/activate", MatchEventController.ActivateEvent).RequireAuthorization("api_admin");
+        app.MapPost("/api/admin/event/{id:guid}/start", MatchEventController.StartMatch).RequireAuthorization("api_admin");
+        app.MapPost("/api/admin/event/{id:guid}/complete", MatchEventController.CompleteEvent).RequireAuthorization("api_admin");
+        app.MapPost("/api/admin/event/{id:guid}/cancel", MatchEventController.CancelEvent).RequireAuthorization("api_admin");
         app.MapGet("/api/admin/gameServer/keys", GameServerKeyController.GetKeys).RequireAuthorization("api_readonly");
         app.MapPost("/api/admin/gameServer/keys/{fingerprint}", GameServerKeyController.SetKeyStatus).RequireAuthorization("api_admin");
 

@@ -108,8 +108,7 @@ public sealed class MatchEventManager
         MatchmakingQueue? queue = _matchmaking.GetQueue(EventGameType);
         GameSubType? baseSubType = queue is null
             ? null
-            : queue.MatchmakingQueueInfo.GameConfig.SubTypes
-                .FirstOrDefault(st => st.LocalizedName == subType && !queue.IsAsymmetric(st.LocalizedName));
+            : BaseSubTypes(queue).FirstOrDefault(st => st.LocalizedName == subType);
         if (queue is null || baseSubType is null)
         {
             return Invalid($"Unknown sub type {subType}");
@@ -210,7 +209,7 @@ public sealed class MatchEventManager
             }
 
             GameSubType subType = ev.SubTypes[0];
-            if (map is not null && !subType.GameMapConfigs.Any(conf => conf.IsActive && conf.Map == map))
+            if (map is not null && !MapsOf(subType).Contains(map))
             {
                 return Invalid($"{map} is not a map of {subType.LocalizedName}");
             }
@@ -276,6 +275,37 @@ public sealed class MatchEventManager
             return MatchEventResult.Of(ev.GetStatus());
         }
     }
+
+    /// <summary>
+    /// The sub types an event can be played as (<see cref="CreateEvent"/>): the PvP queue's, but not the asymmetric
+    /// ones, which the players given several characters play.
+    /// </summary>
+    public List<EventSubType> GetSubTypes()
+    {
+        MatchmakingQueue? queue = _matchmaking.GetQueue(EventGameType);
+        if (queue is null)
+        {
+            return [];
+        }
+        return BaseSubTypes(queue)
+            .Select(st => new EventSubType(
+                st.LocalizedName,
+                st.TeamAHumanPlayers,
+                st.TeamBHumanPlayers,
+                Enumerable.Range(1, Math.Max(st.TeamAHumanPlayers, st.TeamBHumanPlayers))
+                    .Where(n => n == 1 || queue.FindAsymmetricDescriptor(st.LocalizedName, n) is not null)
+                    .ToList(),
+                MapsOf(st)))
+            .ToList();
+    }
+
+    private static IEnumerable<GameSubType> BaseSubTypes(MatchmakingQueue queue) =>
+        queue.MatchmakingQueueInfo.GameConfig.SubTypes.Where(st => !queue.IsAsymmetric(st.LocalizedName));
+
+    // The maps a match can be played on: the sub type's pool, as far as it is active, as a map is picked from it
+    // (MatchmakingQueue.SelectMap)
+    private static List<string> MapsOf(GameSubType subType) =>
+        (subType.GameMapConfigs ?? []).Where(conf => conf.IsActive).Select(conf => conf.Map).ToList();
 
     /// <summary><see cref="MatchEventState.Active"/> to <see cref="MatchEventState.Completed"/>: frees the players.</summary>
     public MatchEventResult CompleteEvent(Guid eventId)
