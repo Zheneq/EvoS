@@ -2,6 +2,8 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using CentralServer.BridgeServer;
+using EvoS.Framework.Constants.Enums;
 using EvoS.Framework.Network.Static;
 
 namespace CentralServer.LobbyServer.Event;
@@ -10,9 +12,38 @@ public enum MatchEventState
 {
     Pending,    // created; its players are not held to anything yet
     Active,     // its players are blocked from games and group changes and grouped by team, waiting for a match
+    InProgress, // as Active, while a match of the event is played: from its start, the draft included, to its end
     Completed,  // closed by the tournament system or by an admin; final
     Cancelled,  // cancelled by an admin; final
 }
+
+public enum EventMatchOutcome
+{
+    InProgress, // not over yet
+    TeamAWon,
+    TeamBWon,
+    Tie,
+    NoResult,   // over with no result: the game server was lost, or the game was ended with none (by an admin, or as
+                // the event was cancelled)
+    Cancelled,  // called off before launch: a player dodged, left or went offline, or the game server was lost
+}
+
+/// <summary>A match of an event, as it was when it was asked for.</summary>
+/// <param name="ProcessCode">The game's.</param>
+/// <param name="EndedAt">Null while the match is played.</param>
+/// <param name="GameStatus">The game's, while the match is played; null once it is over.</param>
+/// <param name="Turns">The turns played, and the teams' points: live while the match is played, then as the game
+/// server reported them at the end (as they last were if it reported none).</param>
+public record EventMatch(
+    string? ProcessCode,
+    string? Map,
+    DateTime StartedAt,
+    DateTime? EndedAt,
+    EventMatchOutcome Outcome,
+    GameStatus? GameStatus,
+    int Turns,
+    int TeamAPoints,
+    int TeamBPoints);
 
 /// <summary>A player of an event, as the event has them.</summary>
 /// <param name="Characters">What the player plays: their own character first, then the ones they control besides it
@@ -28,6 +59,8 @@ public record EventPlayerRequest(long AccountId, IReadOnlyList<CharacterType> Ch
 /// <summary>An event as it was when it was asked for.</summary>
 /// <param name="SubTypes">The event's sub type, then the asymmetric ones of the players who control several
 /// characters.</param>
+/// <param name="Matches">The matches started, oldest first: the last one is being played while the event is
+/// <see cref="MatchEventState.InProgress"/>.</param>
 public record MatchEventStatus(
     Guid Id,
     string Name,
@@ -36,14 +69,23 @@ public record MatchEventStatus(
     IReadOnlyList<EventPlayer> TeamA,
     IReadOnlyList<EventPlayer> TeamB,
     DateTime CreatedAt,
-    DateTime? FinishedAt);
+    DateTime? FinishedAt,
+    IReadOnlyList<EventMatch> Matches);
 
+/// <summary>Why an operation on an event did nothing. The message names the players or what in the request.</summary>
 public enum MatchEventError
 {
     None,
-    NotFound,       // no such event
-    InvalidRequest, // the request is wrong whatever the state: an unknown player or sub type, a team that does not fit
-    Conflict,       // not now: the event's state, or a player busy elsewhere
+    NotFound,             // no such event
+    InvalidRequest,       // the request is wrong whatever the state: an unknown player, sub type or map, a team that
+                          // does not fit
+    WrongState,           // the event's state does not allow the operation
+    PlayerInAnotherEvent, // a player is in another event that has not finished
+    PlayerOffline,        // a player is offline
+    PlayerInGame,         // a player is in a game
+    NoGameServer,         // no game server is free
+    MatchCalledOff,       // the match was called off as it started: a player may have gone offline, or the game
+                          // server been lost
 }
 
 /// <summary>What an operation on an event did: the event's status after it, or why it did nothing.</summary>
@@ -68,6 +110,49 @@ internal sealed class EventTeam(IReadOnlyList<EventPlayer> players)
     public long GroupId { get; set; } = -1;
 
     public bool Has(long accountId) => Players.Any(p => p.AccountId == accountId);
+}
+
+/// <summary>A match of an event. Changed only under the lock of the manager that has the event.</summary>
+internal sealed class EventMatchRecord(Game game, DateTime startedAt)
+{
+    // While the match is played
+    public Game? Game { get; private set; } = game;
+
+    private readonly string? _processCode = game.ProcessCode;
+    private readonly string? _map = game.Map;
+    private DateTime? _endedAt;
+    private EventMatchOutcome _outcome = EventMatchOutcome.InProgress;
+    private int _turns;
+    private int _teamAPoints;
+    private int _teamBPoints;
+
+    public void End(EventMatchOutcome outcome, DateTime endedAt)
+    {
+        if (Game is null)
+        {
+            return;
+        }
+        LobbyGameSummary? summary = Game.GameSummary;
+        ServerGameMetrics metrics = Game.GameMetrics;
+        _turns = summary?.NumOfTurns ?? metrics.CurrentTurn;
+        _teamAPoints = summary?.TeamAPoints ?? metrics.TeamAPoints;
+        _teamBPoints = summary?.TeamBPoints ?? metrics.TeamBPoints;
+        _outcome = outcome;
+        _endedAt = endedAt;
+        Game = null;
+    }
+
+    public EventMatch GetStatus()
+    {
+        if (Game is null)
+        {
+            return new EventMatch(_processCode, _map, startedAt, _endedAt, _outcome, null, _turns, _teamAPoints,
+                _teamBPoints);
+        }
+        ServerGameMetrics metrics = Game.GameMetrics;
+        return new EventMatch(_processCode, _map, startedAt, null, EventMatchOutcome.InProgress, Game.GameStatus,
+            metrics.CurrentTurn, metrics.TeamAPoints, metrics.TeamBPoints);
+    }
 }
 
 /// <summary>
@@ -96,6 +181,12 @@ internal sealed class MatchEvent(
 
     public bool IsFinished => State is MatchEventState.Completed or MatchEventState.Cancelled;
 
+    // As MatchEventStatus.Matches
+    public List<EventMatchRecord> Matches { get; } = [];
+
+    // The match being played: one while the event is InProgress
+    public EventMatchRecord? CurrentMatch => Matches.Count > 0 && Matches[^1].Game is not null ? Matches[^1] : null;
+
     // The source of the blocks the event sets: its own, so that finishing it lifts no other event's
     public string BlockSource => $"MatchEvent:{Id}";
 
@@ -112,5 +203,6 @@ internal sealed class MatchEvent(
         TeamA.Players,
         TeamB.Players,
         CreatedAt,
-        FinishedAt);
+        FinishedAt,
+        Matches.Select(match => match.GetStatus()).ToList());
 }

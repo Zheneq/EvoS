@@ -39,26 +39,34 @@ namespace EvoS.Framework.DataAccess.Daos
             public long AccountId;
             // The sub type the account played the match as: the one it queued for. In an asymmetric game, a player
             // controlling several characters plays its asymmetric sub type, while the game is played, and recorded in
-            // MatchComponent.SubTypeLocTag, as the base. Not in MatchComponent, which is sent to the client.
+            // MatchComponent.SubTypeLocTag, as the base. An unrated match, one that changes no one's Elo, is recorded
+            // as UnratedSubType(the sub type), which no Elo's confidence looks up (Elo.UpdateConfidence). Not in
+            // MatchComponent, which is sent to the client.
             public string SubType;
             public PersistedCharacterMatchData Data;
 
+            /// <summary>The <see cref="SubType"/> an unrated match of the sub type is recorded as.</summary>
+            public static string UnratedSubType(string subType) => $"Unrated:{subType}";
+
             // subTypes: the sub type each account played the match as, by account; the game's for one not in it
+            // unrated: the match changes no one's Elo
             public static List<MatchEntry> Cons(
                 LobbyGameInfo gameInfo,
                 LobbyGameSummary gameSummary,
                 DateTime matchEndTime,
-                IReadOnlyDictionary<long, string> subTypes)
+                IReadOnlyDictionary<long, string> subTypes,
+                bool unrated)
             {
                 List<long> accountIds = gameSummary.PlayerGameSummaryList.Select(pgs => pgs.AccountId).Distinct().ToList();
                 List<MatchEntry> result = new List<MatchEntry>();
                 foreach (long accountId in accountIds)
                 {
                     PlayerGameSummary playerGameSummary = gameSummary.PlayerGameSummaryList.First(pgs => pgs.AccountId == accountId);
+                    string subType = subTypes.GetValueOrDefault(accountId) ?? gameInfo.GameConfig.SelectedSubType?.LocalizedName;
                     result.Add(new MatchEntry
                     {
                         AccountId = accountId,
-                        SubType = subTypes.GetValueOrDefault(accountId) ?? gameInfo.GameConfig.SelectedSubType?.LocalizedName,
+                        SubType = unrated ? UnratedSubType(subType) : subType,
                         Data = new PersistedCharacterMatchData
                         {
                             CreateDate = new DateTime(gameInfo.CreateTimestamp),

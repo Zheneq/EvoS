@@ -322,6 +322,27 @@ namespace CentralServer.LobbyServer.Matchmaking
             await game.StartGameAsync(teamA, teamB, gameType, gameSubTypes, subTypeIndex, queueEntryTimes, parameters);
         }
 
+        /// <inheritdoc cref="IMatchmakingManager.StartGame"/>
+        public PvpGame StartGame(
+            List<MatchPlayerData> teamA,
+            List<MatchPlayerData> teamB,
+            GameType gameType,
+            List<GameSubType> gameSubTypes,
+            int subTypeIndex,
+            MatchParameters parameters)
+        {
+            log.Info($"Starting {gameType} game...");
+            PvpGame game = _games.CreatePvpGame();
+            if (game == null)
+            {
+                log.Info($"Failed to create {gameType} game");
+                return null;
+            }
+            // Returns at the flow's first wait; the task does not fault (Game.RunStartFlow)
+            _ = game.StartGameAsync(teamA, teamB, gameType, gameSubTypes, subTypeIndex, null, parameters);
+            return game;
+        }
+
         Task IQueueHost.StartGameAsync(
             List<MatchPlayerData> teamA,
             List<MatchPlayerData> teamB,

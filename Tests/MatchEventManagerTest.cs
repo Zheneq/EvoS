@@ -1,8 +1,11 @@
+using CentralServer.BridgeServer;
 using CentralServer.LobbyServer.Event;
 using CentralServer.LobbyServer.Gamemode;
 using CentralServer.LobbyServer.Group;
 using CentralServer.LobbyServer.Matchmaking;
+using EvoS.Framework.Constants.Enums;
 using EvoS.Framework.DataAccess.Daos;
+using EvoS.Framework.Network.NetworkMessages;
 using EvoS.Framework.Network.Static;
 using Microsoft.Extensions.Time.Testing;
 using Moq;
@@ -14,7 +17,9 @@ namespace Tests;
 /// <summary>
 /// Tests for <see cref="MatchEventManager"/>, each on a manager of its own with a group manager, blocks and a PvP queue
 /// of its own. The sub types are the repository's (Config/GameSubTypes). Players are online once the test starts
-/// their session.
+/// their session. A match starts as a game with no server that runs nothing (<see cref="EventGame"/>), as the
+/// matchmaking fake returns it; the test plays the game's part, until its end. That a real game's start comes back
+/// called off for a player who is offline is <see cref="StartFlowTest"/>'s.
 /// </summary>
 public class MatchEventManagerTest : EvosTest
 {
@@ -37,29 +42,113 @@ public class MatchEventManagerTest : EvosTest
     private readonly long Outsider = TestIds.Next();
 
     private readonly FakeTimeProvider _time = new(new DateTimeOffset(2026, 1, 1, 12, 0, 0, TimeSpan.Zero));
-    private readonly AccountDao _accounts = EvoS.Framework.DataAccess.DB.CreateInMemory().AccountDao;
+    private readonly SavingAccountDao _accounts = new(EvoS.Framework.DataAccess.DB.CreateInMemory().AccountDao);
     private readonly FakeSessionRegistry _sessions = new();
     private readonly RecordingClientNotifier _notifier = new();
+    private readonly Mock<IGameRegistry> _games = new();
     private readonly IGroupRegistry _groups;
     private readonly GameTypeAvailabilityManager _availability;
+    private readonly MatchmakingQueue _queue;
     private readonly MatchEventManager _manager;
+
+    // The matches the matchmaking fake started, oldest first
+    private readonly List<StartedMatch> _started = [];
+
+    // The game the matchmaking fake starts next; null for no game server free
+    private Func<EventGame?> NextGame { get; set; } = () => new EventGame();
+
+    private sealed record StartedMatch(
+        List<MatchPlayerData> TeamA,
+        List<MatchPlayerData> TeamB,
+        GameType GameType,
+        List<GameSubType> SubTypes,
+        int SubTypeIndex,
+        MatchParameters Parameters,
+        EventGame? Game);
 
     public MatchEventManagerTest(ITestOutputHelper output) : base(output)
     {
         foreach (long accountId in A.Concat(B).Append(Outsider))
         {
-            _accounts.CreateAccount(TestAccountHelper.MakeAccount(accountId, $"event{accountId}", 1500, 0, ""));
+            PersistedAccountData account = TestAccountHelper.MakeAccount(accountId, $"event{accountId}", 1500, 0, "");
+            account.CharacterData = Characters.ToDictionary(c => c, c => new PersistedCharacterData(c));
+            _accounts.CreateAccount(account);
         }
 
         _groups = new GroupManager(_sessions, _notifier, _accounts, _time);
         _availability = new GameTypeAvailabilityManager(_notifier);
-        var queue = new MatchmakingQueue(GameType.PvP, true, new IdleQueueHost(), _groups,
+        _queue = new MatchmakingQueue(GameType.PvP, true, new IdleQueueHost(), _groups,
             new FakeServerPool { Available = true }, new QueuePriorityManager(_time), _notifier, _accounts,
             Mock.Of<MatchHistoryDao>(), _time);
         var matchmaking = new Mock<IMatchmakingManager>();
-        matchmaking.Setup(m => m.GetQueue(GameType.PvP)).Returns(queue);
-        _manager = new MatchEventManager(_sessions, _groups, matchmaking.Object, _availability, _notifier, _accounts,
-            _time);
+        matchmaking.Setup(m => m.GetQueue(GameType.PvP)).Returns(_queue);
+        matchmaking
+            .Setup(m => m.StartGame(
+                It.IsAny<List<MatchPlayerData>>(),
+                It.IsAny<List<MatchPlayerData>>(),
+                It.IsAny<GameType>(),
+                It.IsAny<List<GameSubType>>(),
+                It.IsAny<int>(),
+                It.IsAny<MatchParameters>()))
+            .Returns((List<MatchPlayerData> teamA, List<MatchPlayerData> teamB, GameType gameType,
+                List<GameSubType> subTypes, int subTypeIndex, MatchParameters parameters) =>
+            {
+                EventGame? game = NextGame();
+                _started.Add(new StartedMatch(teamA, teamB, gameType, subTypes, subTypeIndex, parameters, game));
+                return game!;
+            });
+        _manager = new MatchEventManager(_sessions, _groups, _games.Object, matchmaking.Object, _availability,
+            _notifier, _accounts, _time);
+    }
+
+    // A game with no server that runs nothing. A test plays its part: what its start does, what its server reports.
+    private sealed class EventGame : PvpGame
+    {
+        public const string TestMap = "TestMap";
+
+        public EventGame() : base(null)
+        {
+            // As the start leaves it: it waits for the players to pick
+            GameInfo = TestGames.PvpGameInfo(GameStatus.FreelancerSelecting);
+            Map = TestMap;
+        }
+
+        public void SetStatus(GameStatus status) => GameInfo.GameStatus = status;
+
+        // As the game server reports the end, with a summary, or with none (abruptly)
+        public void End(GameResult? result, int teamAPoints = 0, int teamBPoints = 0, int turns = 0)
+        {
+            if (result is not null)
+            {
+                GameSummary = new LobbyGameSummary
+                {
+                    GameResult = result.Value,
+                    TeamAPoints = teamAPoints,
+                    TeamBPoints = teamBPoints,
+                    NumOfTurns = turns,
+                };
+            }
+            RaiseGameFinished();
+        }
+
+        // As a dodge, or a player or the server lost before launch
+        public void Cancel() => CancelMatch();
+    }
+
+    // The in-memory accounts, recording the ones saved
+    private sealed class SavingAccountDao(AccountDao accounts) : AccountDao
+    {
+        public List<long> Saved { get; } = [];
+
+        public PersistedAccountData GetAccount(long accountId) => accounts.GetAccount(accountId);
+
+        public void CreateAccount(PersistedAccountData data) => accounts.CreateAccount(data);
+
+        public void UpdateAccount(PersistedAccountData data)
+        {
+            Saved.Add(data.AccountId);
+            accounts.UpdateAccount(data);
+        }
     }
 
     private static string Handle(long accountId) => $"event{accountId}#{accountId}";
@@ -120,6 +209,32 @@ public class MatchEventManagerTest : EvosTest
         Assert.Equal(accountIds.Order(), group.Members.Order());
         Assert.Equal(accountIds[0], group.Leader);
     }
+
+    // The event's match being played, every player online
+    private (MatchEventStatus Event, EventGame Game) StartMatch()
+    {
+        StartSessions(A.Concat(B));
+        MatchEventStatus ev = CreateActive();
+        MatchEventResult result = _manager.StartMatch(ev.Id);
+        Assert.True(result.Succeeded, result.Message);
+        return (ev, _started[^1].Game!);
+    }
+
+    private EventMatch LastMatch(Guid eventId) => _manager.GetStatus(eventId)!.Matches[^1];
+
+    private GameSubType QueueSubType(string name) =>
+        _queue.MatchmakingQueueInfo.GameConfig.SubTypes.Single(st => st.LocalizedName == name);
+
+    private RecordingClientConnection Connection(long accountId) =>
+        (RecordingClientConnection)_sessions.GetClientConnection(accountId)!;
+
+    // What the event selected for the player, as their client was told
+    private List<CharacterType> CharactersSelectedFor(long accountId) => _notifier.Sent
+        .Where(sent => sent.AccountId == accountId)
+        .Select(sent => sent.Message)
+        .OfType<ForcedCharacterChangeFromServerNotification>()
+        .Select(notification => notification.ChararacterInfo.CharacterType)
+        .ToList();
 
     // ---- Creating ----
 
@@ -274,13 +389,13 @@ public class MatchEventManagerTest : EvosTest
     }
 
     [Fact]
-    public void Create_PlayerInAnotherEvent_ConflictNamingThem()
+    public void Create_PlayerInAnotherEvent_RefusedNamingThem()
     {
         MatchEventStatus first = Create("first");
 
         MatchEventResult result = _manager.CreateEvent("second", AllFourCharacters, Team(Outsider), Team(B[0]));
 
-        Assert.Equal(MatchEventError.Conflict, result.Error);
+        Assert.Equal(MatchEventError.PlayerInAnotherEvent, result.Error);
         Assert.Contains(Handle(B[0]), result.Message);
         Assert.Contains("first", result.Message);
         Assert.DoesNotContain(Handle(Outsider), result.Message);
@@ -390,7 +505,7 @@ public class MatchEventManagerTest : EvosTest
     }
 
     [Fact]
-    public void Activate_Twice_ConflictAndNothingChanges()
+    public void Activate_Twice_RefusedAndNothingChanges()
     {
         StartSessions(A.Concat(B));
         MatchEventStatus ev = CreateActive();
@@ -398,7 +513,7 @@ public class MatchEventManagerTest : EvosTest
 
         MatchEventResult result = _manager.ActivateEvent(ev.Id);
 
-        Assert.Equal(MatchEventError.Conflict, result.Error);
+        Assert.Equal(MatchEventError.WrongState, result.Error);
         Assert.Contains("Active", result.Message);
         Assert.Empty(_notifier.SystemMessageTexts);
         Assert.Empty(_notifier.GroupRefreshes);
@@ -410,6 +525,7 @@ public class MatchEventManagerTest : EvosTest
         Guid unknown = Guid.NewGuid();
 
         Assert.Equal(MatchEventError.NotFound, _manager.ActivateEvent(unknown).Error);
+        Assert.Equal(MatchEventError.NotFound, _manager.StartMatch(unknown).Error);
         Assert.Equal(MatchEventError.NotFound, _manager.CompleteEvent(unknown).Error);
         Assert.Equal(MatchEventError.NotFound, _manager.CancelEvent(unknown).Error);
         Assert.Null(_manager.GetStatus(unknown));
@@ -434,11 +550,11 @@ public class MatchEventManagerTest : EvosTest
     }
 
     [Fact]
-    public void Complete_Pending_Conflict()
+    public void Complete_Pending_Refused()
     {
         MatchEventStatus ev = Create();
 
-        Assert.Equal(MatchEventError.Conflict, _manager.CompleteEvent(ev.Id).Error);
+        Assert.Equal(MatchEventError.WrongState, _manager.CompleteEvent(ev.Id).Error);
         Assert.Equal(MatchEventState.Pending, StateOf(ev.Id));
     }
 
@@ -471,7 +587,7 @@ public class MatchEventManagerTest : EvosTest
     [Theory]
     [InlineData(MatchEventState.Completed)]
     [InlineData(MatchEventState.Cancelled)]
-    public void Finished_FinishedAgain_ConflictAndTheNewerEventStands(MatchEventState finishedAs)
+    public void Finished_FinishedAgain_RefusedAndTheNewerEventStands(MatchEventState finishedAs)
     {
         StartSessions(A.Concat(B));
         MatchEventStatus first = CreateActive();
@@ -480,14 +596,14 @@ public class MatchEventManagerTest : EvosTest
             : _manager.CancelEvent(first.Id)).Succeeded);
         MatchEventStatus second = CreateActive();
 
-        Assert.Equal(MatchEventError.Conflict, _manager.CompleteEvent(first.Id).Error);
-        Assert.Equal(MatchEventError.Conflict, _manager.CancelEvent(first.Id).Error);
-        Assert.Equal(MatchEventError.Conflict, _manager.ActivateEvent(first.Id).Error);
+        Assert.Equal(MatchEventError.WrongState, _manager.CompleteEvent(first.Id).Error);
+        Assert.Equal(MatchEventError.WrongState, _manager.CancelEvent(first.Id).Error);
+        Assert.Equal(MatchEventError.WrongState, _manager.ActivateEvent(first.Id).Error);
 
         Assert.Equal(finishedAs, StateOf(first.Id));
         Assert.Equal(MatchEventState.Active, StateOf(second.Id));
         Assert.All(A.Concat(B), id => AssertBlockedBy(second, id));
-        Assert.Equal(MatchEventError.Conflict, _manager.CreateEvent("third", Deathmatch, Team(A), Team(B)).Error);
+        Assert.Equal(MatchEventError.PlayerInAnotherEvent, _manager.CreateEvent("third", Deathmatch, Team(A), Team(B)).Error);
     }
 
     [Fact]
@@ -500,6 +616,382 @@ public class MatchEventManagerTest : EvosTest
         LogIn(A[0]);
 
         Assert.Equal([A[0]], _groups.GetPlayerGroup(A[0]).Members);
+    }
+
+    // ---- Characters ----
+
+    // The client shows them, the group updates carry them, and the account keeps them as if the player had picked them
+    [Fact]
+    public void Activate_GivenCharacters_SelectedForThePlayers()
+    {
+        StartSessions(A.Concat(B));
+        MatchEventStatus ev = _manager.CreateEvent("characters", Deathmatch,
+            [new(A[0], [CharacterType.Archer]), ..Team(A[1], A[2], A[3])],
+            [new(B[0], Characters[..4])]).Status!;
+
+        _manager.ActivateEvent(ev.Id);
+
+        Assert.Equal(CharacterType.Archer, _accounts.GetAccount(A[0]).AccountComponent.LastCharacter);
+        AccountComponent controlling = _accounts.GetAccount(B[0]).AccountComponent;
+        Assert.Equal(Characters[0], controlling.LastCharacter);
+        Assert.Equal(Characters[1..4], controlling.LastRemoteCharacters.Take(3));
+        Assert.Equal([A[0], B[0]], _accounts.Saved.Order());
+        Assert.Equal([CharacterType.Archer], CharactersSelectedFor(A[0]));
+        Assert.Equal([Characters[0]], CharactersSelectedFor(B[0]));
+        Assert.Contains(_notifier.Sent, sent =>
+            sent.AccountId == A[0] && sent.Message is PlayerAccountDataUpdateNotification);
+        Assert.Contains((A[0], false), _notifier.GroupRefreshes);
+        // Given none: they play what they have selected
+        Assert.Empty(CharactersSelectedFor(A[1]));
+        Assert.Equal(CharacterType.PendingWillFill, _accounts.GetAccount(A[1]).AccountComponent.LastCharacter);
+    }
+
+    [Fact]
+    public void Activate_GivenCharactersAlreadySelected_NothingSent()
+    {
+        StartSessions(A.Concat(B));
+        _accounts.GetAccount(A[0]).AccountComponent.LastCharacter = CharacterType.Archer;
+        MatchEventStatus ev = _manager.CreateEvent("characters", Deathmatch,
+            [new(A[0], [CharacterType.Archer]), ..Team(A[1], A[2], A[3])], Team(B)).Status!;
+
+        _manager.ActivateEvent(ev.Id);
+
+        Assert.Empty(_accounts.Saved);
+        Assert.DoesNotContain(_notifier.Sent, sent => sent.AccountId == A[0]);
+    }
+
+    [Fact]
+    public void Start_PlayerPickedAnotherCharacter_GivenOneSelectedAgain()
+    {
+        StartSessions(A.Concat(B));
+        MatchEventStatus ev = _manager.CreateEvent("characters", Deathmatch,
+            [new(A[0], [CharacterType.Archer]), ..Team(A[1], A[2], A[3])], Team(B)).Status!;
+        _manager.ActivateEvent(ev.Id);
+        _accounts.GetAccount(A[0]).AccountComponent.LastCharacter = CharacterType.Spark;
+        _notifier.ClearRecorded();
+
+        Assert.True(_manager.StartMatch(ev.Id).Succeeded);
+
+        Assert.Equal(CharacterType.Archer, _accounts.GetAccount(A[0]).AccountComponent.LastCharacter);
+        Assert.Equal([CharacterType.Archer], CharactersSelectedFor(A[0]));
+    }
+
+    // ---- Matches ----
+
+    [Fact]
+    public void Start_Active_InProgressWithTheTeamsInOrderAndUnrated()
+    {
+        StartSessions(A.Concat(B));
+        MatchEventStatus ev = CreateActive();
+
+        MatchEventResult result = _manager.StartMatch(ev.Id);
+
+        Assert.True(result.Succeeded, result.Message);
+        Assert.Equal(MatchEventState.InProgress, result.Status!.State);
+        StartedMatch started = Assert.Single(_started);
+        Assert.Equal(A, started.TeamA.Select(p => p.AccountId));
+        Assert.Equal(B, started.TeamB.Select(p => p.AccountId));
+        Assert.Equal(GameType.PvP, started.GameType);
+        Assert.Equal([Deathmatch], started.SubTypes.Select(st => st.LocalizedName));
+        Assert.NotSame(QueueSubType(Deathmatch), started.SubTypes[0]);
+        Assert.Equal(0, started.SubTypeIndex);
+        Assert.True(started.Parameters.SkipEloUpdate);
+        Assert.Null(started.Parameters.PreselectedMap);
+
+        EventMatch match = Assert.Single(result.Status.Matches);
+        Assert.Equal(EventMatchOutcome.InProgress, match.Outcome);
+        Assert.Equal(started.Game!.ProcessCode, match.ProcessCode);
+        Assert.Equal(EventGame.TestMap, match.Map);
+        Assert.Equal(_time.GetUtcNow().UtcDateTime, match.StartedAt);
+        Assert.Null(match.EndedAt);
+        Assert.Equal(GameStatus.FreelancerSelecting, match.GameStatus);
+        Assert.All(A.Concat(B), id => AssertBlockedBy(ev, id));
+    }
+
+    [Fact]
+    public void Start_PlayersGivenCharactersOrNone_PlayThemOrTheirSelection()
+    {
+        StartSessions(A.Concat(B));
+        _accounts.GetAccount(A[1]).AccountComponent.LastCharacter = CharacterType.Spark;
+        MatchEventStatus ev = _manager.CreateEvent("characters", Deathmatch,
+            [new(A[0], [CharacterType.Archer]), ..Team(A[1], A[2], A[3])],
+            [new(B[0], Characters[..4])]).Status!;
+        _manager.ActivateEvent(ev.Id);
+
+        Assert.True(_manager.StartMatch(ev.Id).Succeeded);
+
+        StartedMatch started = Assert.Single(_started);
+        Assert.Equal([CharacterType.Archer], started.TeamA[0].SelectedCharacters);
+        Assert.Equal([CharacterType.Spark], started.TeamA[1].SelectedCharacters);
+        Assert.Equal(Characters[..4], started.TeamB[0].SelectedCharacters);
+        // Played as the base; the player controlling all four has the asymmetric sub type, and its Elo
+        Assert.Equal([Deathmatch, Asymmetric4Deathmatch], started.SubTypes.Select(st => st.LocalizedName));
+        Assert.Equal(0, started.SubTypeIndex);
+        Assert.Equal(0, started.TeamA[0].SubTypeIndex);
+        Assert.Equal(1, started.TeamB[0].SubTypeIndex);
+        Assert.Equal(Elo.GetEloKey(GameType.PvP, started.SubTypes[1]), started.TeamB[0].EloKey);
+    }
+
+    [Fact]
+    public void Start_MapOfThePool_PlayedOn()
+    {
+        StartSessions(A.Concat(B));
+        MatchEventStatus ev = CreateActive();
+        string map = QueueSubType(Deathmatch).GameMapConfigs.First(conf => conf.IsActive).Map;
+
+        Assert.True(_manager.StartMatch(ev.Id, map).Succeeded);
+
+        Assert.Equal(map, Assert.Single(_started).Parameters.PreselectedMap);
+    }
+
+    [Theory]
+    [InlineData("NoSuchMap")]
+    [InlineData("")]
+    public void Start_MapNotOfThePool_InvalidAndNothingStarted(string map)
+    {
+        StartSessions(A.Concat(B));
+        MatchEventStatus ev = CreateActive();
+
+        MatchEventResult result = _manager.StartMatch(ev.Id, map);
+
+        Assert.Equal(MatchEventError.InvalidRequest, result.Error);
+        Assert.Contains($"{map} is not a map", result.Message);
+        Assert.Empty(_started);
+        Assert.Equal(MatchEventState.Active, StateOf(ev.Id));
+    }
+
+    [Fact]
+    public void Start_PlayerOffline_RefusedNamingThem()
+    {
+        StartSessions(A.Concat(B).Where(id => id != B[2]));
+        MatchEventStatus ev = CreateActive();
+
+        MatchEventResult result = _manager.StartMatch(ev.Id);
+
+        Assert.Equal(MatchEventError.PlayerOffline, result.Error);
+        Assert.Contains(Handle(B[2]), result.Message);
+        Assert.DoesNotContain(Handle(B[1]), result.Message);
+        Assert.Empty(_started);
+        Assert.Equal(MatchEventState.Active, StateOf(ev.Id));
+    }
+
+    // A block leaves a player in the game they are in: online, as their connection has it, or as the registry has it
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Start_PlayerInAGame_RefusedNamingThem(bool foundByTheRegistry)
+    {
+        StartSessions(A.Concat(B));
+        MatchEventStatus ev = CreateActive();
+        if (foundByTheRegistry)
+        {
+            _games.Setup(g => g.GetGameWithPlayer(B[2])).Returns(new EventGame());
+        }
+        else
+        {
+            Connection(B[2]).InGame = true;
+        }
+
+        MatchEventResult result = _manager.StartMatch(ev.Id);
+
+        Assert.Equal(MatchEventError.PlayerInGame, result.Error);
+        Assert.Contains(Handle(B[2]), result.Message);
+        Assert.Empty(_started);
+        Assert.Equal(MatchEventState.Active, StateOf(ev.Id));
+    }
+
+    [Fact]
+    public void Start_NoGameServer_RefusedAndStillActive()
+    {
+        StartSessions(A.Concat(B));
+        MatchEventStatus ev = CreateActive();
+        NextGame = () => null;
+
+        MatchEventResult result = _manager.StartMatch(ev.Id);
+
+        Assert.Equal(MatchEventError.NoGameServer, result.Error);
+        Assert.Equal(MatchEventState.Active, StateOf(ev.Id));
+        Assert.Empty(_manager.GetStatus(ev.Id)!.Matches);
+    }
+
+    [Fact]
+    public void Start_CalledOffAsItStarts_RefusedAndStillActive()
+    {
+        StartSessions(A.Concat(B));
+        MatchEventStatus ev = CreateActive();
+        NextGame = () =>
+        {
+            EventGame game = new();
+            game.Cancel();
+            return game;
+        };
+
+        MatchEventResult result = _manager.StartMatch(ev.Id);
+
+        Assert.Equal(MatchEventError.MatchCalledOff, result.Error);
+        Assert.Contains("called off", result.Message);
+        Assert.Equal(MatchEventState.Active, StateOf(ev.Id));
+        Assert.Empty(_manager.GetStatus(ev.Id)!.Matches);
+
+        NextGame = () => new EventGame();
+        Assert.True(_manager.StartMatch(ev.Id).Succeeded);
+    }
+
+    [Theory]
+    [InlineData(MatchEventState.Pending)]
+    [InlineData(MatchEventState.InProgress)]
+    [InlineData(MatchEventState.Completed)]
+    [InlineData(MatchEventState.Cancelled)]
+    public void Start_NotActive_RefusedAndNothingStarted(MatchEventState state)
+    {
+        StartSessions(A.Concat(B));
+        MatchEventStatus ev = Create();
+        if (state != MatchEventState.Pending)
+        {
+            _manager.ActivateEvent(ev.Id);
+        }
+        switch (state)
+        {
+            case MatchEventState.InProgress:
+                _manager.StartMatch(ev.Id);
+                break;
+            case MatchEventState.Completed:
+                _manager.CompleteEvent(ev.Id);
+                break;
+            case MatchEventState.Cancelled:
+                _manager.CancelEvent(ev.Id);
+                break;
+        }
+        int started = _started.Count;
+
+        MatchEventResult result = _manager.StartMatch(ev.Id);
+
+        Assert.Equal(MatchEventError.WrongState, result.Error);
+        Assert.Contains(state.ToString(), result.Message);
+        Assert.Equal(started, _started.Count);
+        Assert.Equal(state, StateOf(ev.Id));
+    }
+
+    [Fact]
+    public void InProgress_ScoreShownAsItIsPlayed()
+    {
+        (MatchEventStatus ev, EventGame game) = StartMatch();
+        game.SetStatus(GameStatus.Started);
+        game.GameMetrics.CurrentTurn = 7;
+        game.GameMetrics.TeamAPoints = 3;
+        game.GameMetrics.TeamBPoints = 1;
+
+        EventMatch match = LastMatch(ev.Id);
+
+        Assert.Equal(EventMatchOutcome.InProgress, match.Outcome);
+        Assert.Equal(GameStatus.Started, match.GameStatus);
+        Assert.Equal((7, 3, 1), (match.Turns, match.TeamAPoints, match.TeamBPoints));
+    }
+
+    [Fact]
+    public void MatchWon_ActiveAgainWithTheResult_AndTheNextMatchCanStart()
+    {
+        (MatchEventStatus ev, EventGame game) = StartMatch();
+        game.GameMetrics.CurrentTurn = 14;
+        _time.Advance(TimeSpan.FromMinutes(20));
+
+        game.End(GameResult.TeamBWon, teamAPoints: 4, teamBPoints: 5, turns: 15);
+
+        MatchEventStatus status = _manager.GetStatus(ev.Id)!;
+        Assert.Equal(MatchEventState.Active, status.State);
+        EventMatch match = Assert.Single(status.Matches);
+        Assert.Equal(EventMatchOutcome.TeamBWon, match.Outcome);
+        Assert.Equal(_time.GetUtcNow().UtcDateTime, match.EndedAt);
+        Assert.Null(match.GameStatus);
+        Assert.Equal((15, 4, 5), (match.Turns, match.TeamAPoints, match.TeamBPoints));
+        Assert.All(A.Concat(B), id => AssertBlockedBy(ev, id));
+
+        MatchEventResult next = _manager.StartMatch(ev.Id);
+        Assert.True(next.Succeeded, next.Message);
+        Assert.Equal(
+            [EventMatchOutcome.TeamBWon, EventMatchOutcome.InProgress],
+            next.Status!.Matches.Select(m => m.Outcome));
+    }
+
+    [Theory]
+    [InlineData(GameResult.TeamAWon, EventMatchOutcome.TeamAWon)]
+    [InlineData(GameResult.TieGame, EventMatchOutcome.Tie)]
+    [InlineData(GameResult.NoResult, EventMatchOutcome.NoResult)]
+    [InlineData(null, EventMatchOutcome.NoResult)] // the game server was lost
+    public void MatchOver_RecordedAsItEnded(GameResult? result, EventMatchOutcome outcome)
+    {
+        (MatchEventStatus ev, EventGame game) = StartMatch();
+        game.GameMetrics.CurrentTurn = 9;
+
+        game.End(result, turns: 10);
+
+        Assert.Equal(MatchEventState.Active, StateOf(ev.Id));
+        Assert.Equal(outcome, LastMatch(ev.Id).Outcome);
+        // As last reported if the server sent no summary
+        Assert.Equal(result is null ? 9 : 10, LastMatch(ev.Id).Turns);
+    }
+
+    // A dodge, a player who left or went offline, or a lost game server, in the draft or the loadout selection
+    [Fact]
+    public void MatchCalledOff_ActiveAgainAndRecordedCancelled()
+    {
+        (MatchEventStatus ev, EventGame game) = StartMatch();
+        _time.Advance(TimeSpan.FromSeconds(30));
+
+        game.Cancel();
+
+        Assert.Equal(MatchEventState.Active, StateOf(ev.Id));
+        EventMatch match = LastMatch(ev.Id);
+        Assert.Equal(EventMatchOutcome.Cancelled, match.Outcome);
+        Assert.Equal(_time.GetUtcNow().UtcDateTime, match.EndedAt);
+    }
+
+    [Fact]
+    public void Cancel_InProgress_EndsTheGameWithNoResultAndFreesThePlayers()
+    {
+        (MatchEventStatus ev, EventGame game) = StartMatch();
+        game.SetStatus(GameStatus.Started);
+
+        MatchEventResult result = _manager.CancelEvent(ev.Id);
+
+        Assert.True(result.Succeeded);
+        Assert.Equal(MatchEventState.Cancelled, result.Status!.State);
+        Assert.Equal(EventMatchOutcome.NoResult, Assert.Single(result.Status.Matches).Outcome);
+        Assert.All(A.Concat(B), id => Assert.Empty(_availability.GetBlocks(id)));
+        Assert.Contains(_notifier.SystemMessageTexts, message =>
+            message.AccountId == A[0] && message.Text.Contains("match ended with no result"));
+
+        // The game server ends it as a tie, which the game takes for no result as an admin asked for none
+        game.End(GameResult.TieGame);
+        Assert.False(game.HasResult);
+        Assert.Equal(MatchEventState.Cancelled, StateOf(ev.Id));
+        Assert.Equal(EventMatchOutcome.NoResult, LastMatch(ev.Id).Outcome);
+    }
+
+    [Fact]
+    public void Complete_InProgress_RefusedAndTheMatchGoesOn()
+    {
+        (MatchEventStatus ev, EventGame game) = StartMatch();
+
+        MatchEventResult result = _manager.CompleteEvent(ev.Id);
+
+        Assert.Equal(MatchEventError.WrongState, result.Error);
+        Assert.Contains("InProgress", result.Message);
+        Assert.All(A.Concat(B), id => AssertBlockedBy(ev, id));
+
+        game.End(GameResult.TeamAWon);
+        Assert.True(_manager.CompleteEvent(ev.Id).Succeeded);
+    }
+
+    [Fact]
+    public void InProgress_PlayerLogsInAgain_BackInTheTeamsGroup()
+    {
+        StartMatch();
+
+        _sessions.EndSession(A[1]);
+        LogIn(A[1]);
+
+        AssertGroupedAndLedBy(A);
     }
 
     // ---- Listing ----

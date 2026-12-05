@@ -35,7 +35,9 @@ next start drops it again. `MongoDaoIndexTest`.
 
 `match_history` entries keep the sub type each player played the match as
 (`MatchEntry.SubType`: the one they queued for, `MatchPlayerData.GetSubType`, set by `Game`),
-which `FindBySubType` looks up and its index leads with. An asymmetric game's
+which `FindBySubType` looks up and its index leads with. An unrated game (`SkipEloUpdate`) is
+recorded as `Unrated:` and the sub type (`MatchEntry.UnratedSubType`), which no Elo key's
+confidence looks up. An asymmetric game's
 `MatchComponent.SubTypeLocTag` records its base. Not in `MatchComponent`, which reaches the
 client (`PlayerMatchDataResponse`), and ignored by an older build
 (`[BsonIgnoreExtraElements]`).

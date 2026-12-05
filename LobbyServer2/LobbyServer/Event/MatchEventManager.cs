@@ -4,13 +4,16 @@ using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Linq;
 using System.Threading;
+using CentralServer.BridgeServer;
 using CentralServer.LobbyServer.Character;
 using CentralServer.LobbyServer.Gamemode;
 using CentralServer.LobbyServer.Group;
 using CentralServer.LobbyServer.Matchmaking;
 using CentralServer.LobbyServer.Session;
 using EvoS.Framework;
+using EvoS.Framework.Constants.Enums;
 using EvoS.Framework.DataAccess.Daos;
+using EvoS.Framework.Network.NetworkMessages;
 using EvoS.Framework.Network.Static;
 using log4net;
 
@@ -20,12 +23,15 @@ namespace CentralServer.LobbyServer.Event;
 /// Match events: matches between two fixed teams, which admins run by hand (service API pending). An event is
 /// <see cref="MatchEventState.Pending"/> when it is created: its players are its own, and in no other event, but are
 /// not held to anything. <see cref="ActivateEvent"/> makes it <see cref="MatchEventState.Active"/>: each player gets a
-/// block of the event's own (<see cref="DisableFlags.Games"/> and <see cref="DisableFlags.GroupManagement"/>), and
-/// each team is put in a group its first player leads. A player who logs in later is put in their team's group, which
-/// is formed then if none of the team was online before. <see cref="CompleteEvent"/> (from Active) and
-/// <see cref="CancelEvent"/> (from any state but a final one) finish it: the blocks are lifted, the players are free
-/// to join another event, and the event is listed for <see cref="FinishedEventLifetime"/> more. Each operation checks
-/// the event's state and does nothing if it does not allow it. Events are kept in memory only.
+/// block of the event's own (<see cref="DisableFlags.Games"/> and <see cref="DisableFlags.GroupManagement"/>), the
+/// characters the event gives them are selected for them, and each team is put in a group its first player leads. A
+/// player who logs in later is put in their team's group, which is formed then if none of the team was online before.
+/// <see cref="StartMatch"/> starts a match, unrated, and the event is <see cref="MatchEventState.InProgress"/> until
+/// it is over, whichever way it ends; then it is Active again, with the match in its history. <see cref="CompleteEvent"/>
+/// (from Active) and <see cref="CancelEvent"/> (from any state but a final one; it ends a match being played with no
+/// result) finish it: the blocks are lifted, the players are free to join another event, and the event is listed for
+/// <see cref="FinishedEventLifetime"/> more. Each operation checks the event's state and does nothing if it does not
+/// allow it. Events are kept in memory only.
 /// </summary>
 public sealed class MatchEventManager
 {
@@ -41,6 +47,7 @@ public sealed class MatchEventManager
 
     private readonly ISessionRegistry _sessions;
     private readonly IGroupRegistry _groups;
+    private readonly IGameRegistry _games;
     private readonly IMatchmakingManager _matchmaking;
     private readonly GameTypeAvailabilityManager _availability;
     private readonly IClientNotifier _notifier;
@@ -48,7 +55,8 @@ public sealed class MatchEventManager
     private readonly TimeProvider _time;
 
     // Every change to an event is made under it, along with what it does to the players, so that one change cannot
-    // see another half done. Events change only on an admin's request or a login, so one lock does.
+    // see another half done. Events change only on an admin's request, a login or the end of a match, so one lock
+    // does.
     private readonly Lock _lock = new();
     private readonly Dictionary<Guid, MatchEvent> _events = new();
     // The players of the events that have not finished: a player is in one of those at most
@@ -57,6 +65,7 @@ public sealed class MatchEventManager
     public MatchEventManager(
         ISessionRegistry sessions,
         IGroupRegistry groups,
+        IGameRegistry games,
         IMatchmakingManager matchmaking,
         GameTypeAvailabilityManager availability,
         IClientNotifier notifier,
@@ -65,6 +74,7 @@ public sealed class MatchEventManager
     {
         _sessions = sessions;
         _groups = groups;
+        _games = games;
         _matchmaking = matchmaking;
         _availability = availability;
         _notifier = notifier;
@@ -130,7 +140,7 @@ public sealed class MatchEventManager
                 .ToList();
             if (busy.Count > 0)
             {
-                return MatchEventResult.Fail(MatchEventError.Conflict,
+                return MatchEventResult.Fail(MatchEventError.PlayerInAnotherEvent,
                     $"Players are in another event: {string.Join(", ", busy)}");
             }
 
@@ -148,8 +158,8 @@ public sealed class MatchEventManager
     }
 
     /// <summary>
-    /// <see cref="MatchEventState.Pending"/> to <see cref="MatchEventState.Active"/>: blocks the players and groups
-    /// each team. A game a player is already in is not affected.
+    /// <see cref="MatchEventState.Pending"/> to <see cref="MatchEventState.Active"/>: blocks the players, selects the
+    /// characters the event gives them and groups each team. A game a player is already in is not affected.
     /// </summary>
     public MatchEventResult ActivateEvent(Guid eventId)
     {
@@ -169,8 +179,100 @@ public sealed class MatchEventManager
                 _availability.Block(player.AccountId, ev.BlockSource, reason, EventBlockFlags);
             }
             Broadcast(ev, $"{ev.Name}: the event has started. You stay in your team's group until it ends.");
+            foreach (EventPlayer player in ev.Players)
+            {
+                SelectCharacters(player);
+            }
             FormTeamGroup(ev.TeamA);
             FormTeamGroup(ev.TeamB);
+            return MatchEventResult.Of(ev.GetStatus());
+        }
+    }
+
+    /// <summary>
+    /// Starts a match of an <see cref="MatchEventState.Active"/> event, unrated (<see cref="MatchParameters.SkipEloUpdate"/>),
+    /// as the event's sub type, with the characters the event gives the players (selected for them again) or, for a
+    /// player it gives none, the one they have selected. The event is <see cref="MatchEventState.InProgress"/> until the
+    /// match is over, whichever way it ends (<see cref="EventMatchOutcome"/>), and Active again after it. Returns once
+    /// the game has taken the players in: the draft or the loadout selection goes on in the background, and a match
+    /// called off there shows as <see cref="EventMatchOutcome.Cancelled"/>. Refused if a player is offline or in a
+    /// game, if no game server is free, or if the match is called off as it starts.
+    /// </summary>
+    /// <param name="map">The map to play on, one of the sub type's pool; null for one picked from it.</param>
+    public MatchEventResult StartMatch(Guid eventId, string? map = null)
+    {
+        lock (_lock)
+        {
+            if (!TryGetEvent(eventId, out MatchEvent? ev, out MatchEventResult? error)
+                || !InState(ev, "started", out error, MatchEventState.Active))
+            {
+                return error;
+            }
+
+            GameSubType subType = ev.SubTypes[0];
+            if (map is not null && !subType.GameMapConfigs.Any(conf => conf.IsActive && conf.Map == map))
+            {
+                return Invalid($"{map} is not a map of {subType.LocalizedName}");
+            }
+
+            List<string> offline = ev.Players
+                .Where(p => _sessions.GetClientConnection(p.AccountId) is null)
+                .Select(p => p.Handle)
+                .ToList();
+            if (offline.Count > 0)
+            {
+                return MatchEventResult.Fail(MatchEventError.PlayerOffline,
+                    $"Players are offline: {string.Join(", ", offline)}");
+            }
+
+            // A block leaves a player in a game they are already in (doc 05, "Per-player blocks"), and the match
+            // would put them in a second one
+            List<string> inGame = ev.Players
+                .Where(p => IsInGame(p.AccountId))
+                .Select(p => p.Handle)
+                .ToList();
+            if (inGame.Count > 0)
+            {
+                return MatchEventResult.Fail(MatchEventError.PlayerInGame,
+                    $"Players are in a game: {string.Join(", ", inGame)}");
+            }
+
+            List<MatchPlayerData>? teamA = MatchPlayers(ev, ev.TeamA);
+            List<MatchPlayerData>? teamB = MatchPlayers(ev, ev.TeamB);
+            if (teamA is null || teamB is null)
+            {
+                return Invalid("A player's account is gone");
+            }
+            foreach (EventPlayer player in ev.Players)
+            {
+                SelectCharacters(player);
+            }
+
+            PvpGame? game = _matchmaking.StartGame(
+                teamA,
+                teamB,
+                EventGameType,
+                ev.SubTypes.Select(st => st.Clone()).ToList(),
+                0,
+                new MatchParameters(SkipEloUpdate: true, PreselectedMap: map));
+            if (game is null)
+            {
+                return MatchEventResult.Fail(MatchEventError.NoGameServer, "No game server is free");
+            }
+            // Before the check, so that whatever ends the match after it reaches OnGameFinished
+            game.OnGameFinished += OnGameFinished;
+            if (game.IsCancelled)
+            {
+                game.OnGameFinished -= OnGameFinished;
+                log.Info($"The match of event {ev.Id} {ev.Name} was called off as it started");
+                return MatchEventResult.Fail(MatchEventError.MatchCalledOff,
+                    "The match was called off as it started: a player may have gone offline, or the game server "
+                    + "been lost");
+            }
+
+            ev.Matches.Add(new EventMatchRecord(game, UtcNow));
+            ev.State = MatchEventState.InProgress;
+            log.Info($"Started match #{ev.Matches.Count} of event {ev.Id} {ev.Name}: {game.ProcessCode} on {game.Map}");
             return MatchEventResult.Of(ev.GetStatus());
         }
     }
@@ -193,19 +295,33 @@ public sealed class MatchEventManager
         }
     }
 
-    /// <summary>Any state but a final one to <see cref="MatchEventState.Cancelled"/>: frees the players.</summary>
+    /// <summary>
+    /// Any state but a final one to <see cref="MatchEventState.Cancelled"/>: ends the match being played, if any, with
+    /// no result, and frees the players.
+    /// </summary>
     public MatchEventResult CancelEvent(Guid eventId)
     {
         lock (_lock)
         {
             if (!TryGetEvent(eventId, out MatchEvent? ev, out MatchEventResult? error)
-                || !InState(ev, "cancelled", out error, MatchEventState.Pending, MatchEventState.Active))
+                || !InState(ev, "cancelled", out error,
+                    MatchEventState.Pending, MatchEventState.Active, MatchEventState.InProgress))
             {
                 return error;
             }
 
+            Game? game = ev.CurrentMatch?.Game;
+            if (game is not null)
+            {
+                game.OnGameFinished -= OnGameFinished;
+                ev.CurrentMatch!.End(EventMatchOutcome.NoResult, UtcNow);
+                game.AdminEndGame(GameResult.NoResult);
+                log.Info($"Ending {game.ProcessCode} of event {ev.Id} {ev.Name} with no result");
+            }
             Finish(ev, MatchEventState.Cancelled);
-            Broadcast(ev, $"{ev.Name}: the event has been cancelled.");
+            Broadcast(ev, game is null
+                ? $"{ev.Name}: the event has been cancelled."
+                : $"{ev.Name}: the event has been cancelled, and its match ended with no result.");
             log.Info($"Cancelled event {ev.Id} {ev.Name}");
             return MatchEventResult.Of(ev.GetStatus());
         }
@@ -240,12 +356,139 @@ public sealed class MatchEventManager
         lock (_lock)
         {
             if (_playerEvents.TryGetValue(conn.AccountId, out MatchEvent? ev)
-                && ev.State == MatchEventState.Active
+                && ev.State is MatchEventState.Active or MatchEventState.InProgress
                 && ev.TeamOf(conn.AccountId) is { } team)
             {
                 FormTeamGroup(team);
             }
         }
+    }
+
+    // A match of an event is over, whichever way: the event is Active again
+    private void OnGameFinished(Game game)
+    {
+        lock (_lock)
+        {
+            game.OnGameFinished -= OnGameFinished;
+            // None if the event was cancelled, or the start found the match called off, before this got the lock
+            MatchEvent? ev = _events.Values.FirstOrDefault(e => e.CurrentMatch?.Game == game);
+            if (ev is null)
+            {
+                return;
+            }
+
+            EventMatchOutcome outcome = OutcomeOf(game);
+            ev.CurrentMatch!.End(outcome, UtcNow);
+            ev.State = MatchEventState.Active;
+            log.Info($"Match #{ev.Matches.Count} of event {ev.Id} {ev.Name} ({game.ProcessCode}) is over: {outcome}");
+        }
+    }
+
+    private static EventMatchOutcome OutcomeOf(Game game)
+    {
+        if (game.IsCancelled)
+        {
+            return EventMatchOutcome.Cancelled;
+        }
+        if (!game.HasResult)
+        {
+            return EventMatchOutcome.NoResult;
+        }
+        return game.GameSummary.GameResult switch
+        {
+            GameResult.TeamAWon => EventMatchOutcome.TeamAWon,
+            GameResult.TeamBWon => EventMatchOutcome.TeamBWon,
+            _ => EventMatchOutcome.Tie,
+        };
+    }
+
+    // Online: from the moment a game takes the player in, the draft included, until it lets them go. Offline too: a
+    // game from its launch on, the earliest the registry finds one.
+    private bool IsInGame(long accountId)
+    {
+        return _sessions.GetClientConnection(accountId)?.IsInGame() == true
+               || _games.GetGameWithPlayer(accountId) is not null;
+    }
+
+    // The players of a team as a match takes them, in the team's order: with the characters the event gives them, or
+    // the one they have selected. Null if an account is gone.
+    private List<MatchPlayerData>? MatchPlayers(MatchEvent ev, EventTeam team)
+    {
+        List<MatchPlayerData> players = [];
+        foreach (EventPlayer player in team.Players)
+        {
+            PersistedAccountData? account = _accounts.GetAccount(player.AccountId);
+            if (account is null)
+            {
+                log.Error($"Account {player.AccountId} of event {ev.Id} {ev.Name} is gone");
+                return null;
+            }
+            players.Add(new MatchPlayerData(
+                account.AccountId,
+                account.Handle,
+                Elo.GetEloKey(EventGameType, ev.SubTypes[player.SubTypeIndex]),
+                (EloValues)account.ExperienceComponent.EloValues.Clone(),
+                player.SubTypeIndex,
+                player.Characters.Count > 0
+                    ? player.Characters.ToList()
+                    : account.AccountComponent.GetLastCharacters(1),
+                account.SocialComponent.BlockedAccounts));
+        }
+        return players;
+    }
+
+    // Selects the characters the event gives the player for them: what the client shows them and their group, and
+    // what they play. Saved to their account as their last character and remote characters, as if they had picked
+    // them. Nothing for a player the event gives none.
+    private void SelectCharacters(EventPlayer player)
+    {
+        if (player.Characters.Count == 0)
+        {
+            return;
+        }
+        PersistedAccountData? account = _accounts.GetAccount(player.AccountId);
+        if (account is null)
+        {
+            log.Error($"Account {player.AccountId} is gone");
+            return;
+        }
+
+        AccountComponent component = account.AccountComponent;
+        component.LastRemoteCharacters ??= [];
+        CharacterType character = player.Characters[0];
+        List<CharacterType> remoteCharacters = player.Characters.Skip(1).ToList();
+        if (component.LastCharacter == character
+            && component.LastRemoteCharacters.Take(remoteCharacters.Count).SequenceEqual(remoteCharacters))
+        {
+            return;
+        }
+
+        component.LastCharacter = character;
+        for (int i = 0; i < remoteCharacters.Count; i++)
+        {
+            if (i < component.LastRemoteCharacters.Count)
+            {
+                component.LastRemoteCharacters[i] = remoteCharacters[i];
+            }
+            else
+            {
+                component.LastRemoteCharacters.Add(remoteCharacters[i]);
+            }
+        }
+        _accounts.UpdateAccountComponent(account);
+        log.Info($"Selected {string.Join(", ", player.Characters)} for {player.Handle}");
+
+        LobbyCharacterInfo? characterInfo = account.GetCharacterInfo(character);
+        if (characterInfo is not null)
+        {
+            _notifier.Send(player.AccountId, new ForcedCharacterChangeFromServerNotification
+            {
+                ChararacterInfo = characterInfo,
+            });
+        }
+        // Or the client puts its own selection back
+        _notifier.Send(player.AccountId, new PlayerAccountDataUpdateNotification(account));
+        _notifier.BroadcastRefreshGroup(player.AccountId, false);
     }
 
     // Puts the team's online players in a group of their own that the team's first player leads, if online. Keeps
@@ -348,7 +591,7 @@ public sealed class MatchEventManager
             error = null;
             return true;
         }
-        error = MatchEventResult.Fail(MatchEventError.Conflict, $"{ev.Name} is {ev.State} and cannot be {action}");
+        error = MatchEventResult.Fail(MatchEventError.WrongState, $"{ev.Name} is {ev.State} and cannot be {action}");
         return false;
     }
 

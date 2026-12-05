@@ -187,18 +187,21 @@ A pardon can't restore the parole window that the pardoned offense refreshed.
 ## Matches started outside the queue
 
 `IMatchmakingManager.StartGameAsync` is public: the queue calls it through `IQueueHost` with
-shuffled teams, and another caller (the tournament events of the `tournaments` branch) can
-start a match directly. A direct call keeps the order of the teams it gives, and the
-characters in each `MatchPlayerData.SelectedCharacters` are played (doc 04). The optional
-`MatchParameters` say how such a match differs: `SkipEloUpdate` (the result changes no one's
-Elo or Elo confidence, doc 04; the match is still recorded in the match history as one of its
-sub type, so it counts for the confidence of that sub type's later rated games; a match meant
-not to plays a sub type of its own, which no queue lists) and `PreselectedMap` (played instead of a map from the sub type's pool; the
+shuffled teams, and another caller can start a match directly. `IMatchmakingManager.StartGame`
+starts one the same way without waiting for it: it returns the game once the game has taken the
+players in (the start runs on the caller's thread up to its first wait, the draft or the loadout
+selection), called off (`Game.IsCancelled`) if it could not start, for a player who is offline
+for one, and null if no game server is free. The match events (`MatchEventManager`) start their
+matches with it. A direct call keeps the order of the teams it gives, and the characters in each
+`MatchPlayerData.SelectedCharacters` are played (doc 04). The optional `MatchParameters` say how
+such a match differs: `SkipEloUpdate` (the result changes no one's Elo or Elo confidence, doc 04;
+the match is recorded in the match history as an unrated game of its sub type,
+`MatchEntry.UnratedSubType`, so it does not count for the confidence of that sub type's later
+rated games either) and `PreselectedMap` (played instead of a map from the sub type's pool; the
 caller validates it, `PvpGame` only warns when it is not in the pool). `IQueueHost` has no
 parameters: a queue match always uses the defaults. `MatchmakingQueue.FindAsymmetricDescriptor`
 finds the asymmetric sub type for a base sub type and a character count, for a caller that
-assigns asymmetric sub types itself. Nothing on master starts a match directly; the
-`tournaments` branch does.
+assigns asymmetric sub types itself.
 
 ## Per-player blocks
 

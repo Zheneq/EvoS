@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
+using CentralServer.BridgeServer;
 using CentralServer.LobbyServer.Group;
 using EvoS.Framework.Network.Static;
 
@@ -30,6 +31,21 @@ public interface IMatchmakingManager
     Task StartGameAsync(List<MatchPlayerData> teamA, List<MatchPlayerData> teamB,
         GameType gameType, List<GameSubType> gameSubTypes, int subTypeIndex,
         Dictionary<long, DateTime> queueEntryTimes = null, MatchParameters parameters = null);
+
+    /// <summary>
+    /// Starts a game as <see cref="StartGameAsync"/> does, and returns it once it has taken the players in: the start
+    /// runs on this thread up to its first wait (the draft, or the loadout selection) and goes on in the background.
+    /// A match that cannot start, for a player who is offline for one, comes back called off
+    /// (<see cref="Game.IsCancelled"/>). Null if no game server is free.
+    /// </summary>
+    PvpGame StartGame(
+        List<MatchPlayerData> teamA,
+        List<MatchPlayerData> teamB,
+        GameType gameType,
+        List<GameSubType> gameSubTypes,
+        int subTypeIndex,
+        MatchParameters parameters);
+    
     void OnGameEnded(LobbyGameInfo gameInfo, LobbyGameSummary gameSummary,
         GameSubType gameSubType, List<MatchPlayerData> players);
 

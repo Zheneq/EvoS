@@ -14,7 +14,7 @@ namespace Tests;
 /// Tests for a start flow that throws (<c>Game.RunStartFlow</c>): the PvP one (<c>PvpGame.StartGameAsync</c>) and the
 /// custom game's (<c>CustomGame.StartCustomGameAsync</c>), on 1v1 games with no server. A player's connection throws
 /// when the game is assigned to it, which both flows do right after the status becomes <c>FreelancerSelecting</c>,
-/// before the draft and any wait.
+/// before the draft and any wait. Also that the PvP flow calls a match off before its first wait.
 /// The players log in to the process-wide session registry, which the flows read, and their accounts are in
 /// <c>DB.Get()</c>, so each test uses accounts of its own.
 /// Joined to [Collection("ClientNotifierSeam")]: the flows notify through the global notifier.
@@ -39,7 +39,7 @@ public class StartFlowTest(ITestOutputHelper output) : EvosTest(output)
         protected override string GetGameServerProcessCode() => _processCode;
     }
 
-    private MatchPlayerData MakePlayer()
+    private MatchPlayerData MakePlayer(bool online = true)
     {
         long accountId = TestIds.Next();
         PersistedAccountData account = TestAccountHelper.MakeAccount(accountId, $"start{accountId}", 1500, 0, "elo");
@@ -49,10 +49,23 @@ public class StartFlowTest(ITestOutputHelper output) : EvosTest(output)
             { Character, new PersistedCharacterData(Character) }
         };
         DB.Get().AccountDao.CreateAccount(account);
-        _connections[accountId] = Lobby.LogIn(accountId);
+        if (online)
+        {
+            _connections[accountId] = Lobby.LogIn(accountId);
+        }
         return new MatchPlayerData(accountId, account.Handle, "elo", account.ExperienceComponent.EloValues, 0,
             [Character], []);
     }
+
+    private static GameSubType OneVsOne() => new()
+    {
+        LocalizedName = "StartFlow@Test",
+        Mods = [],
+        GameMapConfigs = [new GameMapConfig("TestMap")],
+        GameOverrides = new GameValueOverrides(),
+        TeamAPlayers = 1,
+        TeamBPlayers = 1,
+    };
 
     // The player's connection throws once the game is assigned to it; returns what it throws
     private Exception FailOnAssignment(long accountId)
@@ -104,25 +117,32 @@ public class StartFlowTest(ITestOutputHelper output) : EvosTest(output)
         StartingGame game = new();
         MatchPlayerData teamA = MakePlayer();
         MatchPlayerData teamB = MakePlayer();
-        GameSubType subType = new()
-        {
-            LocalizedName = "StartFlow@Test",
-            Mods = [],
-            GameMapConfigs = [new GameMapConfig("TestMap")],
-            GameOverrides = new GameValueOverrides(),
-            TeamAPlayers = 1,
-            TeamBPlayers = 1,
-        };
         Exception failure = FailOnAssignment(teamB.AccountId);
         int raised = 0;
         game.OnGameFinished += _ => raised++;
 
-        await game.StartGameAsync([teamA], [teamB], GameType.PvP, [subType], 0);
+        await game.StartGameAsync([teamA], [teamB], GameType.PvP, [OneVsOne()], 0);
 
         Assert.True(game.IsCancelled);
         Assert.Equal(1, raised);
         Assert.Single(Unassignments(_connections[teamA.AccountId]));
         Assert.Equal(GameStatus.FreelancerSelecting, game.GameStatus);
         Assert.Single(logs.Errors(), e => e.ExceptionObject == failure);
+    }
+
+    // The flow runs on the caller's thread up to its first wait, so a match that cannot start is called off by the
+    // time the call returns (IMatchmakingManager.StartGame): here for a player who is offline as the teams are filled
+    [Fact]
+    public void PvpGame_PlayerOffline_CalledOffBeforeTheStartReturns()
+    {
+        using ClientNotifierScope _ = new();
+        StartingGame game = new();
+        MatchPlayerData teamA = MakePlayer();
+        MatchPlayerData teamB = MakePlayer(online: false);
+
+        Task start = game.StartGameAsync([teamA], [teamB], GameType.PvP, [OneVsOne()], 0);
+
+        Assert.True(start.IsCompleted);
+        Assert.True(game.IsCancelled);
     }
 }

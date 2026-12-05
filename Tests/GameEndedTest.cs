@@ -525,14 +525,38 @@ public class GameEndedTest(ITestOutputHelper output) : EvosTest(output)
         Assert.Equal([game.GameInfo.GameServerProcessCode], PlayedAs(teamB, OtherSubType));
         Assert.Empty(PlayedAs(teamB, Deathmatch));
         Assert.Equal(Deathmatch, DB.Get().MatchHistoryDao.Find(teamB.AccountId).Single().MatchComponent.SubTypeLocTag);
+    }
 
-        static List<string> PlayedAs(MatchPlayerData player, string subType)
-        {
-            return DB.Get().MatchHistoryDao
-                .FindBySubType(new MatchHistoryDao.SubTypeQuery(player.AccountId, GameType.PvP, subType, DateTime.MinValue, 10))
-                .Select(match => match.GameServerProcessCode)
-                .ToList();
-        }
+    // An unrated game is in its players' history, as a sub type of its own, so that it does not count for the Elo
+    // update's confidence in the sub type it was played as
+    [Fact]
+    public void End_Unrated_RecordedAsAnUnratedGameOfItsSubType()
+    {
+        using ClientNotifierScope _ = new();
+        EndingGame game = new();
+        MatchPlayerData teamA = MakePlayer();
+        MatchPlayerData teamB = MakePlayer(OtherSubTypeIndex);
+        game.Fill(teamA, teamB);
+        game.SetSkipEloUpdate(true);
+
+        game.End(Won(teamA, teamB));
+
+        string processCode = game.GameInfo.GameServerProcessCode;
+        Assert.Empty(PlayedAs(teamA, Deathmatch));
+        Assert.Equal([processCode], PlayedAs(teamA, MatchHistoryDao.MatchEntry.UnratedSubType(Deathmatch)));
+        Assert.Empty(PlayedAs(teamB, OtherSubType));
+        Assert.Equal([processCode], PlayedAs(teamB, MatchHistoryDao.MatchEntry.UnratedSubType(OtherSubType)));
+        Assert.Equal(processCode, DB.Get().MatchHistoryDao.Find(teamA.AccountId).Single().GameServerProcessCode);
+    }
+
+    // The game ids of the player's matches of the sub type in the match history, as the Elo update's confidence
+    // looks them up
+    private static List<string> PlayedAs(MatchPlayerData player, string subType)
+    {
+        return DB.Get().MatchHistoryDao
+            .FindBySubType(new MatchHistoryDao.SubTypeQuery(player.AccountId, GameType.PvP, subType, DateTime.MinValue, 10))
+            .Select(match => match.GameServerProcessCode)
+            .ToList();
     }
 
     private static int OffenseCount(long accountId)

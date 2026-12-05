@@ -112,7 +112,8 @@ public abstract class Game : IDraftHost
     public bool IsDrafting => IsDraft && GameStatus == GameStatus.FreelancerSelecting;
 
     // The result does not change anyone's Elo (MatchParameters.SkipEloUpdate). The game is still saved to the match
-    // history as its sub type, so it counts for the confidence of that sub type's Elo (Elo.UpdateConfidence).
+    // history, as an unrated game of its sub type (MatchHistoryDao.MatchEntry.UnratedSubType), which does not count for
+    // the confidence of that sub type's Elo (Elo.UpdateConfidence).
     public bool SkipEloUpdate { get; protected set; }
 
     public void AssignServer(BridgeServerProtocol server)
@@ -201,7 +202,8 @@ public abstract class Game : IDraftHost
                         matchEndTime,
                         Players
                             .DistinctBy(data => data.AccountId)
-                            .ToDictionary(data => data.AccountId, data => data.GetSubType(GameInfo.GameConfig))));
+                            .ToDictionary(data => data.AccountId, data => data.GetSubType(GameInfo.GameConfig)),
+                        unrated: SkipEloUpdate));
                 }
                 catch (Exception e)
                 {

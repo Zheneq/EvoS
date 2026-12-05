@@ -436,4 +436,13 @@ public class MatchmakingManagerTest : EvosTest
         Assert.Equal(mask, group.SubTypeMask);
         Assert.Empty(_notifier.GroupRefreshes);
     }
+
+    // The game registry has no game server to give (the mock's default)
+    [Fact]
+    public void StartGame_NoGameServer_Null()
+    {
+        List<GameSubType> subTypes = _matchmaking.GetQueue(GameType.PvP).MatchmakingQueueInfo.GameConfig.SubTypes;
+
+        Assert.Null(_matchmaking.StartGame([], [], GameType.PvP, subTypes, 0, MatchParameters.Default));
+    }
 }
