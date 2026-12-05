@@ -65,26 +65,55 @@ public class GameTypeAvailabilityManager(IClientNotifier notifier)
     /// <summary>Sets the source's block on the account, replacing the one it had.</summary>
     public void Block(long accountId, string source, string reason, DisableFlags flags)
     {
+        SetBlock(accountId, source, reason, flags, expectBlock: null);
+    }
+
+    /// <summary>Sets the source's block on the account, unless the account already has one from that source.</summary>
+    /// <returns>Whether the block was set.</returns>
+    public bool TryAddBlock(long accountId, string source, string reason, DisableFlags flags)
+    {
+        return SetBlock(accountId, source, reason, flags, expectBlock: false);
+    }
+
+    /// <summary>Replaces the source's block on the account, if the account has one from that source.</summary>
+    /// <returns>Whether the block was replaced.</returns>
+    public bool TryReplaceBlock(long accountId, string source, string reason, DisableFlags flags)
+    {
+        return SetBlock(accountId, source, reason, flags, expectBlock: true);
+    }
+
+    // With expectBlock set, only if the account has a block from the source (true) or has none (false)
+    private bool SetBlock(long accountId, string source, string reason, DisableFlags flags, bool? expectBlock)
+    {
         ServerQueueConfigurationUpdateNotification? queueStatus;
         lock (_lock)
         {
-            if (!_blocks.TryGetValue(accountId, out Dictionary<string, BlockInfo>? sources))
+            BlockInfo replaced = default; // Flags None if there is none
+            bool hasBlock = _blocks.TryGetValue(accountId, out Dictionary<string, BlockInfo>? sources)
+                            && sources.TryGetValue(source, out replaced);
+            if (expectBlock is not null && expectBlock != hasBlock)
+            {
+                return false;
+            }
+            if (sources is null)
             {
                 sources = new Dictionary<string, BlockInfo>();
                 _blocks[accountId] = sources;
             }
-            DisableFlags replacedFlags = sources.TryGetValue(source, out BlockInfo replaced) ? replaced.Flags : DisableFlags.None;
             sources[source] = new BlockInfo(source, reason, flags);
-            queueStatus = QueueStatusToSend(accountId, flags | replacedFlags);
+            queueStatus = QueueStatusToSend(accountId, flags | replaced.Flags);
         }
         Send(accountId, queueStatus);
         if ((flags & DisableFlags.Games) != 0)
         {
             GamesBlocked.InvokeEach(accountId, $"Failed to handle a games block on {accountId}");
         }
+        return true;
     }
 
-    public void Unblock(long accountId, string source)
+    /// <summary>Removes the source's block from the account.</summary>
+    /// <returns>Whether the account had a block from that source.</returns>
+    public bool Unblock(long accountId, string source)
     {
         ServerQueueConfigurationUpdateNotification? queueStatus;
         lock (_lock)
@@ -92,8 +121,7 @@ public class GameTypeAvailabilityManager(IClientNotifier notifier)
             if (!_blocks.TryGetValue(accountId, out Dictionary<string, BlockInfo>? sources)
                 || !sources.Remove(source, out BlockInfo removed))
             {
-                log.Error($"Attempted to remove nonexistent block {source} from {accountId}");
-                return;
+                return false;
             }
             if (sources.Count == 0)
             {
@@ -102,6 +130,7 @@ public class GameTypeAvailabilityManager(IClientNotifier notifier)
             queueStatus = QueueStatusToSend(accountId, removed.Flags);
         }
         Send(accountId, queueStatus);
+        return true;
     }
 
     /// <summary>The reason of a block covering any of the flags, or null if the account has none.</summary>

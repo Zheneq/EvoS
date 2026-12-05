@@ -209,7 +209,11 @@ outside a game, creating or joining any game; in the queue status every game typ
 `GroupManagement`. A blocked player plays nothing, the tutorial included. A player is blocked from
 something while any of their blocks covers it; one lock guards the blocks, and the queue status
 a block or unblock changes is sent after it is released, to an online player only. A status that
-fails to be built or sent is logged, and the change stands. Blocks are in memory only. A `Games` block takes the player's group out of the queue: `Block` raises
+fails to be built or sent is logged, and the change stands. Blocks are in memory only. `Block`
+sets a source's block, replacing the one the player had from it; `TryAddBlock` sets it only if
+there is none and `TryReplaceBlock` only if there is one, so that an admin does not replace or
+re-create a block by mistake. `Unblock` returns whether there was one; a missing one is not an
+error, since an admin may have lifted it first. A `Games` block takes the player's group out of the queue: setting it raises
 `GamesBlocked` after its lock, even if the status failed, calling each handler on its own (one
 that throws is logged, and the block stays set), and `MatchmakingManager` handles it with `UnqueueBlockedPlayer`, as it
 does a queue penalty block. A block that lands while `AddGroupToQueue` is running, after its

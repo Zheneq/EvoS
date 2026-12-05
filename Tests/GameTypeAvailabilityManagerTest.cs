@@ -93,12 +93,60 @@ public class GameTypeAvailabilityManagerTest : EvosTest
     }
 
     [Fact]
+    public void TryAddBlock_NoBlockFromTheSource_Set()
+    {
+        _manager.Block(A, "event", "a tournament match", DisableFlags.GroupManagement);
+
+        Assert.True(_manager.TryAddBlock(A, "admin", "an admin's block", DisableFlags.Games));
+
+        Assert.Equal("an admin's block", _manager.GetBlockReason(A, DisableFlags.Games));
+        Assert.Equal(["admin", "event"], _manager.GetBlocks(A).Select(block => block.Source).Order());
+    }
+
+    [Fact]
+    public void TryAddBlock_SourceTaken_KeepsTheBlock()
+    {
+        _manager.Block(A, "event", "a tournament match", DisableFlags.GroupManagement);
+
+        Assert.False(_manager.TryAddBlock(A, "event", "an admin's block", DisableFlags.Games));
+
+        Assert.Equal(
+            [new GameTypeAvailabilityManager.BlockInfo("event", "a tournament match", DisableFlags.GroupManagement)],
+            _manager.GetBlocks(A));
+    }
+
+    [Fact]
+    public void TryReplaceBlock_SourceHasBlock_Replaced()
+    {
+        _manager.Block(A, "event", "a tournament match", DisableFlags.Games);
+
+        Assert.True(_manager.TryReplaceBlock(A, "event", "an admin's change", DisableFlags.GroupManagement));
+
+        Assert.Equal(
+            [new GameTypeAvailabilityManager.BlockInfo("event", "an admin's change", DisableFlags.GroupManagement)],
+            _manager.GetBlocks(A));
+    }
+
+    // Including when the account has a block from another source
+    [Fact]
+    public void TryReplaceBlock_NoBlockFromTheSource_SetsNothing()
+    {
+        _manager.Block(A, "admin", "an admin's block", DisableFlags.GroupManagement);
+
+        Assert.False(_manager.TryReplaceBlock(A, "event", "an admin's change", DisableFlags.Games));
+        Assert.False(_manager.TryReplaceBlock(B, "event", "an admin's change", DisableFlags.Games));
+
+        Assert.Equal(["admin"], _manager.GetBlocks(A).Select(block => block.Source));
+        Assert.Empty(_manager.GetBlocks(B));
+    }
+
+    [Fact]
     public void Unblock_OneOfTwoSources_KeepsTheOther()
     {
         _manager.Block(A, "event", "a tournament match", DisableFlags.Games);
         _manager.Block(A, "admin", "an admin's block", DisableFlags.Games | DisableFlags.GroupManagement);
 
-        _manager.Unblock(A, "event");
+        Assert.True(_manager.Unblock(A, "event"));
 
         Assert.Equal("an admin's block", _manager.GetBlockReason(A, DisableFlags.Games));
         Assert.Equal(["admin"], _manager.GetBlocks(A).Select(block => block.Source));
@@ -109,26 +157,27 @@ public class GameTypeAvailabilityManagerTest : EvosTest
     {
         _manager.Block(A, "event", "a tournament match", DisableFlags.Games);
 
-        _manager.Unblock(A, "event");
+        Assert.True(_manager.Unblock(A, "event"));
 
         Assert.Empty(_manager.GetBlocks(A));
         Assert.Null(_manager.GetBlockReason(A, DisableFlags.Games));
     }
 
+    // Not an error: an admin may have lifted the block before the one who set it does
     [Fact]
-    public void Unblock_NoSuchBlock_LogsErrorAndSendsNothing()
+    public void Unblock_NoSuchBlock_ReturnsFalseLogsNoErrorAndSendsNothing()
     {
         _manager.Block(A, "admin", "an admin's block", DisableFlags.Games);
         _notifier.ClearRecorded();
         using LogCapture logs = new();
 
-        _manager.Unblock(A, "event");
-        _manager.Unblock(B, "event");
+        Assert.False(_manager.Unblock(A, "event"));
+        Assert.False(_manager.Unblock(B, "event"));
 
         Assert.Equal("an admin's block", _manager.GetBlockReason(A, DisableFlags.Games));
         Assert.Empty(_notifier.Sent);
-        Assert.Single(logs.ErrorsAbout(A));
-        Assert.Single(logs.ErrorsAbout(B));
+        Assert.Empty(logs.ErrorsAbout(A));
+        Assert.Empty(logs.ErrorsAbout(B));
     }
 
     // ---- Queue status ----
@@ -309,6 +358,37 @@ public class GameTypeAvailabilityManagerTest : EvosTest
 
         Assert.Null(manager.GetBlockReason(accountId, DisableFlags.Games));
         Assert.Single(log.ErrorsAbout(accountId));
+    }
+
+    [Fact]
+    public void TryReplaceBlock_WithGames_SendsQueueStatusAndRaisesGamesBlocked()
+    {
+        _manager.Block(A, "event", "a tournament match", DisableFlags.GroupManagement);
+        _notifier.ClearRecorded();
+        List<long> raised = [];
+        _manager.GamesBlocked += raised.Add;
+
+        _manager.TryReplaceBlock(A, "event", "a tournament match", DisableFlags.Games);
+
+        AssertAllInactive(Assert.Single(QueueStatusesSentTo(A)));
+        Assert.Equal([A], raised);
+    }
+
+    // A refused add or replace changes nothing, so the player is told nothing and their group is not taken out of the
+    // queue
+    [Fact]
+    public void TryAddAndTryReplaceBlock_Refused_SendNothingAndDoNotRaiseGamesBlocked()
+    {
+        _manager.Block(A, "event", "a tournament match", DisableFlags.GroupManagement);
+        _notifier.ClearRecorded();
+        List<long> raised = [];
+        _manager.GamesBlocked += raised.Add;
+
+        _manager.TryAddBlock(A, "event", "an admin's block", DisableFlags.Games);
+        _manager.TryReplaceBlock(A, "admin", "an admin's block", DisableFlags.Games);
+
+        Assert.Empty(_notifier.Sent);
+        Assert.Empty(raised);
     }
 
     [Fact]
