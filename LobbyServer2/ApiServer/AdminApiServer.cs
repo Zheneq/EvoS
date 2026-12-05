@@ -94,6 +94,9 @@ public class AdminApiServer : ApiServer
         app.MapPost("/api/admin/event/{id:guid}/cancel", MatchEventController.CancelEvent).RequireAuthorization("api_admin");
         app.MapGet("/api/admin/gameServer/keys", GameServerKeyController.GetKeys).RequireAuthorization("api_readonly");
         app.MapPost("/api/admin/gameServer/keys/{fingerprint}", GameServerKeyController.SetKeyStatus).RequireAuthorization("api_admin");
+        app.MapGet("/api/admin/service/token", ServiceTokenController.GetTokens).RequireAuthorization("api_admin");
+        app.MapPost("/api/admin/service/token", ServiceTokenController.CreateToken).RequireAuthorization("api_admin");
+        app.MapPost("/api/admin/service/token/{id}/revoke", ServiceTokenController.RevokeToken).RequireAuthorization("api_admin");
 
         app.UseAuthorization();
     }
