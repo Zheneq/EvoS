@@ -22,6 +22,7 @@ const routeNameMap: Record<string, string> = {
   'admin': 'Admin Panel',
   'codes': 'Codes',
   'game-servers': 'Game Servers',
+  'events': 'Events',
   'account': 'Account',
   'chat': 'Chat History',
   'matches': 'Match History',

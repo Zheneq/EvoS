@@ -881,3 +881,139 @@ export function liftGameTypeBlock(abort: AbortController, authHeader: string, ac
         baseUrl + "/api/admin/player/gameTypeBlocks",
         { data: { accountId, source }, headers: { 'Authorization': authHeader }, signal: abort.signal });
 }
+
+// Match events (MatchEventController). Every action answers with the event as it is after it. A refusal is 400 for a
+// wrong request, 404 for no such event and 409 for "not now", with the reason in `message` and its kind in `error`.
+
+export enum MatchEventState {
+    Pending = 'Pending', // created; its players are not held to anything yet
+    Active = 'Active', // its players are blocked from games and group changes and grouped by team
+    InProgress = 'InProgress', // as Active, while a match is played
+    Completed = 'Completed',
+    Cancelled = 'Cancelled',
+}
+
+export enum EventMatchOutcome {
+    InProgress = 'InProgress',
+    TeamAWon = 'TeamAWon',
+    TeamBWon = 'TeamBWon',
+    Tie = 'Tie',
+    NoResult = 'NoResult', // the game server was lost, or the game was ended with no result
+    Cancelled = 'Cancelled', // called off before launch: a dodge, a player who left, a lost game server
+}
+
+export interface EventPlayer {
+    accountId: number;
+    handle: string;
+    // Their own character, then the ones they control besides it; empty for the one they have selected
+    characters: CharacterType[];
+    // The one they play: the event's, or an asymmetric one if they control several characters
+    subType: string;
+}
+
+export interface EventMatch {
+    processCode?: string;
+    map?: string;
+    startedAt: string;
+    endedAt?: string;
+    outcome: EventMatchOutcome;
+    gameStatus?: string; // while the match is played
+    turns: number;
+    teamAPoints: number;
+    teamBPoints: number;
+}
+
+export interface MatchEvent {
+    id: string;
+    name: string;
+    state: MatchEventState;
+    subType: string;
+    teamA: EventPlayer[];
+    teamB: EventPlayer[];
+    createdAt: string;
+    finishedAt?: string;
+    matches: EventMatch[];
+}
+
+export interface MatchEventsResponse {
+    events: MatchEvent[];
+}
+
+export interface EventMap {
+    name: string;
+    displayName: string;
+}
+
+export interface EventSubType {
+    name: string;
+    // How many characters a team's players control in all: one each, or as many as they are given
+    teamACharacters: number;
+    teamBCharacters: number;
+    // How many characters a player can be given; none counts as one, the one they have selected
+    charactersPerPlayer: number[];
+    maps: EventMap[];
+}
+
+export interface EventSubTypesResponse {
+    subTypes: EventSubType[];
+}
+
+export interface EventPlayerRequest {
+    accountId: number;
+    characters: CharacterType[];
+}
+
+export interface CreateEventRequest {
+    name: string;
+    subType: string;
+    teamA: EventPlayerRequest[];
+    teamB: EventPlayerRequest[];
+}
+
+// Every event, the finished ones for a day
+export function getEvents(abort: AbortController, authHeader: string) {
+    return axios.get<MatchEventsResponse>(
+        baseUrl + "/api/admin/event",
+        { headers: { 'Authorization': authHeader }, signal: abort.signal });
+}
+
+// The sub types an event can be played as
+export function getEventSubTypes(abort: AbortController, authHeader: string) {
+    return axios.get<EventSubTypesResponse>(
+        baseUrl + "/api/admin/event/subTypes",
+        { headers: { 'Authorization': authHeader }, signal: abort.signal });
+}
+
+export function createEvent(abort: AbortController, authHeader: string, request: CreateEventRequest) {
+    return axios.post<MatchEvent>(
+        baseUrl + "/api/admin/event",
+        request,
+        { headers: { 'Authorization': authHeader }, signal: abort.signal });
+}
+
+function eventAction(abort: AbortController, authHeader: string, id: string, action: string, body?: object) {
+    return axios.post<MatchEvent>(
+        baseUrl + `/api/admin/event/${id}/${action}`,
+        body ?? {},
+        { headers: { 'Authorization': authHeader }, signal: abort.signal });
+}
+
+// Blocks the players, selects the characters the event gives them, and groups each team
+export function activateEvent(abort: AbortController, authHeader: string, id: string) {
+    return eventAction(abort, authHeader, id, "activate");
+}
+
+// Answers once the game has taken the players in; map: one of the sub type's, or none for one from its pool
+export function startEventMatch(abort: AbortController, authHeader: string, id: string, map?: string) {
+    return eventAction(abort, authHeader, id, "start", { map });
+}
+
+// Refused while a match is played
+export function completeEvent(abort: AbortController, authHeader: string, id: string) {
+    return eventAction(abort, authHeader, id, "complete");
+}
+
+// Ends a match being played with no result
+export function cancelEvent(abort: AbortController, authHeader: string, id: string) {
+    return eventAction(abort, authHeader, id, "cancel");
+}

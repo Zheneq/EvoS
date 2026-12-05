@@ -29,6 +29,7 @@ const pages = [
     { text: "Admin panel", url: '/admin' },
     { text: "Codes", url: '/codes' },
     { text: "Game servers", url: '/game-servers' },
+    { text: "Events", url: '/events' },
 ];
 
 export const NavBarLink = styled(NavLink)({

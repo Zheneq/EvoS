@@ -12,6 +12,7 @@ import AdminPanelSettingsRoundedIcon from '@mui/icons-material/AdminPanelSetting
 import ConfirmationNumberRoundedIcon from '@mui/icons-material/ConfirmationNumberRounded';
 import StorageRoundedIcon from '@mui/icons-material/StorageRounded';
 import PersonSearchRoundedIcon from '@mui/icons-material/PersonSearchRounded';
+import EmojiEventsRoundedIcon from '@mui/icons-material/EmojiEventsRounded';
 import { useAuthHeader, useAuthUser } from 'react-auth-kit';
 
 function getAccountIdFromToken(token: string | null | undefined): string | null {
@@ -57,6 +58,7 @@ const mainNavItems: MenuItemDef[] = [
   { text: 'Admin Panel', url: '/admin', icon: <AdminPanelSettingsRoundedIcon fontSize="small" /> },
   { text: 'Codes', url: '/codes', icon: <ConfirmationNumberRoundedIcon fontSize="small" /> },
   { text: 'Game Servers', url: '/game-servers', icon: <StorageRoundedIcon fontSize="small" /> },
+  { text: 'Events', url: '/events', icon: <EmojiEventsRoundedIcon fontSize="small" /> },
   { text: 'Account Search', url: '/account', icon: <PersonSearchRoundedIcon fontSize="small" />, matchPrefix: true },
 ];
 
