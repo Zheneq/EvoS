@@ -6,12 +6,12 @@ Handoff notes for an agent picking up the fixes. First written 2026-11-13; last 
 
 - Branch `tournaments` at `cce4d76`, 9 commits on `master` at `140ab80`. 53 files changed, +5,179 / -30 lines.
 - The branch's features are to be merged into `master` one part at a time, fixing the findings on the way; see "Merging into master".
-- The plumbing the branch needs in shared files is on `master`: `MatchParameters` (`SkipEloUpdate`, `PreselectedMap`), `Game.OnGameFinished`, the characters a match is started with, `ISessionRegistry.OnSessionStarted`, `ApiServer.ConfigureAuth`, `LobbyServerUtils.ExtractUsername`, `MatchmakingQueue.FindAsymmetricDescriptor`, the per-player blocks (`GameTypeAvailabilityManager` in `LobbyServer2/LobbyServer/GameMode`, with the module checks) with their admin controls (P1), and the lobby-ready signal (`ISessionRegistry.OnSessionReady`, P2).
+- The plumbing the branch needs in shared files is on `master`: `MatchParameters` (`SkipEloUpdate`, `PreselectedMap`), `Game.OnGameFinished`, the characters a match is started with, `ISessionRegistry.OnSessionStarted`, `ApiServer.ConfigureAuth`, `LobbyServerUtils.ExtractUsername`, `MatchmakingQueue.FindAsymmetricDescriptor`, the per-player blocks (`GameTypeAvailabilityManager` in `LobbyServer2/LobbyServer/GameMode`, with the module checks) with their admin controls (P1), the lobby-ready signal (`ISessionRegistry.OnSessionReady`, P2), and match events run from the admin panel (P3a).
 - The branch's managers are static classes that receive their dependencies through `Initialize(...)`, called from `CentralServer`. The admin endpoints are in `TournamentAdminController`.
 - Every finding below was checked against `cce4d76` on 2026-11-30 by reading the code. Nothing was built or run for that check.
 - Line numbers are omitted on purpose. Findings name the file and function; grep for the function.
-- Fixed findings are removed, and their IDs are not reused: D2, D11, L4, L6, L11, and the blocks race that was the first half of L7. `docs/knowledge-base/12-design-assessment.md` refers to D2 and L7.
-- Other branches: `tournaments-pre-rebase` (the original 44-commit history), `tournaments-pre-master-rebase` (the branch on `refactor-6`, before its rebase onto `master`), `tournaments-bak` (not looked at).
+- Fixed findings are removed, and their IDs are not reused: D1–D6, D8, D10, D11, L1, L4–L6, L10, L11, the blocks race that was the first half of L7, and L8's UI bugs. `docs/knowledge-base/12-design-assessment.md` refers to D2 and L7.
+- Other branches: `tournaments-pre-rebase` (the original 44-commit history), `tournaments-pre-master-rebase` (the branch on `refactor-6`, before its rebase onto `master`), `tournaments-pre-2026-12-05-rebase` (before the rebase after P1), `tournaments-pre-p2-rebase` (before the rebase after P2), `tournaments-bak` (not looked at). None of them, `tournaments` included, is on a remote.
 
 ### How to reproduce the view
 
@@ -32,7 +32,7 @@ git log --oneline master..tournaments
 
 | Area | Main files | Summary |
 |---|---|---|
-| Match events | `LobbyServer2/LobbyServer/Event/MatchEvent.cs`, `MatchEventManager.cs` | Two fixed teams. States: Pending → Active → Starting → InProgress → Completed / Cancelled. Multi-match, forced groups, captains and characters, preselected map, Elo skipped. Activation blocks every event player with `Games \| GroupManagement` through master's `GameTypeAvailabilityManager`. |
+| Match events | `LobbyServer2/LobbyServer/Event/MatchEvent.cs`, `MatchEventManager.cs` | Two fixed teams. States: Pending → Active → Starting → InProgress → Completed / Cancelled. Multi-match, forced groups, captains and characters, preselected map, Elo skipped. Activation blocks every event player with `Games \| GroupManagement` through master's `GameTypeAvailabilityManager`. Superseded by `master`'s (P3a); drop the branch's when rebasing, and port only what the later parts add to it. |
 | Per-player blocks (admin) | `TournamentAdminController` (`GameTypeBlocks` endpoints), `evos.admin/src/components/controls/GameTypeBlocks.tsx` | List, add and remove a player's blocks from the admin API and the profile page. Superseded by `master`'s (P1); drop them when porting. |
 | Service API | `LobbyServer2/ApiServer/ServiceApiServer.cs`, `ServiceController.cs`, `ServiceApiAuthMiddleware.cs`, `ServiceTokenController.cs` | New API on port 3003 for external tournament software. OpenAPI + Scalar docs. Admin-issued, revocable, self-renewing JWT service tokens. |
 | Service tokens | `EvoS.Framework/Auth/EvosAuth.cs`, `EvoS.Framework/DataAccess/Daos/ServiceTokenDao.cs` + Mongo/Mock DAOs | Per-token secret combined with `ServiceApiKey`, HS512. |
@@ -43,8 +43,8 @@ git log --oneline master..tournaments
 | Lobby changes | `LobbyServerProtocol.cs`, `IClientConnection.cs`, `StoreModule.cs`, `GameLifecycleModule.cs`, `GameModeManager.cs`, `LoginManager.cs` | `OnLobbyReady` / `SetLobbyReady`, set from `StoreModule`'s `PricesRequest` handler (superseded by `master`'s P2; drop them when porting); `HandlePreviousGameInfoRequest` answers empty when the connection already has a game (D9); `GameType.Solo` in the queue status (on `master` with P1); `tournament` is a banned username (S5). |
 | Startup | `CentralServer.cs`, `LobbyServices.cs` | `Initialize` for the three managers, the service API server, the two new DAOs in the container. |
 | Admin API | `LobbyServer2/ApiServer/TournamentAdminController.cs`, `AdminApiServer.cs` | Endpoints for events, prompts, pick/ban sessions, blocks, tournament, service tokens. |
-| Admin UI | `evos.admin/src/components/pages/DebugPage.tsx`, `ServiceTokensPage.tsx`, `controls/GameTypeBlocks.tsx`, `PlayerPicker.tsx`, `CharacterPicker.tsx`, `lib/Evos.ts` | Service tokens page, expanded debug page, block controls on the profile page. TypeScript 4.9 → 5.9. |
-| Tests | `Tests/MatchEventManagerTest.cs`, `Tests/DataAccess/ConfirmationPromptMongoDaoTest.cs`, `Tests/ServiceApiAuthMiddlewareTest.cs` | `StartMatch` refusing while a player is in a game (3 tests), the prompt DAO (3), two auth-middleware cases. The new static fields are allowlisted in `StaticStateRatchetTest`. |
+| Admin UI | `evos.admin/src/components/pages/DebugPage.tsx`, `ServiceTokensPage.tsx`, `controls/GameTypeBlocks.tsx`, `PlayerPicker.tsx`, `CharacterPicker.tsx`, `lib/Evos.ts` | Service tokens page, expanded debug page, block controls on the profile page. TypeScript 4.9 → 5.9. The events part of the debug page and the two pickers are superseded by `master`'s Events page and pickers (P3a). |
+| Tests | `Tests/MatchEventManagerTest.cs`, `Tests/DataAccess/ConfirmationPromptMongoDaoTest.cs`, `Tests/ServiceApiAuthMiddlewareTest.cs` | `StartMatch` refusing while a player is in a game (3 tests; superseded by `master`'s `MatchEventManagerTest`), the prompt DAO (3), two auth-middleware cases. The new static fields are allowlisted in `StaticStateRatchetTest`. |
 
 New config: `ServiceApiKey`, `ServiceApiPort` (3003), `ServiceTokenLifetimeDays` (365) in `EvosConfiguration`; `ConfirmationPromptNextDelay` (5 s) in `LobbyConfiguration`. An empty `ServiceApiKey` disables the service API (`ApiServer.Init` returns null).
 
@@ -52,7 +52,7 @@ New config: `ServiceApiKey`, `ServiceApiPort` (3003), `ServiceTokenLifetimeDays`
 
 The branch's features move to `master` one part at a time, each completed and fixed on the way. The table above lists code areas; the parts below are features. Each part is a vertical slice: its manager, data access, admin endpoints, admin UI page, service API endpoints, tests and docs. Parts are numbered P1–P8 so that they do not clash with finding IDs.
 
-Already on `master`: the per-player blocks, their enforcement and their admin controls (P1), the lobby-ready signal (P2), `MatchParameters` (`SkipEloUpdate`, `PreselectedMap`), `Game.OnGameFinished`, the characters a match starts with, `MatchmakingQueue.FindAsymmetricDescriptor`, the chat bot plumbing (`ChatManager.RegisterWhisperHandler`, `SendSystemWhisper`, `BotHandlePrefix`), and the `Maps` bot with an admin start endpoint (`AdminController`).
+Already on `master`: the per-player blocks, their enforcement and their admin controls (P1), the lobby-ready signal (P2), match events run from the admin panel (P3a), `MatchParameters` (`SkipEloUpdate`, `PreselectedMap`), `Game.OnGameFinished`, the characters a match starts with, `MatchmakingQueue.FindAsymmetricDescriptor`, the chat bot plumbing (`ChatManager.RegisterWhisperHandler`, `SendSystemWhisper`, `BotHandlePrefix`), and the `Maps` bot with an admin start endpoint (`AdminController`).
 
 ### The parts
 
@@ -62,13 +62,19 @@ Already on `master`: the per-player blocks, their enforcement and their admin co
 
 **P3. Match events.** The core, in three steps.
 
-- **P3a. Events run from the admin panel:** `MatchEvent`, `MatchEventManager`, the admin event endpoints, an Events page, `PlayerPicker` and `CharacterPicker`.
-  - Depends on: P2 (regrouping a player after login: `MatchEventManager.OnEventPlayerReconnected` listens to `ISessionRegistry.OnSessionReady`).
-  - Fix on the way: D1 (state machine), D3 to D6, D8, D10, L1, L5, L10 (dedicated sub types), the L8 UI bugs, tests for the state machine.
-  - Decide: design questions 1 and 4.
-  - On its own: admins can run matches between fixed teams by hand.
-- **P3b. Automatic reconnect into a running event game (D9):** depends on P3a. It includes the guard in `GameLifecycleModule.HandlePreviousGameInfoRequest`, which came in `528bdc2` ("Tweak reconnection to an event match"). First check whether the normal reconnect already works for event games; if it does, P3b is optional.
-- **P3c. Events in the service API:** the event endpoints and the result webhook. Depends on P3a, P4 and P5. Also covers webhooks for admin-created events and a result for a crashed game (D8).
+- **P3a. Events run from the admin panel.** Done: on `master` as `MatchEventManager` (an instance in the container), `MatchEventController` and the admin page's Events with its `PlayerPicker` and `CharacterPicker` (knowledge-base doc 05, "Match events", and doc 09), rewritten rather than ported. How it differs from the branch:
+  - Every operation is checked against the event's state under one lock (Starting is gone); each event blocks from a source of its own, and finishing one leaves a newer event's players alone.
+  - Events are PvP only, on a base sub type of the PvP queue; the request is validated (L1), and characters are taken only by their exact names.
+  - `StartMatch` answers once the game has taken the players in (`IMatchmakingManager.StartGame`, which returns the game), and refuses at once for a player offline or in a game, a map not of the sub type's pool, no free game server, or a match called off as it starts. A later failure shows in the event: each match ends with an outcome, a crashed game's and a dodge's included.
+  - Cancel ends a running match with no result; Complete is refused while a match runs.
+  - A team's group is formed when its first player logs in, if none was online at activation (D10).
+  - The characters an event gives are saved to the players' accounts at activation and at each start (L5); a player given none plays their selection.
+  - Unrated games are recorded in the match history as `Unrated:<sub type>` (`MatchEntry.UnratedSubType`), which no Elo confidence looks up, instead of dedicated sub types (L10).
+  - Finished events are listed for a day, then dropped.
+  - The manager's refusals are kinds of their own (`MatchEventError`), answered 400, 404 or 409 with the kind in the body.
+  - Left open: B9, "Match events", in `docs/knowledge-base/12-design-assessment.md`.
+- **P3b. Automatic reconnect into a running event game (D9).** It includes the guard in `GameLifecycleModule.HandlePreviousGameInfoRequest`, which came in `528bdc2` ("Tweak reconnection to an event match"). First check whether the normal reconnect already works for event games; if it does, P3b is optional.
+- **P3c. Events in the service API:** the event endpoints and the result webhook. Depends on P4 and P5. The webhook goes out for every end of a match (`EventMatchOutcome`), and for admin-created events too.
 
 **P4. Service API foundation.** Service tokens (`ServiceTokenDao` + Mongo/Mock, `EvosAuth`, admin create/list/revoke, renew, `ServiceTokensPage`), `ServiceApiServer` with its auth middleware and OpenAPI/Scalar docs, and the read-only endpoints (lobby status, player lookups).
 
@@ -118,9 +124,9 @@ The left half (P1, P2, P3a, P6a, P7a) works from the admin panel alone. The righ
 
 ### Order
 
-P1 (done) → P2 (done) → P3a → P4 → P5 → P3c → P6 → P7b → P8. P7a can land at any point, and P3b when it is needed.
+P1 (done) → P2 (done) → P3a (done) → P4 → P5 → P3c → P6 → P7b → P8. P7a can land at any point, and P3b when it is needed.
 
-P3a comes early because it holds the main feature and most of the defects. P4 and P5 come before the first service API feature. P8 is last because it depends most on external software and has the most open design. If driving the lobby from external software is the near-term goal, P4 and P5 move to the front; the rest of the order stays.
+P4 and P5 come before the first service API feature. P8 is last because it depends most on external software and has the most open design. If driving the lobby from external software is the near-term goal, P4 and P5 move to the front; the rest of the order stays.
 
 ### Rules for every part
 
@@ -128,57 +134,15 @@ P3a comes early because it holds the main feature and most of the defects. P4 an
 - **Inert unless configured or used**, as decision 8 in doc 12 requires.
 - **New managers are instance classes in the container**, not static classes with `Initialize`, so `StaticStateRatchetTest` gets no new allowlist entries.
 - **Untangle the shared code while splitting:**
-  - `ServiceController` borrows `TournamentAdminController`'s event models and `ParseEventTeam`.
+  - `ServiceController` borrows `TournamentAdminController`'s event models and `ParseEventTeam`. On `master` the event models and parsing are `MatchEventController`'s; the service API's events (P3c) take them from there or have their own, by choice.
   - The prompt endpoints reuse the pick/ban response type.
   - `ServiceApiServer` maps every route in one method; each feature registers its own.
   - `DebugPage.tsx` holds events, prompts, pick/ban and the tournament in one page; each part brings its own page and its own functions in `Evos.ts`.
-  - `MatchEventManager.EnforceCharacter` reads the database through `DB.Get()`.
 - **The TypeScript 4.9 → 5.9 upgrade (L8)** is needed by no feature. Land it alone with a clean `npm install` check, or drop it.
 - **After each part lands**, rebase `tournaments` onto `master` with `--onto` and drop what merged, so that the branch shrinks to what is left.
+  - Except from P3a to P3c: the branch stays on `506d750` (P2) until P3c lands. Its service API event endpoints (`ServiceController`, with the result webhook) use its own `MatchEventManager`, which `master`'s replaces, and they are what P3c ports from. The rebase after P3c drops all of the branch's event code at once: the manager, the admin and service endpoints, the events part of `DebugPage.tsx`, the pickers, the `Evos.ts` event functions and `MatchEventManagerTest`. Until then the branch keeps the event code with the defects P3a fixed on `master`, and P4 and P5 are ported from it as it is.
 
 ## Definite bugs
-
-### D1. Event operations have no state checks (Confirmed)
-
-File: `MatchEventManager.cs`. `ActivateEvent`, `StartMatch`, `CompleteEvent`, `CancelEvent` run in any state. Only the admin UI hides the buttons; the service API does not.
-
-Consequences:
-
-- Completing or cancelling an already finished event calls `RemoveEventPlayers` again. That removes each player's `PlayerToEvent` entry and their `"MatchEvent"` block, even when the player is now in a newer event. The block source `QueueBlockSource` is the same constant for every event, and `PlayerToEvent.TryRemove(accountId, out _)` does not check which event owns the entry.
-- A repeated `CompleteEvent` fires the completion webhook again (`InvokeMatchResultCallback(matchEvent, null)`).
-- `StartMatch` refuses while any event player is in a game (D5), which covers a running match. It does not cover a second call made while the first is still `Starting`, before the game takes the players in, and two concurrent calls can both pass the check.
-- `StartMatch` on a Pending, Completed or Cancelled event starts a game with no blocks in place.
-- `ActivateEvent` on a finished event re-blocks players who are no longer mapped to it; nothing lifts those blocks except another cancel.
-
-Suggested fix:
-
-- Make the transitions explicit and guarded under one lock per event: Activate only from Pending; Start only from Active; Complete from Active (decide about InProgress); Cancel from any non-terminal state.
-- Return a result from each method so the controllers can answer 409 on an illegal transition. `TournamentAdminController` and `ServiceController` answer 200 for activate, complete and cancel; `/start` answers 409 only when a player is in a game.
-- In `RemoveEventPlayers`, remove the mapping only if it points at this event (`TryRemove(KeyValuePair)`), and use a per-event block source such as `MatchEvent:{eventId}`.
-
-### D3. `CancelEvent` does not stop the match (Confirmed)
-
-The service API description says cancel "stops any in-progress match". The code only unsubscribes `OnGameEnded` and nulls `CurrentGame`; the game keeps running. Either terminate the game or correct the description in `ServiceApiServer.cs`.
-
-Related: `CompleteEvent` while InProgress leaves `CurrentGame` set and the `OnGameFinished` handler subscribed.
-
-### D4. `StartMatch` reports no failure (Confirmed)
-
-`MatchEventManager.StartMatch` returns `Task` with no result. When there is no free server (`IGameRegistry.CreatePvpGame` returns null), a player is offline (`Game.FillTeam` → `CancelMatch` → false), or the match is cancelled in the draft, the event reverts to Active with only a log line and the HTTP call answers 200. Only a player already in a game gets a 409 (D5).
-
-The call also awaits `PvpGame.StartGameAsync`, which runs through the freelancer-select and loadout-select phases. The event stays `Starting` for that whole time and the HTTP request blocks. The service API description understates it as "several seconds".
-
-Suggested fix: return a success/failure reason and map it to a non-200 status. Consider answering once the game is created and letting callers poll state. Subscribing to `Game.OnGameFinished` that early is safe: it is raised once for every end of a PvP game, with no summary for a match cancelled in the draft or for the lobby shutting down, and `MatchEventManager.OnGameEnded` then reverts the event to Active.
-
-### D5. `StartMatch` finds its game by lookup (Confirmed by reading; not run)
-
-After `StartGameAsync` returns, `StartMatch` looks the game up with `IGameRegistry.GetGameWithPlayer` for each event player in turn and takes the first hit. Have `StartGameAsync` return the created game instead. Concurrent starts: D1.
-
-Keep the in-game check when changing this. A block leaves a player in a game they are already in, by design (knowledge-base doc 05, "Per-player blocks"), so `StartMatch` refuses while any event player is in a game (online: their connection's game, the draft included; offline: a launched game that lists them). It throws `InvalidOperationException` with their handles before the state changes, and both `/start` endpoints answer 409 with it. Covered by `MatchEventManagerTest`. A queued group needs nothing from the branch: on `master`, a `Games` block takes it out of the queue.
-
-### D6. The preselected map is not validated (Confirmed)
-
-`PvpGame.StartGameAsync` logs a warning when `PreselectedMap` is not in the sub-type pool and then uses it anyway; its comment says the caller validates, and neither caller does. Any string from the `/start` body reaches the game server. Validate in both `StartEventMatch` handlers (at least against `Maps.GetMapName`, ideally against the sub-type pool) and return 400.
 
 ### D7. Registration tells the captain "You are registered" unconditionally (Confirmed)
 
@@ -186,48 +150,23 @@ Keep the in-game check when changing this. A block leaves a player in a game the
 
 Suggested fix: await the webhook and report the outcome. Refuse to open registration, or warn in the admin UI, when no webhook URL is configured.
 
-### D8. Abrupt game end produces no result callback (Confirmed)
-
-`MatchEventManager.OnGameEnded` adds to `MatchHistory` and fires the webhook only when `game.GameSummary != null`. A crashed game silently reverts the event to Active. Fire a callback with a null or "aborted" result so the external service knows.
-
-Also fix the typo in `CancelEvent`: "event nas been canceled".
-
 ### D9. Reconnect into an event game is not implemented (Confirmed)
 
-The class doc on `MatchEventManager` says InProgress players "are AUTOMATICALLY re-joined to their team group and reconnected to the running game". The reconnect block in `OnEventPlayerReconnected` is commented out with "TODO doesn't work - client gets stuck in reconnecting". Only the group re-join happens.
+The class doc on the branch's `MatchEventManager` says InProgress players "are AUTOMATICALLY re-joined to their team group and reconnected to the running game". The reconnect block in `OnEventPlayerReconnected` is commented out with "TODO doesn't work - client gets stuck in reconnecting". Only the group re-join happens. On `master`, the manager puts a player who logs in during a match back in their team's group and does nothing more; whether the usual reconnect works for an event's game is not checked (P3b).
 
 Context that may help: `GameLifecycleModule.HandlePreviousGameInfoRequest` on this branch returns an empty response when `CurrentGame != null`. The memory notes for this repo also describe a stale UNet owner netId problem after aborted reconnects; read those before touching reconnect logic.
 
-### D10. No group is formed if the whole team was offline at activation (Confirmed)
-
-`FormTeamGroup` returns early when no team member is online, leaving `TeamAGroupId` / `TeamBGroupId` at -1. `OnEventPlayerReconnected` only joins a group when `groupExists`. Players who log in later stay solo until `StartMatch` calls `FormTeamGroup` again. Call `FormTeamGroup` from the reconnect handler when the group does not exist.
-
 ## Likely bugs and robustness
-
-### L1. Event input validation (Confirmed gaps)
-
-`TournamentAdminController.ParseEventTeam` (shared with the service API) and both `CreateEvent` handlers:
-
-- `Enum.TryParse` accepts numeric strings and meta values for characters and game type (`"999"`, `None`, `PunchingDummy`, `TestFreelancer1`). Use `Enum.IsDefined` plus a deny-list; the admin UI's `CharacterPicker.META_VALUES` has such a list.
-- No check for the same player twice in a team or on both teams. The conflict check in `MatchEventManager.CreateEvent` only looks at players already in other events.
-- No check for empty teams, or for team size against the sub-type.
-- `FormTeamGroup` ignores a failed `JoinGroup` when the team is larger than `LobbyConfiguration.GetMaxGroupSize()`.
-
-Note that `MatchPlayerData.NumControlledCharacters` is `SelectedCharacters.Count`, so the number of characters supplied per player drives the asymmetric sub-type selection in `AssignAsymmetricSubTypes`.
 
 ### L2. Events and blocks are in memory only (Confirmed)
 
-`Events`, `PlayerToEvent` and the `OnMatchResult` webhook closures are static dictionaries in `MatchEventManager`, and master's `GameTypeAvailabilityManager` keeps its blocks in memory too. A lobby restart loses events, match history, webhook callbacks and admin-created blocks. `Events` is never pruned, so `ListEvents` grows without bound.
+`master`'s `MatchEventManager` keeps its events in memory, as `GameTypeAvailabilityManager` keeps its blocks, and the branch adds the `OnMatchResult` webhook closures. A lobby restart loses events, their matches, webhook callbacks and admin-created blocks. A finished event is dropped a day after it finished.
 
-Decided: in memory is acceptable for now. Persisting events, and with them blocks, is a feature for later. Pruning `Events` is still needed.
+Decided: in memory is acceptable for now. Persisting events, and with them blocks, is a feature for later.
 
 ### L3. Map pick/ban sessions never time out (Confirmed)
 
 `MapPickBanSession.Start` throws when either captain has an active session. An abandoned session blocks both captains until an admin or the service aborts it. Add a timeout, or abort on captain disconnect.
-
-### L5. `EnforceCharacter` only notifies the client (Confirmed)
-
-It sends `ForcedCharacterChangeFromServerNotification` and does not update the account's `LastCharacter`. Secondary characters are not enforced (TODO in code). The game itself does use the event's characters, through `Game.FillTeam` → `LobbyServerPlayerInfo.Of(account, characterType)` and the `AddBot` override.
 
 ### L7. Token renewal is not atomic (Likely)
 
@@ -235,21 +174,13 @@ It sends `ForcedCharacterChangeFromServerNotification` and does not update the a
 
 ### L8. Admin UI
 
-- `DebugPage.tsx` `GAME_TYPES` offers `Casual`, which is not in `GameModeManager.GetGameTypeAvailabilities()` and gets a 400.
-- `handleStart` sets the row to `Starting` only after the long start call returns, so the displayed state is stale until the next 10 s poll.
-- `typescript ^5.9.3` with `react-scripts ^5.0.1` (peer range `^3.2.1 || ^4`) will probably break a clean `npm install` without `--legacy-peer-deps`. **Unverified**: not run.
+`typescript ^5.9.3` with `react-scripts ^5.0.1` (peer range `^3.2.1 || ^4`) will probably break a clean `npm install` without `--legacy-peer-deps`. **Unverified**: not run.
 
 ### L9. Other small items
 
 - `TournamentAdminController.CreateConfirmationPrompt` returns `MapPickBanStartResponse`; `ServiceApiServer` declares `Produces<ServiceController.StartMapPickBanResponse>` for the confirmation endpoint. Cosmetic, but it shows in the OpenAPI spec.
 - `TournamentRegistrationSession` uses the tournament snapshot taken at session start, including its webhook URL.
 - `FriendManager.GetFriendList` with `LobbyConfiguration.AllOnlineAreFriends = true` (the default) means "friends" in the registration bot is everyone online.
-
-### L10. Event matches count for Elo confidence (Confirmed)
-
-`SkipEloUpdate` skips the Elo update, the confidence update included, but the match is recorded in the match history like any other, as the sub type `TournamentAdminController.ResolveGameSubType` takes from the queue's (the first by default). `Elo.UpdateConfidence` tells a key's matches by game type, sub type and the number of characters controlled, so an event match counts as one of that sub type's: a recent one keeps the player's confidence from decaying (arguably right: they are playing that mode), and k of them bring the next upgrade k rated games earlier. Confidence only scales how much a rating moves, by at most one level per rated game.
-
-The history entry cannot cheaply say that a game was unrated: `PersistedCharacterMatchData` is part of the client protocol, and a flag on the database wrapper (`MatchHistoryDao.MatchEntry`) would need a lookup of its own in the Mongo, cached and mock DAOs. Suggested instead: **events play on dedicated sub types**, clones of a queue sub type under a name of their own that no queue lists. The confidence filter then skips them with no change, and the match history and stats tell event games apart. No queue matches them and their Elo is skipped, so they need no matchmaking config. To check: how the client shows a sub type name it has no localization for (match history, the game's screens).
 
 ## Security
 
@@ -314,8 +245,8 @@ Per-token random secret combined with the server key; HS512 only; issuer, audien
 - Confirmation prompts have no expiry.
 - Activation announcements through MOTD / popup are commented out in `ActivateEvent` (`PopupSeen` on `MatchEvent` is unused).
 - Admin-created events cannot have a webhook: `TournamentAdminController.CreateEvent` ignores `CreateEventModel.webhookUrl`.
-- Tests cover `StartMatch` refusing while a player is in a game, the prompt DAO and two auth-middleware cases; master's `GameTypeAvailabilityManagerTest` covers the blocks and `GameTypeBlockControllerTest` their admin endpoints. Nothing covers the event state transitions or the three bots.
-- The branch has no docs. Knowledge-base doc 05 on `master` describes the per-player blocks; events, the bots and the service API need an entry in `docs/knowledge-base/` once the design settles.
+- The branch's tests cover the prompt DAO and two auth-middleware cases. On `master`, `GameTypeAvailabilityManagerTest` and `GameTypeBlockControllerTest` cover the blocks, and `MatchEventManagerTest` and `MatchEventControllerTest` the events. Nothing covers the three bots.
+- The branch has no docs. Knowledge-base doc 05 on `master` describes the per-player blocks and match events; the bots and the service API need an entry in `docs/knowledge-base/` once the design settles.
 
 ## Things checked and found fine
 
@@ -324,8 +255,8 @@ Do not re-investigate these unless the code has changed.
 - `GameTypeAvailabilityManager.BuildQueueStatus` sets `IsActive` on the objects from `GameModeManager.GetGameTypeAvailabilities()`. That method builds fresh `GameTypeAvailability` objects on every call, so one player's block does not leak to others. The `SubTypes` lists are shared but not mutated there.
 - `Game.FillTeam` indexing `playerData.SelectedCharacters[i+1]` is in range because `NumControlledCharacters` is `SelectedCharacters.Count`.
 - For queue games, `Matchmaker.Team` builds `SelectedCharacters` from the account at match time (`GetLastCharacters`, padded with `PendingWillFill`), and `Game.FillTeam` takes a character for a proxy only if it is playable (`FillTeamTest`). Queue players get neither stale picks nor `PendingWillFill` proxies.
-- `MatchmakingQueue` shuffles the teams before calling `StartGameAsync`, which does not shuffle; the event manager calls it directly, so its captain order is kept.
-- `Game` skips `MatchmakingManager.OnGameEnded` when `SkipEloUpdate` is set, and that call only updates Elo (`MatchmakingQueue.OnGameEnded` → `Elo.OnGameEnded`), so nothing else is skipped. The match history still records the game (L10).
+- `MatchmakingQueue` shuffles the teams before calling `StartGameAsync`, which does not shuffle; the event manager calls it (on `master`, `StartGame`) directly, so its captain order is kept.
+- `Game` skips `MatchmakingManager.OnGameEnded` when `SkipEloUpdate` is set, and that call only updates Elo (`MatchmakingQueue.OnGameEnded` → `Elo.OnGameEnded`), so nothing else is skipped. The match history still records the game, on `master` as an unrated one.
 - The JWT `nameid` lookup in `ServiceApiAuthMiddleware` matches how `ClaimTypes.NameIdentifier` is written (covered by `ServiceApiAuthMiddlewareTest`).
 - `AdminController.ValidateAdmin`, which `TournamentAdminController` uses, only checks that name and account id claims exist, so it works on the `api_readonly` tournament route.
 - `MapPickBanSession.Start` already rejects identical captains, pool size other than 7, duplicate maps, and pick counts other than 1, 3 or 5.
@@ -337,10 +268,10 @@ Do not re-investigate these unless the code has changed.
 - **Tests**: the known flaky tests in this suite have been fixed, so treat any failure as a real regression. `Tests/Lib/RecordingClientConnection.cs` is the fake connection; on `master` its `SetLobbyReady` records how many messages had been sent by then (`LobbyReadySentCounts`), and the branch's `OnLobbyReady` is not needed. `TestLobby.LogIn` makes the connection ready, as a login does.
 - **Review workflow**: the repo owner prefers multi-part changes one small chunk at a time, committing between chunks, with real design choices raised up front. Do not commit or push without being asked.
 - **Design questions to raise before coding**:
-  1. Should Complete be allowed while a match is in progress, and should Cancel terminate the game?
+  1. Should Complete be allowed while a match is in progress, and should Cancel terminate the game? Decided (P3a): Complete is refused while a match is played; Cancel ends the game with no result.
   2. Should events and blocks be persisted (L2), or is in-memory acceptable for now? Decided: in memory for now; persistence is a feature for later.
   3. Webhook policy: allow-list per deployment, per token, or none (S1), and whether to sign payloads (S2).
-  4. Should `StartMatch` stay blocking, or return once the game is created (D4)?
+  4. Should `StartMatch` stay blocking, or return once the game is created? Decided (P3a): it answers once the game has taken the players in, refusing at once whatever is known then; a later failure shows in the event's matches, and a callback or polling comes with P3c.
   5. What should signal "lobby ready" instead of `PricesRequest` (L4)? Decided: the lobby, once `LoginModule` has sent `LobbyServerReadyNotification` (P2).
   6. Which comes first: events run from the admin panel, or driving the lobby from external software? It decides where P4 and P5 go in the merge order.
   7. Should the lobby store tournament registrations itself (P8)?

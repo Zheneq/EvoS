@@ -9,7 +9,7 @@ Elo, and apply queue penalties (dodging, leaving) and priorities.
 
 | Class | Location | Notes                                                                                                                                                                                                                                                                        |
 |-------|----------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `MatchmakingManager` | `Matchmaking/MatchmakingManager.cs` | Instance behind `IMatchmakingManager`: queue map (`Coop`, `PvP` active; Ranked/Custom commented out; Practice is a solo game, see doc 04), add/remove group, `StartGameAsync` (through `IGameRegistry.CreatePvpGame`), global `Enabled` flag. Owns sub-type mask reconciliation (`UpdateSelectedSubTypes`: the leader's requested mask for the group's game type, kept by the group manager, filtered by what the group can queue for in that game type, into `GroupInfo.SubTypeMask`, outside the group lock; skipped while the leader is offline; the refresh after a change goes through the notifier). Takes the session and group registries, the penalty manager, the per-player blocks (`GameTypeAvailabilityManager`), the priority manager, the game registry, the server pool, the notifier, the account and match history DAOs and a `TimeProvider`; the priority manager, the server pool, the DAOs and the clock only to pass on to the queues it creates, for which it is the `IQueueHost`. Subscribes to `OnMembersChanged` (a group whose members or leader changed leaves the queue), `OnGameTypeChanged` (the group's sub types are filtered again), `QueueBlockApplied` and `GamesBlocked` (the blocked player's group leaves the queue). Static forwarders (`GetQueue`, `Enabled`, `OnGameEnded`) remain for `Game`, `GameModeManager`, `DiscordBotWrapper` and `AdminController` |
+| `MatchmakingManager` | `Matchmaking/MatchmakingManager.cs` | Instance behind `IMatchmakingManager`: queue map (`Coop`, `PvP` active; Ranked/Custom commented out; Practice is a solo game, see doc 04), add/remove group, `StartGameAsync` and `StartGame` (through `IGameRegistry.CreatePvpGame`), global `Enabled` flag. Owns sub-type mask reconciliation (`UpdateSelectedSubTypes`: the leader's requested mask for the group's game type, kept by the group manager, filtered by what the group can queue for in that game type, into `GroupInfo.SubTypeMask`, outside the group lock; skipped while the leader is offline; the refresh after a change goes through the notifier). Takes the session and group registries, the penalty manager, the per-player blocks (`GameTypeAvailabilityManager`), the priority manager, the game registry, the server pool, the notifier, the account and match history DAOs and a `TimeProvider`; the priority manager, the server pool, the DAOs and the clock only to pass on to the queues it creates, for which it is the `IQueueHost`. Subscribes to `OnMembersChanged` (a group whose members or leader changed leaves the queue), `OnGameTypeChanged` (the group's sub types are filtered again), `QueueBlockApplied` and `GamesBlocked` (the blocked player's group leaves the queue). Static forwarders (`GetQueue`, `Enabled`, `OnGameEnded`) remain for `Game`, `GameModeManager`, `DiscordBotWrapper` and `AdminController` |
 | `MatchmakingService` | `Matchmaking/MatchmakingService.cs` | Hosted `PeriodicService` calling `IMatchmakingManager.Update()` every 20 s (doc 01)                                                                                                                                                                                                               |
 | `MatchmakingQueue` | `Matchmaking/MatchmakingQueue.cs` | Per-game-type queue: queued groups w/ timestamps, sub-type mask handling, asymmetric sub-types (e.g. one player controlling 3 characters while others control one each), config hot-reload, match scoring across sub-types, queue-status notifications to clients. Built only by `MatchmakingManager` (internal constructor: game type, ranked flag, `IQueueHost`, group registry, server pool, priority manager, notifier, DAOs, `TimeProvider`). Static on purpose: `SelectMap` (also used by `PvpGame`), the Prometheus metrics, sub type loading through `GameModeManager`, configuration getters |
 | `IQueueHost` | `Matchmaking/IQueueHost.cs` | Internal. What a queue needs from the manager that owns it: `Enabled`, `StartGameAsync`, `IsBlockedFromMatch` (blocked from games or queue-blocked, checked before a match is taken from the queue), `UpdateSelectedSubTypes`, `OnGroupLeftQueue`. Replaces the queue's calls to its parent's statics |
@@ -18,6 +18,7 @@ Elo, and apply queue penalties (dodging, leaving) and priorities.
 | `Elo` | `Matchmaking/Elo.cs` | Static, but parameterized with `IAccountProvider`/`IMatchHistoryProvider`/`IAccountUpdater` delegates (`EvoS.Framework/DataAccess/EvosDelegates.cs`) — testable                                                                                                              |
 | `QueuePenaltyManager` | `Matchmaking/QueuePenaltyManager.cs` | Leave/dodge penalties and pardons (see [Queue penalties](#queue-penalties)), persisted in account admin component; raises `OnPenalty`/`OnPardon` for the Discord audit (`DiscordManager.Start` receives the container's instance) and `QueueBlockApplied`, on which `MatchmakingManager` removes the player's group from the queue. Instance behind `IQueuePenaltyManager` on an injected `TimeProvider`; static forwarders remain for `Game` and `AdminController` |
 | `QueuePriorityManager` | `Matchmaking/QueuePriorityManager.cs` | Priority windows (e.g. compensating players whose match was dodged). Instance behind `IQueuePriorityManager` on an injected `TimeProvider`; the static `GrantCredit` forwarder remains for `Game` |
+| `MatchEventManager` | `Event/MatchEventManager.cs` | Match events: two fixed teams playing unrated matches started by an external service (in the future) or by an admin (see [Match events](#match-events)). Container singleton; its model is in `Event/MatchEvent.cs` |
 | `MatchmakingConfiguration` / `MatchmakingConfigBundle` | `Matchmaking/` | Per-sub-type tunables loaded from `LobbyServer2/Config/Matchmaking/PvP.json` (hot-reloadable)                                                                                                                                                                                |
 
 ## Flow
@@ -206,7 +207,7 @@ assigns asymmetric sub types itself.
 ## Per-player blocks
 
 `GameTypeAvailabilityManager` (`LobbyServer/GameMode`, a container singleton on an
-`IClientNotifier`) keeps blocks per player: each from a source (a tournament event, an admin)
+`IClientNotifier`) keeps blocks per player: each from a source (a match event, an admin)
 with a reason shown to the player and `DisableFlags`: `Games` (being in the queue, readying up
 outside a game, creating or joining any game; in the queue status every game type) and
 `GroupManagement`. A blocked player plays nothing, the tutorial included. A player is blocked from
@@ -236,8 +237,9 @@ groups are taken, which stops the match too, or after, which counts as a game th
 already in. The check needs no lock for that, so the accounts it reads are not read under one.
 The game has the player only once `PvpGame.StartGameAsync` gets to `JoinGame`. That runs on the
 matchmaking thread right after, with nothing awaited before it, but code that sets a block and
-then looks for the player's game can find neither the queue nor a game; on `tournaments`,
-`MatchEventManager` has to allow for it.
+then looks for the player's game can find neither the queue nor a game. `MatchEventManager` sets
+its blocks when an event is activated and looks for the players' games when an admin starts a
+match of it, later.
 
 By design, a block does not take a player out of a game they are already in. These all carry on:
 - a matchmade game in character select, the draft or in progress;
@@ -245,8 +247,8 @@ By design, a block does not take a player out of a game they are already in. The
   everyone in it is ready;
 - practice and the tutorial.
 
-Whoever sets the block handles a player who is busy. On `tournaments`,
-`MatchEventManager.StartMatch` refuses while a participant is in a game.
+Whoever sets the block handles a player who is busy: `MatchEventManager.StartMatch` refuses while
+a player of the event is in a game ("Match events").
 
 Who asks: `MatchmakingModule` (join queue, for every member of the group: a failed response
 with `GameModeUnavailable@Global` and a system message naming the blocked member; ready up
@@ -263,8 +265,8 @@ who sent the invite or request, who may have been blocked since; a refused accep
 invite or request up, so both players are told why it failed whichever of them is blocked;
 a leader may still kick a blocked member), and `LoginModule` (the queue status
 at login, `GetQueueStatus`). Admins set blocks through the admin API (`GameTypeBlockController`,
-doc 09) with `TryAddBlock` and `TryReplaceBlock`; on the `tournaments` branch, events set them
-with `Block`.
+doc 09) with `TryAddBlock` and `TryReplaceBlock`; match events set them with `Block`, from a
+source of each event's own.
 
 What the stock client makes of it: its play menu greys out Practice, Coop, PvP and Ranked from
 the queue status. With all of them grey it selects its hidden Solo button and looks Solo up in
@@ -275,6 +277,78 @@ leaves the client on a broken landing page (no `AllowRetry`; with it, the client
 every 5 s), which is accepted. Replays are played by the client alone and cannot be blocked
 from the lobby. The client changes that would close both gaps, and a Solo selection that
 outlives the block, are open issues in doc 12, B9 ("Per-player blocks").
+
+## Match events
+
+`MatchEventManager` (`LobbyServer/Event/`, a container singleton) runs matches between two fixed
+teams, started by hand from the admin API (`MatchEventController`, doc 09) and the admin page's
+Events (`/events`). Events are PvP only and kept in memory only, as blocks are: a lobby restart
+loses them. A finished event is listed for a day (`FinishedEventLifetime`) and then dropped,
+which is checked whenever events are read or changed.
+
+An event's states (`MatchEventState`). Every operation checks the event's state under the
+manager's one lock and does nothing if it does not allow it (`WrongState`):
+- `Pending`: created (`CreateEvent`). Its players are its own, and in no other event that has not
+  finished, but are held to nothing.
+- `Active`: `ActivateEvent`, from Pending. Each player gets a block from the event's own source
+  (`MatchEvent:{id}`; `Games` and `GroupManagement`), the characters the event gives them are
+  selected for them, and each team is put in a group its first player leads: the group the team
+  has or its first online player's, as long as no one from outside the team is in it, or else a
+  new one. A player of an Active
+  or InProgress event who logs in (`ISessionRegistry.OnSessionReady`) is put in their team's
+  group, which is formed then if none of the team was online, and its first player leads it once
+  they are in it.
+- `InProgress`: from `StartMatch` until the match is over, whichever way it ends; then Active
+  again.
+- `Completed` (`CompleteEvent`, from Active only) and `Cancelled` (`CancelEvent`, from any state
+  but these two; it ends a match being played with no result, `Game.AdminEndGame`). Both lift the
+  event's blocks and free its players for another event. A player is mapped to the one unfinished
+  event they are in, and finishing an event removes only the mappings to it. The team groups are
+  left as they are, for the players to leave.
+
+The players are told of the activation, the completion and the cancellation by system message.
+
+Creating one takes a name, a base sub type of the PvP queue (not an asymmetric one;
+`GetSubTypes` lists them with their teams' sizes, how many characters a player can be given and
+their active maps) and the two teams, the first player of each its captain. A player may be
+given characters, their own first and then the ones they control besides it, and plays the
+base's asymmetric sub type for that many (`MatchmakingQueue.FindAsymmetricDescriptor`); a player
+given none plays the character they have selected when a match starts. The request is refused
+(`InvalidRequest`) for no name, an unknown or asymmetric sub type, an empty team or one bigger
+than a group can be, an unknown account, a player in the event twice, a character that is not
+playable in PvP (`CharacterRules`; placeholders such as `PendingWillFill` included), a character
+twice in a team (the other team may have it), or a team whose characters do not fill the sub
+type's team (`TeamAHumanPlayers`, counted as `Game.FillTeam` counts them: one per player, or as
+many as they are given). A player in another event that has not finished is a
+`PlayerInAnotherEvent`.
+
+Selecting a player's characters, at activation and at each start: their account gets them as its
+last character and remote characters, saved, and the player is sent
+`ForcedCharacterChangeFromServerNotification` and `PlayerAccountDataUpdateNotification`, and their
+group a refresh. Nothing for a player who has them selected already or is given none.
+
+`StartMatch` refuses a map that is not an active one of the sub type's pool (`InvalidRequest`),
+a player who is offline (`PlayerOffline`) or in a game (`PlayerInGame`: their connection's game,
+the draft included, or one the game registry has them in; a block leaves a player in a game they
+are already in). It then selects the players' characters and calls `IMatchmakingManager.StartGame`
+(above) with the teams in the event's order, clones of the event's sub types (its own, which the
+game is played as, then the asymmetric ones its players play), `SkipEloUpdate` and the map.
+Refused if no game server is free (`NoGameServer`) or the game comes back called off
+(`MatchCalledOff`). It subscribes to the game's `OnGameFinished` before checking the latter, so
+that an end after the check reaches it, and answers once the game has taken the players in: the
+draft or the loadout selection goes on in the background.
+
+Each match is in the event's status (`Matches`): its game's process code, the map, when it
+started and ended, and while it is played its game's status, turn and score. Once it is over it
+has an outcome (`EventMatchOutcome`: a win, a tie, no result when the game server was lost or the
+game was ended with none, or called off before launch: a dodge, a player who left or went
+offline, a lost game server) and the score and turns from the game server's summary, or as last
+reported if there is none. Nothing calls back when a match ends; the admin page reads the events
+every 10 seconds. Reconnecting into an event's game is the usual reconnect, not checked for an
+event's game yet.
+
+The manager's refusals (`MatchEventError`) are kinds of their own; the admin API answers 400 for
+`InvalidRequest`, 404 for `NotFound` and 409 for the others (doc 09).
 
 ## Observations
 

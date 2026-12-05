@@ -19,7 +19,7 @@ refactoring roadmap.
 | [02 – Authentication & Directory](02-authentication-and-directory.md) | Login, registration, tickets | `EvoS.DirectoryServer`, `EvoS.Framework/Auth`, `EvoS.Framework/DataAccess/LoginManager.cs` |
 | [03 – Lobby & Sessions](03-lobby-and-sessions.md) | Client websocket protocol, session lifecycle | `LobbyServer2/LobbyServer` |
 | [04 – Game lifecycle](04-game-lifecycle.md) | Game servers, game orchestration | `LobbyServer2/BridgeServer`, `LobbyServer2/LobbyServer/CustomGames` |
-| [05 – Matchmaking](05-matchmaking.md) | Queues, matchmakers, Elo, penalties | `LobbyServer2/LobbyServer/Matchmaking` |
+| [05 – Matchmaking](05-matchmaking.md) | Queues, matchmakers, Elo, penalties, per-player blocks, match events | `LobbyServer2/LobbyServer/{Matchmaking,GameMode,Event}` |
 | [06 – Social systems](06-social-systems.md) | Groups, friends, chat, Discord | `LobbyServer2/LobbyServer/{Group,Friend,Chat,Discord}` |
 | [07 – Data access](07-data-access.md) | DAOs, MongoDB, caching, mocks | `EvoS.Framework/DataAccess` |
 | [08 – Framework & wire protocol](08-framework-and-protocol.md) | Serialization, message types, game data | `EvoS.Framework/{Network,GameData,Constants,Misc}` |

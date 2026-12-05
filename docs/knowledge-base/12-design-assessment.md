@@ -22,7 +22,7 @@ remaining steps (section E).
 | 4 – Split `Game` | 4a: the draft is a `DraftController` behind `IDraftHost` | 4b (next, E) – 4d |
 | 5 – Hygiene | `PatchAccountData` writes only on change | Everything else; the sub type catalog is pulled forward (E) |
 | 6 – Scenario tests | Not started | Everything; after 3f |
-| `tournaments` (decision 8) | A separate branch. Its plumbing is on master and does nothing there: `MatchParameters`, `Game.OnGameFinished` and `SkipEloUpdate`, the characters a match is started with, `ISessionRegistry.OnSessionStarted` and `OnSessionReady`, `GameTypeAvailabilityManager` and the module checks that ask it | Keep it rebased onto master; convert its managers on the branch; play a match and an event with a real client on both branches |
+| `tournaments` (decision 8) | A separate branch, ported to master by parts (`docs/tournaments-branch-review.md`). On master: the admin controls for blocks (P1), the lobby-ready signal (P2) and match events run from the admin panel (P3a; doc 05, "Match events"), with the plumbing they use (`MatchParameters`, `Game.OnGameFinished`, `GameTypeAvailabilityManager`, `ISessionRegistry.OnSessionReady`). `OnSessionStarted` has no listener on master | Rebase it onto master once P3c lands, not before: its service API's event endpoints, which P3c ports, use its own event manager; port the rest by parts; play an event's match with a real client |
 
 New features mostly come with tests, and the tests show where the seams are still
 missing: character selection, penalty and game-end tests subclass `PvpGame(null)` to reach
@@ -326,11 +326,10 @@ behaviour now, in docs 03–07); git history keeps the entry.
 
 #### Per-player blocks
 
-Admins set blocks through the admin API (`GameTypeBlockController`); on the `tournaments`
-branch, events set them too.
-See doc 05, "Per-player blocks". By design, a block does not take a player out of a game
-they are already in; whoever sets the block handles that (on `tournaments`,
-`MatchEventManager.StartMatch` refuses while a participant is in a game).
+Admins set blocks through the admin API (`GameTypeBlockController`); match events set them
+too. See doc 05, "Per-player blocks". By design, a block does not take a player out of a game
+they are already in; whoever sets the block handles that (`MatchEventManager.StartMatch`
+refuses while a player of the event is in a game).
 
 - **A blocked player can still start a custom game or the tutorial from the client, and a
   refused tutorial breaks the client** (client side; accepted for stock clients). Under
@@ -375,6 +374,21 @@ they are already in; whoever sets the block handles that (on `tournaments`,
   without those checks; one who joins after the constructor has the game as their current
   game without being on its team, and one who leaves is on the team without having joined
   it. Fix: read the members once and pass them to `CustomGameManager.CreateGame`.
+
+#### Match events
+
+See doc 05, "Match events".
+
+- **An event's characters can be pushed to a client that is still logging in** (minor). At
+  activation and at each start, `MatchEventManager.SelectCharacters` sends
+  `ForcedCharacterChangeFromServerNotification` to the player's connection if the session
+  registry has one, and it has one from `OnPlayerConnect` on, before
+  `LobbyServerReadyNotification`. The client sets its group info only on that notification,
+  and throws on a forced character change that comes before it (hc
+  `ClientGameManager.HandleForcedCharacterChangeFromServerNotification`). Only an activation or
+  a start in those few milliseconds of a player's login hits it, and the characters are saved
+  to the account, so the login shows them. Fix: send it only to a connection that is ready
+  (`SetLobbyReady`), as the group refresh waits for it.
 
 #### Games and the draft
 
@@ -471,6 +485,7 @@ Only features with a follow-up left.
 | Asymmetric sub types, Elo per role | `AsymmetricSubType`, `MatchmakingQueue`, `GameModeManager`, `Elo`, `MatchEntry.SubType` | OK; grew `MatchmakingQueue` and the end of the game | The sub type catalog and 4b (E) |
 | Queue penalties (leave time, pardons) | `QueuePenaltyManager` (an instance), state on `Game.PenalizedPlayers` | Well tested through `TestGame`; state lives in the wrong class | Stage 4c |
 | Admin panel | `AdminController` | Works; one large static class | Split by area when controllers move to DI (3e) |
+| Match events | `MatchEventManager` (a container singleton), `MatchEventController`, the admin page's Events | Good; in memory only, as blocks are (decided) | Check reconnecting into an event's game (P3b), the service API and a result callback (P3c); persisting events and blocks later (`docs/tournaments-branch-review.md`) |
 | Spectators | Custom games only (`Team.Spectator` slots) | Piecemeal: the end of the game, the draft and leaving a started custom game leave them out, rejoining does not (B9) | PvP spectators (e.g. tournament casters) need the changes doc 04, "Spectators", lists |
 
 ## E. Roadmap
@@ -498,10 +513,12 @@ Decisions (2026-11-13 to 2026-11-16):
    `GetPlayerGroup` stays, for states that should not happen; group moves are atomic with
    notifications sent afterwards, so that the fallback cannot run mid-move.
 8. **`tournaments` stays a separate branch.** Unfinished tournament features must not reach
-   prod with the refactoring. What it needs in shared files lands on master as plumbing that
-   does nothing until something calls it; the branch adds its own managers, is rebased after
-   each step (or a few), and its managers are converted to instance classes with tests
-   there. It no longer changes `Game`, `AdminController` or `GroupModule`; its shared-file
+   prod with the refactoring. Its features come to master in parts, each finished when it
+   lands: its findings fixed, its managers instance classes in the container, with tests and
+   docs (`docs/tournaments-branch-review.md`); the branch is rebased onto master after each,
+   except that after P3a it waits for P3c.
+   What else it needs in shared files lands on master as plumbing that does nothing until
+   something calls it. It no longer changes `Game`, `AdminController` or `GroupModule`; its shared-file
    changes are small (`GameModeManager`, `MapPickBanSession`, `LobbyServerProtocol`,
    `IClientConnection`, `CentralServer`, `LobbyServices`).
 9. **Testability target: every class can be built alone with fakes now; scenario tests
@@ -512,7 +529,8 @@ Decisions (2026-11-13 to 2026-11-16):
     differ in data only and become parameters of the factory.
 
 Order (revised 2026-12-03). Every step is one reviewable change with no behavior change
-unless stated; `tournaments` is rebased after each step or a few.
+unless stated; `tournaments` is rebased after each step or a few, except while it waits for
+P3c (decision 8).
 
 1. **4b, `MatchFinalizer`** (moved ahead of 3c items 6–8 and 3d). The end of the game took
    five fixes in four days (one for players stuck on the GG screen in production), each of

@@ -68,8 +68,8 @@ also outside the lock. The stock client counts itself logged in once it handles
 `LobbyServerReadyNotification` (it sets `ClientGameManager.IsReady` there) and handles messages
 in order, so what a listener sends reaches a logged-in client. `OnPlayerReady` does nothing for a
 connection that no longer holds the session (a newer login took it over; that login raises its
-own). Nothing on master listens to `OnSessionStarted` or `OnSessionReady`; the `tournaments`
-branch's managers are to (P3 and P6 in `docs/tournaments-branch-review.md`). A listener of
+own). `MatchEventManager` listens to `OnSessionReady`, to put a player of an event back in their
+team's group (doc 05, "Match events"); nothing on master listens to `OnSessionStarted`. A listener of
 `OnSessionEnded` that throws is logged and does not stop the teardown (the other listeners,
 `LastLogout`, closing a killed session's connection, the login that killed it): the session is
 gone by then. A listener of `OnSessionStarted` or `OnSessionReady` that throws is logged as

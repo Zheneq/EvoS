@@ -41,7 +41,8 @@ state, handle disconnect/reconnect/dodge, and finalize results (stats, Elo, Disc
 
 1. `MatchmakingManager.StartGameAsync` → `GameManager.CreatePvpGame` (reserves a server) →
    `PvpGame.StartGameAsync`, with optional `MatchParameters` (preselected map, no Elo
-   update; doc 05). A start flow that throws, this one or a custom game's
+   update; doc 05). `MatchmakingManager.StartGame` does the same without waiting, and returns
+   the game once it has taken the players in (doc 05). A start flow that throws, this one or a custom game's
    (`Game.RunStartFlow`), is logged and cancels the match, as `SoloGame.StartAsync` does;
    otherwise its players would stay in character select until they left.
 2. `FillTeam`: converts `MatchPlayerData` into `LobbyServerPlayerInfo`s, adds bots where
@@ -73,13 +74,14 @@ state, handle disconnect/reconnect/dodge, and finalize results (stats, Elo, Disc
    processes accolades/badges, then starts the results (`MatchResultsNotification`,
    `SendMatchResultsAfterGG`) on a timer: they go out when the GG window (`ServerGGTime`)
    ends, counted from the summary, however long what follows takes (the client gives up on
-   them 15 s after its GG-pack timer). Then it persists match history, updates Elo
+   them 15 s after its GG-pack timer). Then it persists match history (an unrated game,
+   `SkipEloUpdate`, as a sub type of its own, doc 07), updates Elo
    (`MatchmakingManager.OnGameEnded` →
    queue → `Elo`; skipped when `SkipEloUpdate` is set), raises `Game.OnGameFinished` (after the summary is set and Elo
    is updated, before the status becomes `Stopped`; each handler is called on its own
    (`Extensions.InvokeEach`), so a throwing one is logged and the other handlers and the
-   rest of the end still run; nothing on master subscribes (the `tournaments` branch does),
-   and the game factory step is meant to move the Elo update onto it, doc 12, 3d. It is raised once for
+   rest of the end still run; `MatchEventManager` subscribes to the games of its events (doc 05,
+   "Match events"), and the game factory step is meant to move the Elo update onto it, doc 12, 3d. It is raised once for
    every end of a game: here, and with no summary by a cancelled match (`CancelMatch`,
    `IsCancelled`) and by the lobby shutting down (`IGameRegistry.StopAllGames`, before the
    status becomes `Stopped`). A custom game that ends in its lobby (`Assembling`) does not
@@ -213,9 +215,9 @@ tournament casters, passed in `MatchParameters`) needs each of these changed:
   in the roster (`GetPlayers`). A spectator who is not ready holds the wait, and one with a
   character that is not playable gets a random one and "forced change" messages; spectators
   have to be created ready.
-- On the `tournaments` branch, `MatchEventManager.StartMatch` refuses team players who are in a
-  game, and would have to refuse spectators too: joining moves a connection out of its current
-  game (see "Creating a custom game"). `SkipEloUpdate` does not turn penalties off.
+- `MatchEventManager.StartMatch` refuses team players who are in a game (doc 05, "Match events"),
+  and would have to refuse spectators too: joining moves a connection out of its current game
+  (see "Creating a custom game"). `SkipEloUpdate` does not turn penalties off.
 
 `BuildGameInfo` counts spectators in `ActiveHumanPlayers` (cosmetic).
 
