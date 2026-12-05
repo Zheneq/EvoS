@@ -6,7 +6,7 @@ Handoff notes for an agent picking up the fixes. First written 2026-11-13; last 
 
 - Branch `tournaments` at `cce4d76`, 9 commits on `master` at `140ab80`. 53 files changed, +5,179 / -30 lines.
 - The branch's features are to be merged into `master` one part at a time, fixing the findings on the way; see "Merging into master".
-- The plumbing the branch needs in shared files is on `master`: `MatchParameters` (`SkipEloUpdate`, `PreselectedMap`), `Game.OnGameFinished`, the characters a match is started with, `ISessionRegistry.OnSessionStarted`, `ApiServer.ConfigureAuth`, `LobbyServerUtils.ExtractUsername`, `MatchmakingQueue.FindAsymmetricDescriptor`, and the per-player blocks (`GameTypeAvailabilityManager` in `LobbyServer2/LobbyServer/GameMode`, with the module checks).
+- The plumbing the branch needs in shared files is on `master`: `MatchParameters` (`SkipEloUpdate`, `PreselectedMap`), `Game.OnGameFinished`, the characters a match is started with, `ISessionRegistry.OnSessionStarted`, `ApiServer.ConfigureAuth`, `LobbyServerUtils.ExtractUsername`, `MatchmakingQueue.FindAsymmetricDescriptor`, and the per-player blocks (`GameTypeAvailabilityManager` in `LobbyServer2/LobbyServer/GameMode`, with the module checks) with their admin controls (P1).
 - The branch's managers are static classes that receive their dependencies through `Initialize(...)`, called from `CentralServer`. The admin endpoints are in `TournamentAdminController`.
 - Every finding below was checked against `cce4d76` on 2026-11-30 by reading the code. Nothing was built or run for that check.
 - Line numbers are omitted on purpose. Findings name the file and function; grep for the function.
@@ -33,14 +33,14 @@ git log --oneline master..tournaments
 | Area | Main files | Summary |
 |---|---|---|
 | Match events | `LobbyServer2/LobbyServer/Event/MatchEvent.cs`, `MatchEventManager.cs` | Two fixed teams. States: Pending → Active → Starting → InProgress → Completed / Cancelled. Multi-match, forced groups, captains and characters, preselected map, Elo skipped. Activation blocks every event player with `Games \| GroupManagement` through master's `GameTypeAvailabilityManager`. |
-| Per-player blocks (admin) | `TournamentAdminController` (`GameTypeBlocks` endpoints), `evos.admin/src/components/controls/GameTypeBlocks.tsx` | List, add and remove a player's blocks from the admin API and the profile page. The blocks and their enforcement are on `master`. |
+| Per-player blocks (admin) | `TournamentAdminController` (`GameTypeBlocks` endpoints), `evos.admin/src/components/controls/GameTypeBlocks.tsx` | List, add and remove a player's blocks from the admin API and the profile page. Superseded by `master`'s (P1); drop them when porting. |
 | Service API | `LobbyServer2/ApiServer/ServiceApiServer.cs`, `ServiceController.cs`, `ServiceApiAuthMiddleware.cs`, `ServiceTokenController.cs` | New API on port 3003 for external tournament software. OpenAPI + Scalar docs. Admin-issued, revocable, self-renewing JWT service tokens. |
 | Service tokens | `EvoS.Framework/Auth/EvosAuth.cs`, `EvoS.Framework/DataAccess/Daos/ServiceTokenDao.cs` + Mongo/Mock DAOs | Per-token secret combined with `ServiceApiKey`, HS512. |
 | `Confirm` bot | `LobbyServer2/LobbyServer/Chat/ConfirmationPromptManager.cs`, `ConfirmationPromptDao` + Mongo/Mock DAOs | Persisted yes/no prompts delivered as whispers, webhook on answer, re-shown on login. |
 | `Tournament` bot | `LobbyServer2/LobbyServer/Chat/TournamentRegistrationManager.cs`, `TournamentRegistrationSession.cs`, `TournamentManager.cs` | Captain builds a roster from their friends list by whisper; confirmed roster goes out by webhook. |
 | `Maps` bot | `LobbyServer2/LobbyServer/Chat/MapPickBanSession.cs` | Existing pick/ban now has a session registry, abort, and a result webhook. |
 | Tournament record | `MiscDao.TournamentEntry` | A single "active tournament" entry under key `ActiveTournament`. |
-| Lobby changes | `LobbyServerProtocol.cs`, `IClientConnection.cs`, `StoreModule.cs`, `GameLifecycleModule.cs`, `GameModeManager.cs`, `LoginManager.cs` | `OnLobbyReady` / `SetLobbyReady` (L4); `HandlePreviousGameInfoRequest` answers empty when the connection already has a game (D9); `GameType.Solo` (L9); `tournament` is a banned username (S5). |
+| Lobby changes | `LobbyServerProtocol.cs`, `IClientConnection.cs`, `StoreModule.cs`, `GameLifecycleModule.cs`, `GameModeManager.cs`, `LoginManager.cs` | `OnLobbyReady` / `SetLobbyReady` (L4); `HandlePreviousGameInfoRequest` answers empty when the connection already has a game (D9); `GameType.Solo` in the queue status (on `master` with P1); `tournament` is a banned username (S5). |
 | Startup | `CentralServer.cs`, `LobbyServices.cs` | `Initialize` for the three managers, the service API server, the two new DAOs in the container. |
 | Admin API | `LobbyServer2/ApiServer/TournamentAdminController.cs`, `AdminApiServer.cs` | Endpoints for events, prompts, pick/ban sessions, blocks, tournament, service tokens. |
 | Admin UI | `evos.admin/src/components/pages/DebugPage.tsx`, `ServiceTokensPage.tsx`, `controls/GameTypeBlocks.tsx`, `PlayerPicker.tsx`, `CharacterPicker.tsx`, `lib/Evos.ts` | Service tokens page, expanded debug page, block controls on the profile page. TypeScript 4.9 → 5.9. |
@@ -52,18 +52,11 @@ New config: `ServiceApiKey`, `ServiceApiPort` (3003), `ServiceTokenLifetimeDays`
 
 The branch's features move to `master` one part at a time, each completed and fixed on the way. The table above lists code areas; the parts below are features. Each part is a vertical slice: its manager, data access, admin endpoints, admin UI page, service API endpoints, tests and docs. Parts are numbered P1–P8 so that they do not clash with finding IDs.
 
-Already on `master`: the per-player blocks and their enforcement, `MatchParameters` (`SkipEloUpdate`, `PreselectedMap`), `Game.OnGameFinished`, the characters a match starts with, `MatchmakingQueue.FindAsymmetricDescriptor`, the chat bot plumbing (`ChatManager.RegisterWhisperHandler`, `SendSystemWhisper`, `BotHandlePrefix`), and the `Maps` bot with an admin start endpoint (`AdminController`).
+Already on `master`: the per-player blocks, their enforcement and their admin controls (P1), `MatchParameters` (`SkipEloUpdate`, `PreselectedMap`), `Game.OnGameFinished`, the characters a match starts with, `MatchmakingQueue.FindAsymmetricDescriptor`, the chat bot plumbing (`ChatManager.RegisterWhisperHandler`, `SendSystemWhisper`, `BotHandlePrefix`), and the `Maps` bot with an admin start endpoint (`AdminController`).
 
 ### The parts
 
-**P1. Admin controls for blocks.** The `GameTypeBlocks` endpoints (list, add, remove) and the control on the profile page.
-
-- Depends on: nothing.
-- Fix on the way:
-  - L9 `Solo`. It came in `da2de44` ("Fix GameTypeAvailabilities") with the block-driven queue-status updates. `master` already sends those updates without it, so check whether the client needs it; if it does, that is a bug on `master` today.
-  - Replacing a block. The source is a free-text field, and `Block` silently replaces the block the player already has from that source. Admins may edit any block, event blocks included, in case something goes wrong. The control must make it clear that an existing block is being changed: a separate edit flow for a listed block, or at least a confirmation prompt. The list does not reload on its own and can be stale, so the add endpoint should also refuse a source the player already has unless the request says it replaces that block.
-  - Lifting a block that is already gone. The endpoint answers 200, and `Unblock` logs an error. Tell the admin instead (e.g. 404 with a message the control shows), and do not log an error. Once admins can lift event blocks, the event's own cleanup (`MatchEventManager.RemoveEventPlayers`) will also find a missing block in normal use.
-- On its own: before an event, admins can block a player from games or group management, with a reason, so that the player does not start or join something by mistake. It is not a moderation tool. Blocks stay in memory only (L2).
+**P1. Admin controls for blocks.** Done: on `master` as `GameTypeBlockController` (knowledge-base doc 09) and the Blocks card on the profile page (`controls/GameTypeBlocks.tsx`), which supersede the branch's endpoints and control. Adding refuses a source the player already has a block from, a listed block is changed through its own Edit dialog, lifting asks for confirmation, and editing or lifting a block that is gone is reported to the admin. `GameType.Solo` came along: under a `Games` block the client's play menu selects Solo and throws if the queue status has none, which admin blocks made reachable on `master` (knowledge-base doc 05, "Per-player blocks").
 
 **P2. Lobby-ready signal.** `IClientConnection.OnLobbyReady` / `SetLobbyReady` and the gate in `RefreshGroup`.
 
@@ -114,7 +107,7 @@ Already on `master`: the per-player blocks and their enforcement, `MatchParamete
 ### Dependencies
 
 ```
-master ─┬─ P1  admin controls for blocks
+master ─┬─ P1  admin controls for blocks (done)
         ├─ P7a pick/ban registry, timeout ─────────────────┐
         ├─ P2  lobby-ready ─┬─ P6a prompts ────────────────┼──┐
         │                   └─ P3a events ─┬─ P3b          │  │
@@ -129,7 +122,7 @@ The left half (P1, P2, P3a, P6a, P7a) works from the admin panel alone. The righ
 
 ### Order
 
-P1 → P2 → P3a → P4 → P5 → P3c → P6 → P7b → P8. P7a can land at any point, and P3b when it is needed.
+P1 (done) → P2 → P3a → P4 → P5 → P3c → P6 → P7b → P8. P7a can land at any point, and P3b when it is needed.
 
 P3a comes early because it holds the main feature and most of the defects. P4 and P5 come before the first service API feature. P8 is last because it depends most on external software and has the most open design. If driving the lobby from external software is the near-term goal, P4 and P5 move to the front; the rest of the order stays.
 
@@ -258,7 +251,6 @@ It sends `ForcedCharacterChangeFromServerNotification` and does not update the a
 
 ### L9. Other small items
 
-- `GameModeManager` adds `GameType.Solo` with `IsActive = false` and one sub-type with empty `GameMapConfigs`. The reason is not evident from the diff; ask the author before changing it.
 - `TournamentAdminController.CreateConfirmationPrompt` returns `MapPickBanStartResponse`; `ServiceApiServer` declares `Produces<ServiceController.StartMapPickBanResponse>` for the confirmation endpoint. Cosmetic, but it shows in the OpenAPI spec.
 - `TournamentRegistrationSession` uses the tournament snapshot taken at session start, including its webhook URL.
 - `FriendManager.GetFriendList` with `LobbyConfiguration.AllOnlineAreFriends = true` (the default) means "friends" in the registration bot is everyone online.
@@ -332,7 +324,7 @@ Per-token random secret combined with the server key; HS512 only; issuer, audien
 - Confirmation prompts have no expiry.
 - Activation announcements through MOTD / popup are commented out in `ActivateEvent` (`PopupSeen` on `MatchEvent` is unused).
 - Admin-created events cannot have a webhook: `TournamentAdminController.CreateEvent` ignores `CreateEventModel.webhookUrl`.
-- Tests cover `StartMatch` refusing while a player is in a game, the prompt DAO and two auth-middleware cases; master's `GameTypeAvailabilityManagerTest` covers the blocks. Nothing covers the event state transitions or the three bots.
+- Tests cover `StartMatch` refusing while a player is in a game, the prompt DAO and two auth-middleware cases; master's `GameTypeAvailabilityManagerTest` covers the blocks and `GameTypeBlockControllerTest` their admin endpoints. Nothing covers the event state transitions or the three bots.
 - The branch has no docs. Knowledge-base doc 05 on `master` describes the per-player blocks; events, the bots and the service API need an entry in `docs/knowledge-base/` once the design settles.
 
 ## Things checked and found fine

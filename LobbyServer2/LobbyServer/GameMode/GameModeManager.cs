@@ -52,7 +52,8 @@ namespace CentralServer.LobbyServer.Gamemode
                          GameType.Coop,
                          GameType.PvP,
                          GameType.Ranked,
-                         GameType.Custom
+                         GameType.Custom,
+                         GameType.Solo
                      })
             {
                 gameTypes.Add(gameType, GetGameTypeAvailability(gameType));
@@ -71,6 +72,7 @@ namespace CentralServer.LobbyServer.Gamemode
                 GameType.PvP => GetPvPGameTypeAvailability(),
                 GameType.Ranked => GetRankedGameTypeAvailability(),
                 GameType.Custom => GetCustomGameTypeAvailability(),
+                GameType.Solo => GetSoloGameTypeAvailability(),
                 _ => null
             };
         }
@@ -200,5 +202,18 @@ namespace CentralServer.LobbyServer.Gamemode
             };
         }
 
+        // Never playable, but the client needs it. When every game type is inactive (a Games block), its play menu
+        // selects the first clickable button, and the hidden Solo button counts as clickable for a player who is not
+        // in a group. The client then looks Solo up in the queue status: without it, it throws. One sub type with no
+        // maps gives it sub types to look at and none it can queue for.
+        private static GameTypeAvailability GetSoloGameTypeAvailability()
+        {
+            return new GameTypeAvailability
+            {
+                IsActive = false,
+                MaxWillFillPerTeam = 0,
+                SubTypes = [new GameSubType { GameMapConfigs = [] }]
+            };
+        }
     }
 }

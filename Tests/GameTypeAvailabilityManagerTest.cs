@@ -225,6 +225,25 @@ public class GameTypeAvailabilityManagerTest : EvosTest
         Assert.Empty(status.TierInstanceNames);
     }
 
+    // Under a Games block the client's play menu can select Solo, and then it throws if Solo is not there
+    // (GameModeManager.GetSoloGameTypeAvailability). It has a sub type, as the client expects, and no map to play.
+    [Theory]
+    [InlineData(DisableFlags.None)]
+    [InlineData(DisableFlags.Games)]
+    public void GetQueueStatus_HasSoloThatCannotBePlayed(DisableFlags flags)
+    {
+        if (flags != DisableFlags.None)
+        {
+            _manager.Block(A, "event", "a tournament match", flags);
+        }
+
+        GameTypeAvailability solo = _manager.GetQueueStatus(A).GameTypeAvailabilies[GameType.Solo];
+
+        Assert.False(solo.IsActive);
+        Assert.Equal(0, solo.MaxWillFillPerTeam);
+        Assert.Empty(Assert.Single(solo.SubTypes).GameMapConfigs);
+    }
+
     // ---- Notifications ----
 
     [Theory]

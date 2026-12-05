@@ -264,12 +264,14 @@ doc 09) with `TryAddBlock` and `TryReplaceBlock`; on the `tournaments` branch, e
 with `Block`.
 
 What the stock client makes of it: its play menu greys out Practice, Coop, PvP and Ranked from
-the queue status; the Custom button and the tutorial buttons (escape menu, landing page,
+the queue status. With all of them grey it selects its hidden Solo button and looks Solo up in
+the queue status, so the status always has a Solo entry with nothing to play
+(`GameModeManager.GetSoloGameTypeAvailability`). The Custom button and the tutorial buttons (escape menu, landing page,
 new-player screen) do not read it, so those are refused only when requested. A refused tutorial
 leaves the client on a broken landing page (no `AllowRetry`; with it, the client would re-request
 every 5 s), which is accepted. Replays are played by the client alone and cannot be blocked
-from the lobby. The client changes that would close both gaps are open issues in doc 12, B9
-("Per-player blocks").
+from the lobby. The client changes that would close both gaps, and a Solo selection that
+outlives the block, are open issues in doc 12, B9 ("Per-player blocks").
 
 ## Observations
 

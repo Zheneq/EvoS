@@ -354,6 +354,20 @@ they are already in; whoever sets the block handles that (on `tournaments`,
   2026-11-27). PvP is inactive under a `Games` block and when the lobby config turns PvP
   off (`LobbyConfiguration.GetGameTypePvPAvailable`); replays are meant to be refused in
   both cases, so no new message is needed.
+- **The play menu can stay on the hidden Solo button after a `Games` block is lifted**
+  (client side; minor). When the selected button turns grey, `UIPlayCategoryMenu.SetMenuButtonsClickable`
+  selects the first clickable one other than Custom, in the order Practice, Solo, Coop, PvP,
+  Ranked. Under the block every game type is inactive, and the Solo button counts as clickable
+  for a player who is not in a group (the queue status does not set it; `IsClickable` reads
+  `m_isVisible`, not whether it shows), so Solo gets selected. The queue status carries a Solo
+  entry with nothing to play so that the client does not throw on it
+  (`GameModeManager.GetSoloGameTypeAvailability`). Once the block is lifted, Solo stays
+  selected: the menu moves only off a button that turns grey. Readying up then makes the
+  client send `CreateGameRequest` for Solo with no sub types (`AppState_GroupCharacterSelect.CreateGame`).
+  The lobby takes it for a custom game (`HandleCreateCustomGameRequest`), whose constructor
+  fails on the missing sub types: an error in the log ("Failed to create a custom game") and
+  an "unknown error" popup. Picking any mode in the play menu gets the player out of it. Fix
+  in `hc` (`#if EVOS`): skip Solo in that fallback.
 - **Creating a custom game reads the creator's group three times** (minor).
   `HandleCreateCustomGameRequest` checks the members of one read (blocked from games, in a
   game already), `CustomGame`'s constructor builds the team from a second, and the members

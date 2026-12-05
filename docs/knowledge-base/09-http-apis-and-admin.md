@@ -28,7 +28,9 @@ Endpoints are defined as static minimal-API style controller classes:
   sets them before an event, so that a player does not start or join something by mistake.
   Admins can add, modify, and lift blocks in case something goes wrong. Adding a source
   the player has a block from is a 409 and editing or lifting a block that is gone a 404,
-  each with a message for the admin, whose list may be stale.
+  each with a message for the admin, whose list may be stale. The profile page's Blocks card
+  (`controls/GameTypeBlocks.tsx`) uses it: an Edit dialog for a listed block, a confirmation
+  before a lift, and the list reloaded after every change, refused or not.
 - `XMLResult.cs` — XML responses for game-client-facing bits.
 
 `ApiAuthMiddleware` + `EvosAuth.Context` separate token audiences; `LogRedaction` keeps
