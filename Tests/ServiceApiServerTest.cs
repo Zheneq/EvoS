@@ -132,6 +132,31 @@ public class ServiceApiServerTest : EvosTest, IAsyncLifetime
         Assert.Equal(HttpStatusCode.OK, (await Get("/test/LobbyStatus", both)).StatusCode);
     }
 
+    [Fact]
+    public async Task LobbyRoutes_TakeTheirScopes()
+    {
+        string status = NewToken(scopes: [ServiceScope.LobbyStatus]);
+        string players = NewToken(scopes: [ServiceScope.Players]);
+        long noSuchPlayer = TestIds.Next();
+
+        Assert.Equal(HttpStatusCode.OK, (await Get("/api/service/lobby/status", status)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await Get("/api/service/lobby/status", players)).StatusCode);
+
+        foreach (string path in new[] { $"/api/service/player/{noSuchPlayer}", "/api/service/player?handle=nobody" })
+        {
+            Assert.Equal(HttpStatusCode.NotFound, (await Get(path, players)).StatusCode);
+            Assert.Equal(HttpStatusCode.Forbidden, (await Get(path, status)).StatusCode);
+        }
+
+        HttpResponseMessage batch = await _http.SendAsync(new HttpRequestMessage(HttpMethod.Post, "/api/service/player/batch")
+        {
+            Headers = { Authorization = new AuthenticationHeaderValue("Bearer", players) },
+            Content = JsonContent.Create(new ServiceApiLobbyController.PlayerBatchRequest { accountIds = [noSuchPlayer] }),
+        });
+        Assert.Equal(HttpStatusCode.OK, batch.StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await Post("/api/service/player/batch", status)).StatusCode);
+    }
+
     // A route that says nothing still takes a token
     [Fact]
     public async Task UnmarkedRoute_AnyToken()

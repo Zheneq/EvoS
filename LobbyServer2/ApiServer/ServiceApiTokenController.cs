@@ -36,13 +36,6 @@ public static class ServiceApiTokenController
         public string jwt { get; set; } = "";
     }
 
-    // ApiServer.ErrorResponseModel, with the kind of refusal
-    public class ServiceApiErrorModel
-    {
-        public string? message { get; set; }
-        public string error { get; set; } = "";
-    }
-
     public static void MapRoutes(IEndpointRouteBuilder app)
     {
         app.MapGet("/api/service/token", GetToken)

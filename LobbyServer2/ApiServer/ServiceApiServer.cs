@@ -1,3 +1,4 @@
+#nullable enable
 using System.Collections.Generic;
 using System.Threading.Tasks;
 using EvoS.DirectoryServer;
@@ -77,7 +78,15 @@ public class ServiceApiServer() : ApiServer(
             .AllowAnonymous();
 
         ServiceApiTokenController.MapRoutes(app);
+        ServiceApiLobbyController.MapRoutes(app);
 
         app.UseAuthorization();
     }
+}
+
+/// <summary>A refusal on the service API: ApiServer.ErrorResponseModel, with the kind of refusal.</summary>
+public class ServiceApiErrorModel
+{
+    public string? message { get; set; }
+    public string error { get; set; } = "";
 }
