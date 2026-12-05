@@ -7,6 +7,7 @@ using System.Text;
 using EvoS.Framework;
 using EvoS.Framework.Auth;
 using EvoS.Framework.DataAccess;
+using EvoS.Framework.DataAccess.Daos;
 using EvoS.Framework.Network.Static;
 using Microsoft.AspNetCore.Http;
 using Microsoft.IdentityModel.Tokens;
@@ -17,6 +18,7 @@ public class EvosAuth
 {
     internal const string TokenIssuer = "AtlasReactorServer";
     internal const string TokenAudience = "AtlasReactorPlayer";
+    internal const string ServiceTokenAudience = "AtlasReactorService";
 
     public enum Context
     {
@@ -63,6 +65,59 @@ public class EvosAuth
     {
         ClaimsPrincipal principal = ValidateToken(context, token, out _);
         return GetTokenData(principal);
+    }
+
+    /// <summary>
+    /// The JWT of a service token: its id and name, valid from <paramref name="now"/> until the token expires, signed
+    /// with <c>ServiceApiKey</c> and the token's secret.
+    /// </summary>
+    public static string GenerateServiceToken(ServiceTokenDao.ServiceToken token, DateTime now)
+    {
+        JwtSecurityTokenHandler tokenHandler = new JwtSecurityTokenHandler();
+        SecurityToken jwt = tokenHandler.CreateToken(new SecurityTokenDescriptor
+        {
+            Subject = new ClaimsIdentity(
+            [
+                new Claim(ClaimTypes.NameIdentifier, token.Id),
+                new Claim(JwtRegisteredClaimNames.UniqueName, token.Name),
+            ]),
+            IssuedAt = now,
+            NotBefore = now,
+            Expires = token.ExpiresAt,
+            Issuer = TokenIssuer,
+            Audience = ServiceTokenAudience,
+            SigningCredentials = new SigningCredentials(
+                GetServiceSigningKey(token), SecurityAlgorithms.HmacSha512Signature)
+        });
+        return tokenHandler.WriteToken(jwt);
+    }
+
+    /// <summary>The id of the service token a JWT names, read without checking the JWT; null if it is none.</summary>
+    public static string ReadServiceTokenId(string jwt)
+    {
+        try
+        {
+            return new JwtSecurityTokenHandler().ReadJwtToken(jwt).Claims
+                .FirstOrDefault(c => JwtRegisteredClaimNames.NameId.Equals(c.Type))
+                ?.Value;
+        }
+        catch (Exception e) when (e is ArgumentException or SecurityTokenException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Throws unless <paramref name="jwt"/> is a valid JWT of <paramref name="token"/> as it is stored: signed with its
+    /// current secret, for the service API, and valid at <paramref name="now"/>.
+    /// </summary>
+    public static void ValidateServiceToken(string jwt, ServiceTokenDao.ServiceToken token, DateTime now)
+    {
+        TokenValidationParameters validationParameters = BuildValidationParameters(GetServiceSigningKey(token));
+        validationParameters.ValidAudience = ServiceTokenAudience;
+        // The lobby's clock, which the token's record is checked against too
+        validationParameters.LifetimeValidator = (notBefore, expires, _, _) => notBefore <= now && now < expires;
+        new JwtSecurityTokenHandler().ValidateToken(jwt, validationParameters, out _);
     }
 
     public static TokenData GetTokenData(ClaimsPrincipal principal)
@@ -125,6 +180,11 @@ public class EvosAuth
         PersistedAccountData account = DB.Get().AccountDao.GetAccount(accountId);
         string dynamicKey = account?.ApiKey ?? string.Empty;
         return Key(staticKey + dynamicKey);
+    }
+
+    private static SecurityKey GetServiceSigningKey(ServiceTokenDao.ServiceToken token)
+    {
+        return Key(EvosConfiguration.GetServiceApiKey() + token.Secret);
     }
 
     private static DateTime GetExpires(Context context)

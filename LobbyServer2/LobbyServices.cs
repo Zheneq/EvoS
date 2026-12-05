@@ -1,6 +1,7 @@
 using System;
 using System.Linq;
 using System.Runtime.CompilerServices;
+using CentralServer.ApiServer;
 using CentralServer.BridgeServer;
 using CentralServer.LobbyServer;
 using CentralServer.LobbyServer.Admin;
@@ -33,6 +34,7 @@ public static class LobbyServices
         services.AddSingleton<IClientNotifier, SessionManagerClientNotifier>();
         services.AddSingleton<GameTypeAvailabilityManager>();
         services.AddSingleton<MatchEventManager>();
+        services.AddSingleton<ServiceTokenManager>();
         services.AddSingleton<LobbyShutdown>(); // TODO do not use concrete implementation
         services.AddSingleton<ILobbyShutdown>(provider => provider.GetRequiredService<LobbyShutdown>());
         services.AddSingleton<GameServerKeyManager>();
@@ -67,6 +69,7 @@ public static class LobbyServices
         services.AddSingleton(_ => Daos().ClientErrorReportDao);
         services.AddSingleton(_ => Daos().UserMetadataDao);
         services.AddSingleton(_ => Daos().GameServerKeyDao);
+        services.AddSingleton(_ => Daos().ServiceTokenDao);
     }
 
     // The lobby's background work, as hosted services the app starts and stops. Only the host calls this: a test's

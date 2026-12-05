@@ -31,6 +31,7 @@ namespace EvoS.Framework.DataAccess
         public readonly ClientErrorReportDao ClientErrorReportDao;
         public readonly UserMetadataDao UserMetadataDao;
         public readonly GameServerKeyDao GameServerKeyDao;
+        public readonly ServiceTokenDao ServiceTokenDao;
         private DB(EvosConfiguration.DBType type)
         {
             switch (type)
@@ -48,6 +49,7 @@ namespace EvoS.Framework.DataAccess
                     ClientErrorReportDao = new ClientErrorReportMongoDao();
                     UserMetadataDao = new UserMetadataMongoDao();
                     GameServerKeyDao = new GameServerKeyMongoDao();
+                    ServiceTokenDao = new ServiceTokenMongoDao();
                     break;
                 case EvosConfiguration.DBType.None:
                     AccountDao = new AccountDaoCached(new AccountMockDao());
@@ -62,6 +64,7 @@ namespace EvoS.Framework.DataAccess
                     ClientErrorReportDao = new ClientErrorReportMockDao();
                     UserMetadataDao = new UserMetadataMockDao();
                     GameServerKeyDao = new GameServerKeyMockDao();
+                    ServiceTokenDao = new ServiceTokenMockDao();
                     break;
             }
         }

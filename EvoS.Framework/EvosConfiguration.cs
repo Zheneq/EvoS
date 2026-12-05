@@ -43,6 +43,9 @@ namespace EvoS.Framework
         public int UserApiPort = 3002;
         public string AdminApiKey = "";
         public int AdminApiPort = 3001;
+        public string ServiceApiKey = "";
+        public int ServiceApiPort = 3003;
+        public int ServiceTokenLifetimeDays = 365;
         public string TicketAuthKey = "";
         public string ClientIpHeader = "";
         public ushort MetricsPort = 1234;
@@ -120,6 +123,13 @@ namespace EvoS.Framework
 
         public static int GetUserApiPort() => Instance.UserApiPort;
 
+        public static string GetServiceApiKey() => Instance.ServiceApiKey;
+
+        public static int GetServiceApiPort() => Instance.ServiceApiPort;
+
+        // The longest a service token may last, and how long one lasts unless the admin who creates it says otherwise
+        public static int GetServiceTokenLifetimeDays() => Instance.ServiceTokenLifetimeDays;
+
         public static ushort GetMetricsPort() => Instance.MetricsPort;
 
         public static string GetClientIpHeader() => Instance.ClientIpHeader;
@@ -140,6 +150,7 @@ namespace EvoS.Framework
             ValidateConfiguration(Instance.DevMode, Instance.Database.Type);
             ValidateApiKeyStrength(nameof(AdminApiKey), Instance.AdminApiKey);
             ValidateApiKeyStrength(nameof(UserApiKey), Instance.UserApiKey);
+            ValidateApiKeyStrength(nameof(ServiceApiKey), Instance.ServiceApiKey);
             ValidateApiKeyStrength(nameof(TicketAuthKey), Instance.TicketAuthKey);
         }
 
