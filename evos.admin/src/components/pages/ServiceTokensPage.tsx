@@ -39,6 +39,7 @@ import {
     revokeServiceToken,
     ServiceToken,
     ServiceTokenStatus,
+    setServiceTokenWebhook,
 } from '../../lib/Evos';
 import {EvosError, processError} from '../../lib/Error';
 import {copyToClipboard} from '../../lib/Lib';
@@ -63,6 +64,116 @@ function AdminLink({accountId, handle}: { accountId?: number, handle?: string })
         : <Link component={RouterLink} to={`/account/${accountId}`}>{handle ?? accountId}</Link>;
 }
 
+// A value shown this once, read only, with a button that copies it
+function ShownOnce({label, value, minRows}: { label: string, value: string, minRows: number }) {
+    const [copied, setCopied] = useState(false);
+    return (
+        <Box sx={{mt: 2}}>
+            <TextField
+                label={label}
+                value={value}
+                fullWidth
+                multiline
+                minRows={minRows}
+                onFocus={e => e.target.select()}
+                slotProps={{input: {readOnly: true, sx: {fontFamily: 'monospace', fontSize: 12}}}}
+            />
+            <Button
+                size="small"
+                startIcon={<ContentCopyRoundedIcon/>}
+                onClick={() => copyToClipboard(value).then(setCopied)}
+                sx={{mt: 0.5}}
+            >
+                {copied ? 'Copied' : 'Copy'}
+            </Button>
+        </Box>
+    );
+}
+
+// Sets, changes or clears a token's webhook URL. A URL comes with a new webhook secret, which the dialog then shows
+// once, closable only by Done, as a new token's JWT.
+function WebhookDialog({token, onSet, onRefused, onClose}: {
+    token: ServiceToken,
+    // With the token as the server has it after the change
+    onSet: (token: ServiceToken) => void,
+    onRefused: (e: unknown) => void,
+    onClose: () => void,
+}) {
+    const [url, setUrl] = useState(token.webhookUrl ?? '');
+    const [busy, setBusy] = useState(false);
+    // The new secret, shown this once
+    const [secret, setSecret] = useState<string>();
+
+    const authHeader = useAuthHeader()();
+
+    const clearing = url.trim() === '';
+    const canSave = !busy && (!clearing || !!token.webhookUrl);
+
+    const handleSave = () => {
+        if (!canSave) return;
+        setBusy(true);
+        setServiceTokenWebhook(new AbortController(), authHeader, token.id, clearing ? undefined : url.trim())
+            .then(resp => {
+                onSet(resp.data.token);
+                if (resp.data.webhookSecret) {
+                    setSecret(resp.data.webhookSecret);
+                } else {
+                    onClose();
+                }
+            })
+            .catch(onRefused)
+            .finally(() => setBusy(false));
+    };
+
+    return (
+        // Once the secret is shown, no closing by a click outside: it would be lost
+        <Dialog open fullWidth maxWidth="sm" onClose={secret || busy ? undefined : onClose}>
+            {secret === undefined
+                ? <>
+                    <DialogTitle>Webhook of {token.name}</DialogTitle>
+                    <DialogContent>
+                        <DialogContentText>
+                            Where the lobby sends this token's webhooks: an https URL, or http to this machine
+                            (localhost or a loopback IP address). Saving a URL, even the same one, gives the token a new
+                            webhook secret: the receiver needs it to verify webhooks from then on, the ones still being
+                            retried included. An empty URL clears the webhook.
+                        </DialogContentText>
+                        <TextField
+                            label="Webhook URL"
+                            value={url}
+                            onChange={e => setUrl(e.target.value)}
+                            onKeyDown={e => e.key === 'Enter' && handleSave()}
+                            fullWidth
+                            autoFocus
+                            size="small"
+                            sx={{mt: 2}}
+                        />
+                    </DialogContent>
+                    <DialogActions>
+                        <Button disabled={busy} onClick={onClose}>Cancel</Button>
+                        <Button variant="contained" disabled={!canSave} onClick={handleSave}>
+                            {clearing ? 'Clear' : 'Save'}
+                        </Button>
+                    </DialogActions>
+                </>
+                : <>
+                    <DialogTitle>New webhook secret of {token.name}</DialogTitle>
+                    <DialogContent>
+                        <DialogContentText>
+                            Give it to the receiver now: it is not shown again. The token's webhooks are signed with
+                            it from now on, the ones still being retried included.
+                        </DialogContentText>
+                        <ShownOnce label="Webhook secret" value={secret} minRows={1}/>
+                    </DialogContent>
+                    <DialogActions>
+                        <Button variant="contained" onClick={onClose}>Done</Button>
+                    </DialogActions>
+                </>
+            }
+        </Dialog>
+    );
+}
+
 // Service tokens: what external software, such as a tournament's, uses on the service API (ServiceTokenController)
 export default function ServiceTokensPage() {
     const [tokens, setTokens] = useState<ServiceToken[]>();
@@ -78,11 +189,13 @@ export default function ServiceTokensPage() {
     const [picked, setPicked] = useState<string[]>([]);
     const [renewable, setRenewable] = useState(false);
     const [lifetime, setLifetime] = useState('');
+    const [webhookUrl, setWebhookUrl] = useState('');
 
-    // The token just created, whose JWT is shown this once
+    // The token just created, whose JWT and webhook secret are shown this once
     const [created, setCreated] = useState<CreatedServiceToken>();
-    const [copied, setCopied] = useState(false);
     const [revoking, setRevoking] = useState<ServiceToken>();
+    // The token whose webhook is being set
+    const [webhookOf, setWebhookOf] = useState<ServiceToken>();
 
     const authHeader = useAuthHeader()();
     const navigate = useNavigate();
@@ -119,30 +232,36 @@ export default function ServiceTokensPage() {
             scopes: scopes.filter(scope => picked.includes(scope)),
             renewable,
             lifetimeDays,
+            webhookUrl: webhookUrl.trim() || undefined,
         })
             .then(resp => {
                 setTokens(prev => [resp.data.token, ...(prev ?? [])]);
-                setCopied(false);
                 setCreated(resp.data);
                 setName('');
                 setDescription('');
                 setPicked([]);
                 setRenewable(false);
                 setLifetime('');
+                setWebhookUrl('');
             })
             .catch(e => processError(e, setError, navigate))
             .finally(() => setBusy(undefined));
     };
 
-    // The token as the server has it after the revocation. A refusal reloads the list: it was likely stale.
+    // The token as the server has it after a change
+    const replaceToken = (token: ServiceToken) => setTokens(prev => prev?.map(t => t.id === token.id ? token : t));
+
+    // A refusal reloads the list: it was likely stale
+    const handleRefusal = (e: unknown) => {
+        processError(e, setError, navigate);
+        load();
+    };
+
     const handleRevoke = (token: ServiceToken) => {
         setBusy(token.id);
         revokeServiceToken(new AbortController(), authHeader, token.id)
-            .then(resp => setTokens(prev => prev?.map(t => t.id === resp.data.id ? resp.data : t)))
-            .catch(e => {
-                processError(e, setError, navigate);
-                load();
-            })
+            .then(resp => replaceToken(resp.data))
+            .catch(handleRefusal)
             .finally(() => setBusy(undefined));
     };
 
@@ -159,6 +278,15 @@ export default function ServiceTokensPage() {
                 }}
                 onDismiss={() => setRevoking(undefined)}
             />
+            {webhookOf && (
+                <WebhookDialog
+                    key={webhookOf.id}
+                    token={webhookOf}
+                    onSet={replaceToken}
+                    onRefused={handleRefusal}
+                    onClose={() => setWebhookOf(undefined)}
+                />
+            )}
             {/* No closing by a click outside: the JWT would be lost */}
             <Dialog open={!!created} fullWidth maxWidth="sm">
                 <DialogTitle>{created?.token.name} created</DialogTitle>
@@ -167,23 +295,18 @@ export default function ServiceTokensPage() {
                         Copy its JWT now: it is not shown again. The service sends it in each request
                         as <code>Authorization: Bearer &lt;JWT&gt;</code>.
                     </DialogContentText>
-                    <TextField
-                        value={created?.jwt ?? ''}
-                        fullWidth
-                        multiline
-                        minRows={4}
-                        onFocus={e => e.target.select()}
-                        slotProps={{input: {readOnly: true, sx: {fontFamily: 'monospace', fontSize: 12}}}}
-                        sx={{mt: 2}}
-                    />
+                    <ShownOnce label="JWT" value={created?.jwt ?? ''} minRows={4}/>
+                    {created?.webhookSecret && (
+                        <>
+                            <DialogContentText sx={{mt: 3}}>
+                                Give its webhook secret to the receiver now: it is not shown again either. The
+                                receiver verifies the token's webhooks with it.
+                            </DialogContentText>
+                            <ShownOnce label="Webhook secret" value={created.webhookSecret} minRows={1}/>
+                        </>
+                    )}
                 </DialogContent>
                 <DialogActions>
-                    <Button
-                        startIcon={<ContentCopyRoundedIcon/>}
-                        onClick={() => created && copyToClipboard(created.jwt).then(setCopied)}
-                    >
-                        {copied ? 'Copied' : 'Copy'}
-                    </Button>
                     <Button variant="contained" onClick={() => setCreated(undefined)}>Done</Button>
                 </DialogActions>
             </Dialog>
@@ -210,7 +333,8 @@ export default function ServiceTokensPage() {
                     </Box>
                     <Typography variant="body2" color="text.secondary">
                         Tokens for external software, such as a tournament's, on the service API. A token opens the
-                        routes of its scopes. Its reference is at <code>/scalar/v1</code> on the service API's port.
+                        routes of its scopes, and one with a webhook URL gets the lobby's webhooks there. Its reference
+                        is at <code>/scalar/v1</code> on the service API's port.
                     </Typography>
                 </Box>
                 <Button variant="outlined" size="small" startIcon={<RefreshRoundedIcon/>} onClick={load}>
@@ -291,6 +415,16 @@ export default function ServiceTokensPage() {
                             lifetime from then on, and every JWT it had stops working.
                         </Typography>
                     </Box>
+                    <TextField
+                        label="Webhook URL (optional)"
+                        value={webhookUrl}
+                        onChange={e => setWebhookUrl(e.target.value)}
+                        helperText={"Where the lobby sends the token's webhooks: https, or http to this machine " +
+                            "(localhost or a loopback IP address). The receiver verifies them with the webhook " +
+                            "secret, shown once with the JWT."}
+                        size="small"
+                        fullWidth
+                    />
                     <Box>
                         <Button variant="contained" disabled={!canCreate} onClick={handleCreate}>Create token</Button>
                     </Box>
@@ -309,6 +443,7 @@ export default function ServiceTokensPage() {
                                     <TableRow>
                                         <TableCell>Token</TableCell>
                                         <TableCell>Scopes</TableCell>
+                                        <TableCell>Webhook</TableCell>
                                         <TableCell>Status</TableCell>
                                         <TableCell>Created</TableCell>
                                         <TableCell>Expires</TableCell>
@@ -334,6 +469,14 @@ export default function ServiceTokensPage() {
                                                         </Tooltip>
                                                     ))}
                                                 </Stack>
+                                            </TableCell>
+                                            <TableCell sx={{maxWidth: 280}}>
+                                                {token.webhookUrl
+                                                    ? <Typography variant="body2" sx={{wordBreak: 'break-all'}}>
+                                                        {token.webhookUrl}
+                                                    </Typography>
+                                                    : <Typography variant="body2" color="text.secondary">None</Typography>
+                                                }
                                             </TableCell>
                                             <TableCell>
                                                 <Chip size="small" label={token.status} color={STATUS_COLORS[token.status]}/>
@@ -364,10 +507,16 @@ export default function ServiceTokensPage() {
                                             </TableCell>
                                             <TableCell align="right">
                                                 {token.status === ServiceTokenStatus.Active && (
-                                                    <Button size="small" color="error" disabled={busy === token.id}
-                                                            onClick={() => setRevoking(token)}>
-                                                        Revoke
-                                                    </Button>
+                                                    <Stack direction="row" spacing={1} justifyContent="flex-end">
+                                                        <Button size="small" disabled={busy === token.id}
+                                                                onClick={() => setWebhookOf(token)}>
+                                                            Webhook
+                                                        </Button>
+                                                        <Button size="small" color="error" disabled={busy === token.id}
+                                                                onClick={() => setRevoking(token)}>
+                                                            Revoke
+                                                        </Button>
+                                                    </Stack>
                                                 )}
                                             </TableCell>
                                         </TableRow>

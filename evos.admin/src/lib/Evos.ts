@@ -1037,6 +1037,8 @@ export interface ServiceToken {
     // Whether it can renew itself: a new JWT, valid for its lifetime from then on
     renewable: boolean;
     lifetimeDays: number;
+    // Where the lobby sends its webhooks; none if it has no webhook
+    webhookUrl?: string;
     createdAt: string;
     createdByAccountId: number;
     createdByHandle?: string;
@@ -1062,12 +1064,22 @@ export interface CreateServiceTokenRequest {
     renewable: boolean;
     // None for the longest allowed
     lifetimeDays?: number;
+    // None for no webhook
+    webhookUrl?: string;
 }
 
 export interface CreatedServiceToken {
     token: ServiceToken;
     // Shown this once: the lobby keeps only the token's secret
     jwt: string;
+    // The key its webhooks are signed with, which the receiver needs, if it has a webhook; shown this once too
+    webhookSecret?: string;
+}
+
+export interface ServiceTokenWebhookSet {
+    token: ServiceToken;
+    // The token's new webhook secret, shown this once; none if the webhook was cleared
+    webhookSecret?: string;
 }
 
 // Every token, newest first, the expired and revoked ones included
@@ -1089,5 +1101,17 @@ export function revokeServiceToken(abort: AbortController, authHeader: string, i
     return axios.post<ServiceToken>(
         baseUrl + `/api/admin/service/token/${id}/revoke`,
         {},
+        { headers: { 'Authorization': authHeader }, signal: abort.signal });
+}
+
+// Sets where the token's webhooks go, with a new webhook secret, even if the URL is the same; none clears the webhook
+export function setServiceTokenWebhook(
+    abort: AbortController,
+    authHeader: string,
+    id: string,
+    webhookUrl: string | undefined) {
+    return axios.put<ServiceTokenWebhookSet>(
+        baseUrl + `/api/admin/service/token/${id}/webhook`,
+        { webhookUrl },
         { headers: { 'Authorization': authHeader }, signal: abort.signal });
 }
