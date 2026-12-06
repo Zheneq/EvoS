@@ -117,8 +117,9 @@ public static class ServiceWebhooks
     }
 
     /// <summary>
-    /// What a log may say about where a webhook goes: the host, as punycode, so that a look-alike Unicode name shows
-    /// for what it is, and the port unless it is the scheme's own. Never the path or query, which may carry a secret.
+    /// What a log, or the service API, may say about where a webhook goes: the host, as punycode, so that a look-alike
+    /// Unicode name shows for what it is, and the port unless it is the scheme's own. Never the path or query, which may
+    /// carry a secret.
     /// </summary>
     public static string LogTarget(Uri uri)
     {

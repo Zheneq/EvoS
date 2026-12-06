@@ -11,7 +11,8 @@ namespace CentralServer.ApiServer;
 
 /// <summary>
 /// The service API's routes for the calling token itself (<see cref="ServiceTokenManager"/>): what it is, and renewing
-/// it. Any valid token may call them, whatever its scopes.
+/// it. Any valid token may call them, whatever its scopes. A token's webhook shows as its host only: a stolen JWT does
+/// not reveal the receiver's path or query, which may carry a secret.
 /// </summary>
 public static class ServiceApiTokenController
 {
@@ -28,6 +29,8 @@ public static class ServiceApiTokenController
         public DateTime createdAt { get; set; }
         public DateTime? renewedAt { get; set; }
         public DateTime expiresAt { get; set; }
+        // Where its webhooks go, as host and port; null if it has no webhook
+        public string? webhookHost { get; set; }
     }
 
     public class RenewedTokenResponse
@@ -41,7 +44,9 @@ public static class ServiceApiTokenController
         app.MapGet("/api/service/token", GetToken)
             .WithTags("Token")
             .WithSummary("The calling token")
-            .WithDescription("Its name, scopes and expiry, and whether it can renew itself.")
+            .WithDescription(
+                "Its name, scopes and expiry, whether it can renew itself, and the host its webhooks go to " +
+                "(`webhookHost`, with the port unless it is the scheme's own), if an admin has set a webhook.")
             .Produces<ServiceApiTokenModel>();
 
         app.MapPost("/api/service/token/renew", Renew)
@@ -114,6 +119,10 @@ public static class ServiceApiTokenController
             createdAt = token.CreatedAt,
             renewedAt = token.RenewedAt,
             expiresAt = token.ExpiresAt,
+            // As the lobby sends webhooks: none to a stored URL that is not allowed
+            webhookHost = token.WebhookUrl is { } url && ServiceWebhooks.ValidateUrl(url, out Uri? webhook, out _)
+                ? ServiceWebhooks.LogTarget(webhook)
+                : null,
         };
     }
 }

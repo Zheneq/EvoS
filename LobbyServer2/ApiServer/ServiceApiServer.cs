@@ -16,8 +16,8 @@ namespace CentralServer.ApiServer;
 /// The API for external software, such as a tournament's, on <c>ServiceApiPort</c>; off unless <c>ServiceApiKey</c> is
 /// set. A request is authenticated by a service token (<see cref="ServiceApiAuthenticationHandler"/>), and a feature's
 /// routes take a token with its scope (<see cref="ServiceApiAuthorization"/>). Each feature maps its own routes. The
-/// OpenAPI document (<c>/openapi/v1.json</c>) and its reference page (<c>/scalar/v1</c>) are open to anyone: they show
-/// the routes, not data.
+/// OpenAPI document (<c>/openapi/v1.json</c>), whose description has the webhook contract, and its reference page
+/// (<c>/scalar/v1</c>) are open to anyone: they show the routes, not data.
 /// </summary>
 public class ServiceApiServer() : ApiServer(
     LogManager.GetLogger(typeof(ServiceApiServer)),
@@ -25,6 +25,12 @@ public class ServiceApiServer() : ApiServer(
     EvosConfiguration.GetServiceApiPort(),
     EvosAuth.Context.SERVICE_API)
 {
+    // The top of the OpenAPI document's description, before the webhook contract
+    private const string Introduction =
+        "The lobby's API for external software, such as a tournament's. Each request but these docs takes a service " +
+        "token, as a bearer JWT, and a feature's routes one with its scope. A refusal a route describes has a body " +
+        "with its kind (`error`) and why (`message`).";
+
     protected override void ConfigureAuthentication(IServiceCollection services)
     {
         services.AddAuthentication(ServiceApiAuthenticationHandler.SchemeName)
@@ -37,7 +43,12 @@ public class ServiceApiServer() : ApiServer(
         builder.Services.AddServiceApiAuthorization();
         builder.Services.AddOpenApi("v1", options => options.AddDocumentTransformer((document, _, _) =>
         {
-            document.Info = new OpenApiInfo { Title = "EvoS Service API", Version = "v1" };
+            document.Info = new OpenApiInfo
+            {
+                Title = "EvoS Service API",
+                Version = "v1",
+                Description = Introduction + "\n\n" + ServiceApiWebhookController.Description,
+            };
             document.Components ??= new OpenApiComponents();
             document.Components.SecuritySchemes["Bearer"] = new OpenApiSecurityScheme
             {
@@ -79,6 +90,7 @@ public class ServiceApiServer() : ApiServer(
 
         ServiceApiTokenController.MapRoutes(app);
         ServiceApiLobbyController.MapRoutes(app);
+        ServiceApiWebhookController.MapRoutes(app);
 
         app.UseAuthorization();
     }
