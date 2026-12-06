@@ -356,7 +356,8 @@ export default function EventsPage() {
                 <DialogTitle>Start a match of {starting?.name}</DialogTitle>
                 <DialogContent>
                     <DialogContentText>
-                        Every player must be online and out of any game. The match is unrated.
+                        Every player must be online and out of any game. The match is unrated, and leaving it does
+                        not get a player a queue penalty.
                     </DialogContentText>
                     <TextField
                         select

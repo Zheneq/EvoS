@@ -61,6 +61,7 @@ public class QueuePenaltyManager(AccountDao accounts, IGroupRegistry groups, ICl
     private void IssueQueuePenaltiesCore(long accountId, Game game)
     {
         if (!LobbyConfiguration.GetMatchAbandoningPenalty() ||
+            game.SkipQueuePenalties ||
             game.GameInfo?.GameConfig is null ||
             game.GameInfo.GameConfig.GameType != GameType.PvP)
         {

@@ -41,7 +41,7 @@ state, handle disconnect/reconnect/dodge, and finalize results (stats, Elo, Disc
 
 1. `MatchmakingManager.StartGameAsync` → `GameManager.CreatePvpGame` (reserves a server) →
    `PvpGame.StartGameAsync`, with optional `MatchParameters` (preselected map, no Elo
-   update; doc 05). `MatchmakingManager.StartGame` does the same without waiting, and returns
+   update, no queue penalties; doc 05). `MatchmakingManager.StartGame` does the same without waiting, and returns
    the game once it has taken the players in (doc 05). A start flow that throws, this one or a custom game's
    (`Game.RunStartFlow`), is logged and cancels the match, as `SoloGame.StartAsync` does;
    otherwise its players would stay in character select until they left.
@@ -204,11 +204,13 @@ tournament casters, passed in `MatchParameters`) needs each of these changed:
   (`MatchPlayerData`) only, while `GetClients().JoinGame` joins every connection in the roster, so
   a spectator would be in the game for the lobby and not for their client.
 - Leaving before launch: `PvpGame.OnPlayerLeft` cancels the match for anyone, with the leaver as
-  the dodger, penalized (the draft penalty in a draft) and logged to Discord. A spectator who has
+  the dodger, penalized (the draft penalty in a draft) and logged to Discord, unless the match
+  skips queue penalties (`MatchParameters.SkipQueuePenalties`, a match event's). A spectator who has
   gone must also be out of the roster at launch, as `CustomGame` does.
 - Leaving a running match: the game server reports a spectator's disconnect as it does a
   player's, and `Game.OnPlayerDisconnect` marks them replaced with bots and penalizes them
-  (`IssueQueuePenalties` does not look at the team). Spectators who left also count towards the
+  (`IssueQueuePenalties` does not look at the team), again unless the match skips queue
+  penalties. Spectators who left also count towards the
   collapse threshold (doc 05), after which leavers are not penalized.
 - Rejoining: `ReconnectPlayer` requires `MatchPlayerData`, as for custom games.
 - Character selection: `CheckIfAllSelected` and the wait for duplicates go through every account
@@ -217,7 +219,7 @@ tournament casters, passed in `MatchParameters`) needs each of these changed:
   have to be created ready.
 - `MatchEventManager.StartMatch` refuses team players who are in a game (doc 05, "Match events"),
   and would have to refuse spectators too: joining moves a connection out of its current game
-  (see "Creating a custom game"). `SkipEloUpdate` does not turn penalties off.
+  (see "Creating a custom game").
 
 `BuildGameInfo` counts spectators in `ActiveHumanPlayers` (cosmetic).
 

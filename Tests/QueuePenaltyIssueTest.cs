@@ -1,5 +1,6 @@
 using CentralServer.BridgeServer;
 using CentralServer.LobbyServer.Matchmaking;
+using CentralServer.LobbyServer.Utils;
 using EvoS.Framework;
 using EvoS.Framework.Constants.Enums;
 using EvoS.Framework.DataAccess;
@@ -38,7 +39,9 @@ public class QueuePenaltyIssueTest : EvosTest
             GameInfo = TestGames.PvpGameInfo(status);
             TeamInfo = new LobbyServerTeamInfo
             {
-                TeamPlayerInfo = accountIds.Select(id => new LobbyServerPlayerInfo { AccountId = id }).ToList()
+                TeamPlayerInfo = accountIds
+                    .Select(id => new LobbyServerPlayerInfo { AccountId = id, Handle = LobbyServerUtils.GetHandle(id) })
+                    .ToList()
             };
             if (status >= GameStatus.Launched)
             {
@@ -72,6 +75,14 @@ public class QueuePenaltyIssueTest : EvosTest
 
         // Mirrors a player disconnecting from the lobby before the game is launched (AFK in draft, left character select).
         public void CancelBecauseOf(int index) => CancelMatch(Player(index).Handle, Player(index).AccountId);
+
+        // Mirrors MatchParameters.SkipQueuePenalties, which PvpGame.StartGameAsync copies
+        public void SetSkipQueuePenalties(bool skip) => SkipQueuePenalties = skip;
+
+        // The dodges reported, instead of the admin log on Discord
+        public List<string> LoggedDodges { get; } = [];
+
+        protected override void LogDodge(string dodgerHandle) => LoggedDodges.Add(dodgerHandle);
     }
 
     private static long[] MakeAccounts(int count)
@@ -240,6 +251,52 @@ public class QueuePenaltyIssueTest : EvosTest
         game.CancelBecauseOf(0);
 
         Assert.Equal(longerBlock, Penalties(leaver)!.QueueDodgeBlockTimeout);
+    }
+
+    // --- A match skipping queue penalties (a match event's): leaving it is not held against anyone ---
+
+    [Theory]
+    [InlineData(true, GameStatus.FreelancerSelecting)]  // drafting
+    [InlineData(true, GameStatus.Started)]
+    [InlineData(false, GameStatus.LoadoutSelecting)]    // character select
+    [InlineData(false, GameStatus.Started)]
+    public void SkipQueuePenalties_LeaverNotPenalized(bool draft, GameStatus status)
+    {
+        using ClientNotifierScope _ = new();
+        TestGame game = new(draft, status, MakeAccounts(PlayerCount));
+        game.SetSkipQueuePenalties(true);
+
+        Leave(game, 0);
+
+        Assert.Null(Penalties(game.Player(0).AccountId));
+        Assert.Empty(game.PenalizedPlayers);
+    }
+
+    [Theory]
+    [InlineData(true, GameStatus.FreelancerSelecting)]  // drafting
+    [InlineData(false, GameStatus.LoadoutSelecting)]    // character select
+    public void SkipQueuePenalties_DodgerNeitherPenalizedNorLogged(bool draft, GameStatus status)
+    {
+        using ClientNotifierScope _ = new();
+        TestGame game = new(draft, status, MakeAccounts(PlayerCount));
+        game.SetSkipQueuePenalties(true);
+
+        game.CancelBecauseOf(0);
+
+        Assert.True(game.IsCancelled);
+        Assert.Null(Penalties(game.Player(0).AccountId));
+        Assert.Empty(game.LoggedDodges);
+    }
+
+    [Fact]
+    public void Dodger_Logged()
+    {
+        using ClientNotifierScope _ = new();
+        TestGame game = new(draft: true, GameStatus.FreelancerSelecting, MakeAccounts(PlayerCount));
+
+        game.CancelBecauseOf(0);
+
+        Assert.Equal([game.Player(0).Handle], game.LoggedDodges);
     }
 
     // --- Leaving a running game ---

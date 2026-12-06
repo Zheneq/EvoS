@@ -137,6 +137,11 @@ with per-player blocks.
 (the game server reports a lost connection) and `Game.CancelMatch` (the player whose
 disconnect/AFK cancels the match):
 
+- Never in a match started with `MatchParameters.SkipQueuePenalties` (a match event's, see
+  "Matches started outside the queue"): no block and no offense, whenever the player leaves, and
+  `Game.CancelMatch` does not log the dodge either. Leaving such a match does not affect the
+  player's queueing.
+
 - Normal PvP: only once the match has started. `Game.MatchStarted` is set when the game server
   reports `Started`, i.e. every player has loaded or timed out loading. `GameStatus` can't be
   used for this: the lobby sets `Started` itself right after launching. Dropping while loading
@@ -198,7 +203,8 @@ matches with it. A direct call keeps the order of the teams it gives, and the ch
 such a match differs: `SkipEloUpdate` (the result changes no one's Elo or Elo confidence, doc 04;
 the match is recorded in the match history as an unrated game of its sub type,
 `MatchEntry.UnratedSubType`, so it does not count for the confidence of that sub type's later
-rated games either) and `PreselectedMap` (played instead of a map from the sub type's pool; the
+rated games either), `SkipQueuePenalties` (leaving the match is not penalized nor logged as a
+dodge, see "Queue penalties") and `PreselectedMap` (played instead of a map from the sub type's pool; the
 caller validates it, `PvpGame` only warns when it is not in the pool). `IQueueHost` has no
 parameters: a queue match always uses the defaults. `MatchmakingQueue.FindAsymmetricDescriptor`
 finds the asymmetric sub type for a base sub type and a character count, for a caller that
@@ -332,7 +338,8 @@ a player who is offline (`PlayerOffline`) or in a game (`PlayerInGame`: their co
 the draft included, or one the game registry has them in; a block leaves a player in a game they
 are already in). It then selects the players' characters and calls `IMatchmakingManager.StartGame`
 (above) with the teams in the event's order, clones of the event's sub types (its own, which the
-game is played as, then the asymmetric ones its players play), `SkipEloUpdate` and the map.
+game is played as, then the asymmetric ones its players play), `SkipEloUpdate`,
+`SkipQueuePenalties` and the map.
 Refused if no game server is free (`NoGameServer`) or the game comes back called off
 (`MatchCalledOff`). It subscribes to the game's `OnGameFinished` before checking the latter, so
 that an end after the check reaches it, and answers once the game has taken the players in: the

@@ -67,6 +67,7 @@ public class PvpGame: Game
     {
         parameters ??= MatchParameters.Default;
         SkipEloUpdate = parameters.SkipEloUpdate;
+        SkipQueuePenalties = parameters.SkipQueuePenalties;
         GameSubType = gameSubTypes[subTypeIndex];
         QueueEntryTimes = queueEntryTimes ?? new Dictionary<long, DateTime>();
 

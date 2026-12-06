@@ -662,6 +662,7 @@ public class MatchEventManagerTest : EvosTest
         Assert.NotSame(QueueSubType(Deathmatch), started.SubTypes[0]);
         Assert.Equal(0, started.SubTypeIndex);
         Assert.True(started.Parameters.SkipEloUpdate);
+        Assert.True(started.Parameters.SkipQueuePenalties);
         Assert.Null(started.Parameters.PreselectedMap);
 
         EventMatch match = Assert.Single(result.Status.Matches);

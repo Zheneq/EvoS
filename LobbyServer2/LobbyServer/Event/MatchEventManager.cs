@@ -189,8 +189,8 @@ public sealed class MatchEventManager
     }
 
     /// <summary>
-    /// Starts a match of an <see cref="MatchEventState.Active"/> event, unrated (<see cref="MatchParameters.SkipEloUpdate"/>),
-    /// as the event's sub type, with the characters the event gives the players (selected for them again) or, for a
+    /// Starts a match of an <see cref="MatchEventState.Active"/> event, unrated (<see cref="MatchParameters.SkipEloUpdate"/>)
+    /// and without queue penalties for leaving it (<see cref="MatchParameters.SkipQueuePenalties"/>), as the event's sub type, with the characters the event gives the players (selected for them again) or, for a
     /// player it gives none, the one they have selected. The event is <see cref="MatchEventState.InProgress"/> until the
     /// match is over, whichever way it ends (<see cref="EventMatchOutcome"/>), and Active again after it. Returns once
     /// the game has taken the players in: the draft or the loadout selection goes on in the background, and a match
@@ -253,7 +253,7 @@ public sealed class MatchEventManager
                 EventGameType,
                 ev.SubTypes.Select(st => st.Clone()).ToList(),
                 0,
-                new MatchParameters(SkipEloUpdate: true, PreselectedMap: map));
+                new MatchParameters(SkipEloUpdate: true, SkipQueuePenalties: true, PreselectedMap: map));
             if (game is null)
             {
                 return MatchEventResult.Fail(MatchEventError.NoGameServer, "No game server is free");

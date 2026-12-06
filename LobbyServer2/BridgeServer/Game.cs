@@ -116,6 +116,10 @@ public abstract class Game : IDraftHost
     // the confidence of that sub type's Elo (Elo.UpdateConfidence).
     public bool SkipEloUpdate { get; protected set; }
 
+    // Leaving the game is not held against anyone (MatchParameters.SkipQueuePenalties): no queue penalty
+    // (QueuePenaltyManager.IssueQueuePenalties), and no dodge reported to the admin log (LogDodge).
+    public bool SkipQueuePenalties { get; protected set; }
+
     public void AssignServer(BridgeServerProtocol server)
     {
         if (Server is not null)
@@ -683,7 +687,7 @@ public abstract class Game : IDraftHost
             }
         }
 
-        if (dodgerHandle != null)
+        if (dodgerHandle != null && !SkipQueuePenalties)
         {
             LogDodge(dodgerHandle);
         }
