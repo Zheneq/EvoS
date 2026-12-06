@@ -97,6 +97,7 @@ public class AdminApiServer : ApiServer
         app.MapGet("/api/admin/service/token", ServiceTokenController.GetTokens).RequireAuthorization("api_admin");
         app.MapPost("/api/admin/service/token", ServiceTokenController.CreateToken).RequireAuthorization("api_admin");
         app.MapPost("/api/admin/service/token/{id}/revoke", ServiceTokenController.RevokeToken).RequireAuthorization("api_admin");
+        app.MapPut("/api/admin/service/token/{id}/webhook", ServiceTokenController.SetWebhook).RequireAuthorization("api_admin");
 
         app.UseAuthorization();
     }

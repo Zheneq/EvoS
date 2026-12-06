@@ -11,10 +11,11 @@ using Microsoft.AspNetCore.Mvc;
 namespace CentralServer.ApiServer;
 
 /// <summary>
-/// The admin API's service tokens (<see cref="ServiceTokenManager"/>): list them, create one, revoke one. A token's JWT
-/// is answered once, when it is created. The manager's refusals are answered 400 for a wrong request, 404 for no such
-/// token and 409 for one revoked already, with the manager's message and the kind of refusal
-/// (<see cref="ServiceTokenError"/>).
+/// The admin API's service tokens (<see cref="ServiceTokenManager"/>): list them, create one, set or clear one's
+/// webhook, revoke one. A token's JWT is answered once, when it is created, and its webhook secret once each time its
+/// webhook URL is set. The manager's refusals are answered 400 for a wrong request, 404 for no such token and 409 for
+/// one revoked already, with the manager's message and the kind of refusal (<see cref="ServiceTokenError"/>). Logs
+/// never carry a webhook URL: its path or query may hold a secret of the receiver's.
 /// </summary>
 public static class ServiceTokenController
 {
@@ -29,6 +30,14 @@ public static class ServiceTokenController
         public bool renewable { get; set; }
         // Null for the longest allowed
         public int? lifetimeDays { get; set; }
+        // Where the token's webhooks go; null or empty for none
+        public string? webhookUrl { get; set; }
+    }
+
+    public class SetWebhookRequest
+    {
+        // Null or empty clears the webhook
+        public string? webhookUrl { get; set; }
     }
 
     public class ServiceTokenModel
@@ -39,6 +48,7 @@ public static class ServiceTokenController
         public List<string> scopes { get; set; } = [];
         public bool renewable { get; set; }
         public int lifetimeDays { get; set; }
+        public string? webhookUrl { get; set; }
         public DateTime createdAt { get; set; }
         public long createdByAccountId { get; set; }
         public string? createdByHandle { get; set; }
@@ -63,6 +73,15 @@ public static class ServiceTokenController
         public ServiceTokenModel token { get; set; } = new();
         // Shown this once: the lobby keeps only the token's secret
         public string jwt { get; set; } = "";
+        // Shown this once too; null without a webhook
+        public string? webhookSecret { get; set; }
+    }
+
+    public class WebhookSetResponse
+    {
+        public ServiceTokenModel token { get; set; } = new();
+        // The receiver's new secret, shown this once; null when the webhook was cleared
+        public string? webhookSecret { get; set; }
     }
 
     // ApiServer.ErrorResponseModel, with the kind of refusal
@@ -103,11 +122,42 @@ public static class ServiceTokenController
         }
 
         ServiceTokenResult result = tokens.Create(
-            data.name, data.description, scopes, data.renewable, data.lifetimeDays, webhookUrl: null, adminAccountId);
+            data.name, data.description, scopes, data.renewable, data.lifetimeDays, data.webhookUrl, adminAccountId);
         log.Info($"API SERVICE TOKEN CREATE by {adminHandle} ({adminAccountId}): {data.name}: "
                  + (result.Succeeded ? $"created {result.Token!.Id}" : $"{result.Error}: {result.Message}"));
         return result.Succeeded
-            ? Results.Ok(new CreatedServiceTokenResponse { token = ToModel(result.Token!, accounts), jwt = result.Jwt! })
+            ? Results.Ok(new CreatedServiceTokenResponse
+            {
+                token = ToModel(result.Token!, accounts),
+                jwt = result.Jwt!,
+                webhookSecret = result.WebhookSecret,
+            })
+            : Refused(result.Error, result.Message);
+    }
+
+    public static IResult SetWebhook(
+        string id,
+        [FromBody] SetWebhookRequest data,
+        ClaimsPrincipal user,
+        ServiceTokenManager tokens,
+        AccountDao accounts)
+    {
+        if (!AdminController.ValidateAdmin(user, out IResult error, out long adminAccountId, out string adminHandle))
+        {
+            return error;
+        }
+
+        ServiceTokenResult result = tokens.SetWebhook(id, data.webhookUrl, adminAccountId);
+        log.Info($"API SERVICE TOKEN WEBHOOK by {adminHandle} ({adminAccountId}): {id}: "
+                 + (!result.Succeeded ? $"{result.Error}: {result.Message}"
+                     : result.WebhookSecret is null ? "cleared"
+                     : "set"));
+        return result.Succeeded
+            ? Results.Ok(new WebhookSetResponse
+            {
+                token = ToModel(result.Token!, accounts),
+                webhookSecret = result.WebhookSecret,
+            })
             : Refused(result.Error, result.Message);
     }
 
@@ -166,6 +216,7 @@ public static class ServiceTokenController
             scopes = token.Scopes.Select(scope => scope.ToString()).ToList(),
             renewable = token.Renewable,
             lifetimeDays = token.LifetimeDays,
+            webhookUrl = token.WebhookUrl,
             createdAt = token.CreatedAt,
             createdByAccountId = token.CreatedByAccountId,
             createdByHandle = accounts.GetAccount(token.CreatedByAccountId)?.Handle,
