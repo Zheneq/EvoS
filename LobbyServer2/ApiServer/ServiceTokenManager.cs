@@ -33,8 +33,8 @@ public record ServiceTokenInfo(
 public enum ServiceTokenError
 {
     None,
-    InvalidRequest, // no name, no scope or an unknown one, a lifetime out of range, a webhook URL that is not allowed
-                    // or one while the service API is off
+    InvalidRequest, // no name, no scope or an unknown one, a lifetime out of range, a webhook URL that is not allowed,
+                    // or a new token or webhook while the service API is off
     NotFound,       // no such token
     AlreadyRevoked, // the token is revoked already
     InvalidToken,   // the JWT is not one of an active token: not a JWT, an unknown token, an expired or revoked one, or
@@ -77,8 +77,9 @@ public sealed record ServiceTokenWebhook(Uri Url, byte[] Key);
 /// the token keeps, new with each URL, and shown once as the webhook secret. A renewal keeps it.
 /// </para>
 /// </summary>
-/// <param name="serviceApiKey">The key webhook keys are derived from: <c>ServiceApiKey</c>, unless a test gives its
-/// own. Empty when the service API is off, and then no token can have a webhook.</param>
+/// <param name="serviceApiKey">The key JWTs are signed with, with each token's secret, and webhook keys are derived
+/// from: <c>ServiceApiKey</c>, unless a test gives its own. Empty when the service API is off, and then no token can be
+/// created or have a webhook.</param>
 public sealed class ServiceTokenManager(ServiceTokenDao tokens, TimeProvider time, string? serviceApiKey = null)
 {
     private static readonly ILog log = LogManager.GetLogger(typeof(ServiceTokenManager));
@@ -108,6 +109,10 @@ public sealed class ServiceTokenManager(ServiceTokenDao tokens, TimeProvider tim
         string? webhookUrl,
         long adminAccountId)
     {
+        if (_serviceApiKey.Length == 0)
+        {
+            return Invalid("A service token needs the service API, which is off: ServiceApiKey is not set");
+        }
         if (string.IsNullOrWhiteSpace(name))
         {
             return Invalid("A name is required");
@@ -152,7 +157,8 @@ public sealed class ServiceTokenManager(ServiceTokenDao tokens, TimeProvider tim
         log.Info($"Created service token {token.Id} '{token.Name}': {string.Join(", ", token.Scopes)}, "
                  + $"{(renewable ? "renewable" : "not renewable")}, expires {token.ExpiresAt:O}"
                  + (webhook is null ? "" : $", webhook to {ServiceWebhooks.LogTarget(webhook)}"));
-        return ServiceTokenResult.Of(Info(token, now), EvosAuth.GenerateServiceToken(token, now), WebhookSecret(token));
+        return ServiceTokenResult.Of(
+            Info(token, now), EvosAuth.GenerateServiceToken(token, _serviceApiKey, now), WebhookSecret(token));
     }
 
     /// <summary>
@@ -265,7 +271,7 @@ public sealed class ServiceTokenManager(ServiceTokenDao tokens, TimeProvider tim
         token.RenewedAt = now;
         token.ExpiresAt = expiresAt;
         log.Info($"Renewed service token {token.Id} '{token.Name}': expires {token.ExpiresAt:O}");
-        return ServiceTokenResult.Of(Info(token, now), EvosAuth.GenerateServiceToken(token, now));
+        return ServiceTokenResult.Of(Info(token, now), EvosAuth.GenerateServiceToken(token, _serviceApiKey, now));
     }
 
     /// <summary>The token <paramref name="jwt"/> is of, if the JWT is valid and the token active; null otherwise.</summary>
@@ -295,7 +301,7 @@ public sealed class ServiceTokenManager(ServiceTokenDao tokens, TimeProvider tim
 
         try
         {
-            EvosAuth.ValidateServiceToken(jwt, token, now);
+            EvosAuth.ValidateServiceToken(jwt, token, _serviceApiKey, now);
         }
         catch (Exception e) when (e is SecurityTokenException or ArgumentException)
         {

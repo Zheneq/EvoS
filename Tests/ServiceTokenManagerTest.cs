@@ -110,6 +110,22 @@ public class ServiceTokenManagerTest : EvosTest
         Assert.Empty(_tokens.GetTokens());
     }
 
+    // Its JWT would work nowhere, then or once a key is set
+    [Theory]
+    [InlineData(null)]
+    [InlineData(WebhookUrl)]
+    public void Create_WhileTheServiceApiIsOff_IsRefusedAndStoresNothing(string? webhookUrl)
+    {
+        ServiceTokenManager tokens = ServiceApiOff();
+
+        ServiceTokenResult created = tokens.Create("site", null, [ServiceScope.Players], false, 7, webhookUrl, AdminId);
+
+        Assert.Equal(ServiceTokenError.InvalidRequest, created.Error);
+        Assert.Contains("ServiceApiKey", created.Message);
+        Assert.Null(created.Jwt);
+        Assert.Empty(tokens.GetTokens());
+    }
+
     [Fact]
     public void GetTokens_ListsNewestFirstWithTheirStatus()
     {
@@ -144,8 +160,8 @@ public class ServiceTokenManagerTest : EvosTest
     [Fact]
     public void Authenticate_TokenNotStored_IsRefused()
     {
-        ServiceTokenResult elsewhere = new ServiceTokenManager(DB.CreateInMemory().ServiceTokenDao, _time).Create(
-            "elsewhere", null, [ServiceScope.Players], false, 7, null, AdminId);
+        ServiceTokenManager other = new ServiceTokenManager(DB.CreateInMemory().ServiceTokenDao, _time, ServiceApiKey);
+        ServiceTokenResult elsewhere = other.Create("elsewhere", null, [ServiceScope.Players], false, 7, null, AdminId);
 
         Assert.Null(_tokens.Authenticate(elsewhere.Jwt!));
     }
@@ -156,9 +172,20 @@ public class ServiceTokenManagerTest : EvosTest
         ServiceTokenResult created = Create();
         ServiceTokenDao.ServiceToken token = _dao.Find(created.Token!.Id);
         token.Secret = "another secret, as long as a real one would be, so that the key is long enough for HS512";
-        string forged = EvosAuth.GenerateServiceToken(token, Now);
+        string forged = EvosAuth.GenerateServiceToken(token, ServiceApiKey, Now);
 
         Assert.Null(_tokens.Authenticate(forged));
+        Assert.NotNull(_tokens.Authenticate(created.Jwt!));
+    }
+
+    // Changing ServiceApiKey invalidates every JWT: they are signed with the manager's key
+    [Fact]
+    public void Authenticate_WithAnotherServiceApiKey_IsRefused()
+    {
+        ServiceTokenResult created = Create();
+        ServiceTokenManager rotated = new ServiceTokenManager(_dao, _time, ServiceApiKey + " rotated");
+
+        Assert.Null(rotated.Authenticate(created.Jwt!));
         Assert.NotNull(_tokens.Authenticate(created.Jwt!));
     }
 
@@ -246,7 +273,7 @@ public class ServiceTokenManagerTest : EvosTest
             CreatedByAccountId = AdminId,
             ExpiresAt = createdAt.AddDays(ServiceTokenManager.MaxLifetimeDays + 100),
         });
-        string jwt = EvosAuth.GenerateServiceToken(_dao.Find("from-a-longer-max"), Now);
+        string jwt = EvosAuth.GenerateServiceToken(_dao.Find("from-a-longer-max"), ServiceApiKey, Now);
 
         ServiceTokenResult renewed = _tokens.Renew(jwt);
 
@@ -288,7 +315,7 @@ public class ServiceTokenManagerTest : EvosTest
     public void Renew_RenewedByAnotherRequestMeanwhile_IsRefusedAndTheOtherRenewalStands()
     {
         InterleavingDao dao = new InterleavingDao(_dao);
-        ServiceTokenManager tokens = new ServiceTokenManager(dao, _time);
+        ServiceTokenManager tokens = new ServiceTokenManager(dao, _time, ServiceApiKey);
         ServiceTokenResult created = tokens.Create("site", null, [ServiceScope.Players], true, 7, null, AdminId);
         ServiceTokenResult? other = null;
         dao.BeforeRenew = () =>
@@ -308,7 +335,7 @@ public class ServiceTokenManagerTest : EvosTest
     public void Renew_RevokedByAnotherRequestMeanwhile_IsRefused()
     {
         InterleavingDao dao = new InterleavingDao(_dao);
-        ServiceTokenManager tokens = new ServiceTokenManager(dao, _time);
+        ServiceTokenManager tokens = new ServiceTokenManager(dao, _time, ServiceApiKey);
         ServiceTokenResult created = tokens.Create("site", null, [ServiceScope.Players], true, 7, null, AdminId);
         dao.BeforeRenew = () => tokens.Revoke(created.Token!.Id, AdminId);
 
@@ -357,19 +384,6 @@ public class ServiceTokenManagerTest : EvosTest
         Assert.NotNull(created.Message);
         Assert.Null(created.Jwt);
         Assert.Empty(_tokens.GetTokens());
-    }
-
-    [Fact]
-    public void Create_WithAWebhook_WhileTheServiceApiIsOff_IsRefused()
-    {
-        ServiceTokenManager tokens = ServiceApiOff();
-
-        ServiceTokenResult created = tokens.Create("site", null, [ServiceScope.Players], false, 7, WebhookUrl, AdminId);
-
-        Assert.Equal(ServiceTokenError.InvalidRequest, created.Error);
-        Assert.Contains("ServiceApiKey", created.Message);
-        Assert.Empty(tokens.GetTokens());
-        Assert.True(tokens.Create("site", null, [ServiceScope.Players], false, 7, null, AdminId).Succeeded);
     }
 
     // A webhook signed for one token's receiver does not verify at another's

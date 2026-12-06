@@ -98,8 +98,10 @@ they show the routes, not data. Every other route takes a service token.
 **Tokens** (`ServiceTokenManager`, a container singleton over `ServiceTokenDao`, doc 07). An
 admin creates one with a name, the scopes it needs, whether it is renewable, and a lifetime of
 1 to `ServiceTokenLifetimeDays` days (the longest by default). Its JWT (`EvosAuth`, doc 02)
-holds its id and name and is signed with `ServiceApiKey` and the token's own random secret;
-the lobby keeps the secret, not the JWT. Each request looks the token up, so a revoked or
+holds its id and name and is signed with `ServiceApiKey`, which the manager holds and passes,
+and the token's own random secret; the lobby keeps the secret, not the JWT. While the service
+API is off, creating a token is refused (`InvalidRequest`): its JWT would work nowhere, and
+not once a key is set either. Each request looks the token up, so a revoked or
 expired one is refused at once; the JWT's lifetime is checked against the manager's clock, as
 the record's is. The manager's refusals are kinds of their own (`ServiceTokenError`).
 

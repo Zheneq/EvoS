@@ -70,9 +70,9 @@ public class EvosAuth
 
     /// <summary>
     /// The JWT of a service token: its id and name, valid from <paramref name="now"/> until the token expires, signed
-    /// with <c>ServiceApiKey</c> and the token's secret.
+    /// with <paramref name="serviceApiKey"/> (<c>ServiceApiKey</c>) and the token's secret.
     /// </summary>
-    public static string GenerateServiceToken(ServiceTokenDao.ServiceToken token, DateTime now)
+    public static string GenerateServiceToken(ServiceTokenDao.ServiceToken token, string serviceApiKey, DateTime now)
     {
         JwtSecurityTokenHandler tokenHandler = new JwtSecurityTokenHandler();
         SecurityToken jwt = tokenHandler.CreateToken(new SecurityTokenDescriptor
@@ -88,7 +88,7 @@ public class EvosAuth
             Issuer = TokenIssuer,
             Audience = ServiceTokenAudience,
             SigningCredentials = new SigningCredentials(
-                GetServiceSigningKey(token), SecurityAlgorithms.HmacSha512Signature)
+                GetServiceSigningKey(serviceApiKey, token), SecurityAlgorithms.HmacSha512Signature)
         });
         return tokenHandler.WriteToken(jwt);
     }
@@ -110,11 +110,13 @@ public class EvosAuth
 
     /// <summary>
     /// Throws unless <paramref name="jwt"/> is a valid JWT of <paramref name="token"/> as it is stored: signed with its
-    /// current secret, for the service API, and valid at <paramref name="now"/>.
+    /// current secret and <paramref name="serviceApiKey"/>, for the service API, and valid at <paramref name="now"/>.
     /// </summary>
-    public static void ValidateServiceToken(string jwt, ServiceTokenDao.ServiceToken token, DateTime now)
+    public static void ValidateServiceToken(
+        string jwt, ServiceTokenDao.ServiceToken token, string serviceApiKey, DateTime now)
     {
-        TokenValidationParameters validationParameters = BuildValidationParameters(GetServiceSigningKey(token));
+        TokenValidationParameters validationParameters =
+            BuildValidationParameters(GetServiceSigningKey(serviceApiKey, token));
         validationParameters.ValidAudience = ServiceTokenAudience;
         // The lobby's clock, which the token's record is checked against too
         validationParameters.LifetimeValidator = (notBefore, expires, _, _) => notBefore <= now && now < expires;
@@ -183,9 +185,9 @@ public class EvosAuth
         return Key(staticKey + dynamicKey);
     }
 
-    private static SecurityKey GetServiceSigningKey(ServiceTokenDao.ServiceToken token)
+    private static SecurityKey GetServiceSigningKey(string serviceApiKey, ServiceTokenDao.ServiceToken token)
     {
-        return Key(EvosConfiguration.GetServiceApiKey() + token.Secret);
+        return Key(serviceApiKey + token.Secret);
     }
 
     private static DateTime GetExpires(Context context)
