@@ -1,6 +1,7 @@
 #nullable enable
 using System;
 using System.Collections.Generic;
+using System.Diagnostics.CodeAnalysis;
 using System.Linq;
 using System.Security.Cryptography;
 using EvoS.DirectoryServer;
@@ -11,7 +12,7 @@ using Microsoft.IdentityModel.Tokens;
 
 namespace CentralServer.ApiServer;
 
-/// <summary>A service token as the APIs show it: all but its secret.</summary>
+/// <summary>A service token as the APIs show it: all but its secrets.</summary>
 public record ServiceTokenInfo(
     string Id,
     string Name,
@@ -19,6 +20,7 @@ public record ServiceTokenInfo(
     IReadOnlyList<ServiceScope> Scopes,
     bool Renewable,
     int LifetimeDays,
+    string? WebhookUrl,
     DateTime CreatedAt,
     long CreatedByAccountId,
     DateTime? RenewedAt,
@@ -31,7 +33,8 @@ public record ServiceTokenInfo(
 public enum ServiceTokenError
 {
     None,
-    InvalidRequest, // no name, no scope or an unknown one, a lifetime out of range
+    InvalidRequest, // no name, no scope or an unknown one, a lifetime out of range, a webhook URL that is not allowed
+                    // or one while the service API is off
     NotFound,       // no such token
     AlreadyRevoked, // the token is revoked already
     InvalidToken,   // the JWT is not one of an active token: not a JWT, an unknown token, an expired or revoked one, or
@@ -40,17 +43,26 @@ public enum ServiceTokenError
     Superseded,     // the token was renewed or revoked by another request while this one renewed it
 }
 
-/// <summary>What an operation on a service token did: the token after it, with its JWT if it issued one, or why it did
-/// nothing.</summary>
-public sealed record ServiceTokenResult(ServiceTokenInfo? Token, string? Jwt, ServiceTokenError Error, string? Message)
+/// <summary>What an operation on a service token did: the token after it, with its JWT if it issued one and its
+/// webhook secret if it set a webhook, or why it did nothing.</summary>
+public sealed record ServiceTokenResult(
+    ServiceTokenInfo? Token,
+    string? Jwt,
+    string? WebhookSecret,
+    ServiceTokenError Error,
+    string? Message)
 {
     public bool Succeeded => Error == ServiceTokenError.None;
 
-    internal static ServiceTokenResult Of(ServiceTokenInfo token, string? jwt = null) =>
-        new(token, jwt, ServiceTokenError.None, null);
+    internal static ServiceTokenResult Of(ServiceTokenInfo token, string? jwt = null, string? webhookSecret = null) =>
+        new(token, jwt, webhookSecret, ServiceTokenError.None, null);
 
-    internal static ServiceTokenResult Fail(ServiceTokenError error, string message) => new(null, null, error, message);
+    internal static ServiceTokenResult Fail(ServiceTokenError error, string message) =>
+        new(null, null, null, error, message);
 }
+
+/// <summary>Where an active token's webhooks go, and the key they are signed with.</summary>
+public sealed record ServiceTokenWebhook(Uri Url, byte[] Key);
 
 /// <summary>
 /// Service tokens, which external software, such as a tournament's, uses on the service API. An admin creates a
@@ -59,10 +71,19 @@ public sealed record ServiceTokenResult(ServiceTokenInfo? Token, string? Jwt, Se
 /// the token is looked up on every request, so revoking it refuses it at once. A token created renewable may renew
 /// itself: that replaces its secret, which invalidates every JWT issued before, and makes it last its lifetime from
 /// then on.
+/// <para>
+/// An admin may give a token a webhook URL, at its creation or later (<see cref="ServiceWebhooks"/> has the rules), to
+/// which the lobby sends that token's webhooks. They are signed with a key derived from <c>ServiceApiKey</c> and a salt
+/// the token keeps, new with each URL, and shown once as the webhook secret. A renewal keeps it.
+/// </para>
 /// </summary>
-public sealed class ServiceTokenManager(ServiceTokenDao tokens, TimeProvider time)
+/// <param name="serviceApiKey">The key webhook keys are derived from: <c>ServiceApiKey</c>, unless a test gives its
+/// own. Empty when the service API is off, and then no token can have a webhook.</param>
+public sealed class ServiceTokenManager(ServiceTokenDao tokens, TimeProvider time, string? serviceApiKey = null)
 {
     private static readonly ILog log = LogManager.GetLogger(typeof(ServiceTokenManager));
+
+    private readonly string _serviceApiKey = serviceApiKey ?? EvosConfiguration.GetServiceApiKey();
 
     /// <summary>The longest a token may last, and how long one lasts unless its creator says otherwise.</summary>
     public static int MaxLifetimeDays => EvosConfiguration.GetServiceTokenLifetimeDays();
@@ -77,12 +98,14 @@ public sealed class ServiceTokenManager(ServiceTokenDao tokens, TimeProvider tim
     }
 
     /// <param name="lifetimeDays">Null for <see cref="MaxLifetimeDays"/></param>
+    /// <param name="webhookUrl">Null or empty for no webhook</param>
     public ServiceTokenResult Create(
         string? name,
         string? description,
         IReadOnlyCollection<ServiceScope>? scopes,
         bool renewable,
         int? lifetimeDays,
+        string? webhookUrl,
         long adminAccountId)
     {
         if (string.IsNullOrWhiteSpace(name))
@@ -103,6 +126,11 @@ public sealed class ServiceTokenManager(ServiceTokenDao tokens, TimeProvider tim
         {
             return Invalid($"The lifetime must be from 1 to {MaxLifetimeDays} days");
         }
+        Uri? webhook = null;
+        if (!string.IsNullOrWhiteSpace(webhookUrl) && !TryParseWebhook(webhookUrl, out webhook, out string? error))
+        {
+            return Invalid(error);
+        }
 
         DateTime now = UtcNow;
         ServiceTokenDao.ServiceToken token = new ServiceTokenDao.ServiceToken
@@ -117,11 +145,74 @@ public sealed class ServiceTokenManager(ServiceTokenDao tokens, TimeProvider tim
             CreatedAt = now,
             CreatedByAccountId = adminAccountId,
             ExpiresAt = now.AddDays(days),
+            WebhookUrl = webhook?.AbsoluteUri,
+            WebhookSalt = webhook is null ? null : NewWebhookSalt(),
         };
         tokens.Insert(token);
         log.Info($"Created service token {token.Id} '{token.Name}': {string.Join(", ", token.Scopes)}, "
-                 + $"{(renewable ? "renewable" : "not renewable")}, expires {token.ExpiresAt:O}");
-        return ServiceTokenResult.Of(Info(token, now), EvosAuth.GenerateServiceToken(token, now));
+                 + $"{(renewable ? "renewable" : "not renewable")}, expires {token.ExpiresAt:O}"
+                 + (webhook is null ? "" : $", webhook to {ServiceWebhooks.LogTarget(webhook)}"));
+        return ServiceTokenResult.Of(Info(token, now), EvosAuth.GenerateServiceToken(token, now), WebhookSecret(token));
+    }
+
+    /// <summary>
+    /// Sets where the token's webhooks go, with a new webhook secret, which this answers once: the receiver needs it
+    /// to verify them from then on, the ones still being retried included. Null or empty clears the webhook. A revoked
+    /// token's webhook cannot change.
+    /// </summary>
+    public ServiceTokenResult SetWebhook(string id, string? webhookUrl, long adminAccountId)
+    {
+        Uri? webhook = null;
+        if (!string.IsNullOrWhiteSpace(webhookUrl) && !TryParseWebhook(webhookUrl, out webhook, out string? error))
+        {
+            return Invalid(error);
+        }
+
+        ServiceTokenDao.ServiceToken? token = tokens.Find(id);
+        if (token is null)
+        {
+            return ServiceTokenResult.Fail(ServiceTokenError.NotFound, $"No service token {id}");
+        }
+        string? salt = webhook is null ? null : NewWebhookSalt();
+        // Revoked before, or meanwhile
+        if (token.RevokedAt is not null || !tokens.SetWebhook(id, webhook?.AbsoluteUri, salt))
+        {
+            return ServiceTokenResult.Fail(ServiceTokenError.AlreadyRevoked, $"{token.Name} is revoked");
+        }
+
+        token.WebhookUrl = webhook?.AbsoluteUri;
+        token.WebhookSalt = salt;
+        log.Info(webhook is null
+            ? $"Cleared the webhook of service token {token.Id} '{token.Name}' (admin {adminAccountId})"
+            : $"Set the webhook of service token {token.Id} '{token.Name}' to {ServiceWebhooks.LogTarget(webhook)} "
+              + $"(admin {adminAccountId})");
+        return ServiceTokenResult.Of(Info(token, UtcNow), webhookSecret: WebhookSecret(token));
+    }
+
+    /// <summary>
+    /// Where the token's webhooks go and the key to sign them with, if the token is active and has a webhook; null
+    /// otherwise, and while the service API is off.
+    /// </summary>
+    public ServiceTokenWebhook? FindWebhook(string tokenId)
+    {
+        if (_serviceApiKey.Length == 0)
+        {
+            return null;
+        }
+        ServiceTokenDao.ServiceToken? token = tokens.Find(tokenId);
+        if (token?.WebhookUrl is null
+            || token.WebhookSalt is null
+            || token.GetStatus(UtcNow) != ServiceTokenStatus.Active)
+        {
+            return null;
+        }
+        // Checked again: the database is outside the lobby
+        if (!ServiceWebhooks.ValidateUrl(token.WebhookUrl, out Uri? url, out _))
+        {
+            log.Warn($"Service token {token.Id} '{token.Name}' has a webhook URL that is not allowed: sending nothing");
+            return null;
+        }
+        return new ServiceTokenWebhook(url, ServiceWebhooks.DeriveKey(_serviceApiKey, token.WebhookSalt));
     }
 
     public ServiceTokenResult Revoke(string id, long adminAccountId)
@@ -214,10 +305,32 @@ public sealed class ServiceTokenManager(ServiceTokenDao tokens, TimeProvider tim
         return token;
     }
 
+    private bool TryParseWebhook(
+        string webhookUrl,
+        [NotNullWhen(true)] out Uri? webhook,
+        [NotNullWhen(false)] out string? error)
+    {
+        if (_serviceApiKey.Length == 0)
+        {
+            webhook = null;
+            error = "A webhook needs the service API, which is off: ServiceApiKey is not set";
+            return false;
+        }
+        return ServiceWebhooks.ValidateUrl(webhookUrl, out webhook, out error);
+    }
+
+    // Null without a webhook
+    private string? WebhookSecret(ServiceTokenDao.ServiceToken token) =>
+        token.WebhookSalt is null
+            ? null
+            : ServiceWebhooks.FormatSecret(ServiceWebhooks.DeriveKey(_serviceApiKey, token.WebhookSalt));
+
     private static ServiceTokenResult Invalid(string message) =>
         ServiceTokenResult.Fail(ServiceTokenError.InvalidRequest, message);
 
     private static string NewSecret() => Convert.ToBase64String(RandomNumberGenerator.GetBytes(64));
+
+    private static string NewWebhookSalt() => Convert.ToBase64String(RandomNumberGenerator.GetBytes(32));
 
     private static ServiceTokenInfo Info(ServiceTokenDao.ServiceToken token, DateTime now) => new(
         token.Id,
@@ -226,6 +339,7 @@ public sealed class ServiceTokenManager(ServiceTokenDao tokens, TimeProvider tim
         [..token.Scopes],
         token.Renewable,
         token.LifetimeDays,
+        token.WebhookUrl,
         token.CreatedAt,
         token.CreatedByAccountId,
         token.RenewedAt,

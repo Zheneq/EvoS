@@ -58,7 +58,7 @@ public class ServiceApiServerTest : EvosTest, IAsyncLifetime
     private ServiceTokenManager Tokens => _lobby.GetRequiredService<ServiceTokenManager>();
 
     private string NewToken(bool renewable = false, params ServiceScope[] scopes) =>
-        Tokens.Create("site", null, scopes.Length > 0 ? scopes : [ServiceScope.Players], renewable, 7, AdminId).Jwt!;
+        Tokens.Create("site", null, scopes.Length > 0 ? scopes : [ServiceScope.Players], renewable, 7, null, AdminId).Jwt!;
 
     private Task<HttpResponseMessage> Send(HttpMethod method, string path, string? jwt)
     {
@@ -167,7 +167,7 @@ public class ServiceApiServerTest : EvosTest, IAsyncLifetime
     [Fact]
     public async Task GetToken_TheCallingToken()
     {
-        Tokens.Create("other", null, [ServiceScope.LobbyStatus], false, 7, AdminId);
+        Tokens.Create("other", null, [ServiceScope.LobbyStatus], false, 7, null, AdminId);
         string jwt = NewToken(renewable: true, ServiceScope.Players, ServiceScope.LobbyStatus);
 
         HttpResponseMessage response = await Get("/api/service/token", jwt);

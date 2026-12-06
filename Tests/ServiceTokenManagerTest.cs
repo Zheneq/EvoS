@@ -3,30 +3,46 @@ using EvoS.DirectoryServer;
 using EvoS.Framework.DataAccess;
 using EvoS.Framework.DataAccess.Daos;
 using Microsoft.Extensions.Time.Testing;
+using Tests.Lib;
+using Xunit.Abstractions;
 
 namespace Tests;
 
 /// <summary>
 /// Tests for <see cref="ServiceTokenManager"/>, each on an instance of its own over an in-memory token store and a fake
-/// clock, which the JWTs are checked against too.
+/// clock, which the JWTs are checked against too, with a service API key of the tests' own for webhook secrets.
 /// </summary>
-public class ServiceTokenManagerTest
+public class ServiceTokenManagerTest : EvosTest
 {
     private const long AdminId = 7;
+    private const string ServiceApiKey = "the service API key of these tests, as long as a real one";
+    private const string WebhookUrl = "https://hooks.example.com/evos?key=receiver-secret";
 
     private readonly ServiceTokenDao _dao = DB.CreateInMemory().ServiceTokenDao;
     private readonly FakeTimeProvider _time = new(new DateTimeOffset(2026, 1, 1, 12, 0, 0, TimeSpan.Zero));
     private readonly ServiceTokenManager _tokens;
 
-    public ServiceTokenManagerTest()
+    public ServiceTokenManagerTest(ITestOutputHelper output) : base(output)
     {
-        _tokens = new ServiceTokenManager(_dao, _time);
+        _tokens = new ServiceTokenManager(_dao, _time, ServiceApiKey);
     }
 
     private DateTime Now => _time.GetUtcNow().UtcDateTime;
 
-    private ServiceTokenResult Create(bool renewable = false, int? lifetimeDays = 7) =>
-        _tokens.Create("tournament site", "brackets", [ServiceScope.Players], renewable, lifetimeDays, AdminId);
+    private ServiceTokenResult Create(bool renewable = false, int? lifetimeDays = 7, string? webhookUrl = null) =>
+        _tokens.Create(
+            "tournament site", "brackets", [ServiceScope.Players], renewable, lifetimeDays, webhookUrl, AdminId);
+
+    // The same store, with the service API off: no ServiceApiKey
+    private ServiceTokenManager ServiceApiOff() => new(_dao, _time, "");
+
+    // The key a webhook secret stands for
+    private static byte[] KeyOf(string? secret)
+    {
+        Assert.NotNull(secret);
+        Assert.StartsWith(ServiceWebhooks.SecretPrefix, secret);
+        return Convert.FromBase64String(secret[ServiceWebhooks.SecretPrefix.Length..]);
+    }
 
     // The same token as it was then: a record compares its list of scopes by reference
     private static void AssertSame(ServiceTokenInfo expected, ServiceTokenInfo? actual)
@@ -42,7 +58,7 @@ public class ServiceTokenManagerTest
     {
         ServiceTokenResult created = _tokens.Create(
             " tournament site ", " brackets ", [ServiceScope.Players, ServiceScope.LobbyStatus, ServiceScope.Players],
-            renewable: true, lifetimeDays: 7, AdminId);
+            renewable: true, lifetimeDays: 7, webhookUrl: null, AdminId);
 
         Assert.True(created.Succeeded);
         ServiceTokenInfo token = created.Token!;
@@ -51,6 +67,8 @@ public class ServiceTokenManagerTest
         Assert.Equal([ServiceScope.LobbyStatus, ServiceScope.Players], token.Scopes);
         Assert.True(token.Renewable);
         Assert.Equal(7, token.LifetimeDays);
+        Assert.Null(token.WebhookUrl);
+        Assert.Null(created.WebhookSecret);
         Assert.Equal(Now, token.CreatedAt);
         Assert.Equal(AdminId, token.CreatedByAccountId);
         Assert.Equal(Now.AddDays(7), token.ExpiresAt);
@@ -84,7 +102,7 @@ public class ServiceTokenManagerTest
     [MemberData(nameof(BadRequests))]
     public void Create_BadRequest_IsRefusedAndStoresNothing(string? name, ServiceScope[]? scopes, int? lifetimeDays)
     {
-        ServiceTokenResult created = _tokens.Create(name, null, scopes, false, lifetimeDays, AdminId);
+        ServiceTokenResult created = _tokens.Create(name, null, scopes, false, lifetimeDays, null, AdminId);
 
         Assert.Equal(ServiceTokenError.InvalidRequest, created.Error);
         Assert.NotNull(created.Message);
@@ -127,7 +145,7 @@ public class ServiceTokenManagerTest
     public void Authenticate_TokenNotStored_IsRefused()
     {
         ServiceTokenResult elsewhere = new ServiceTokenManager(DB.CreateInMemory().ServiceTokenDao, _time).Create(
-            "elsewhere", null, [ServiceScope.Players], false, 7, AdminId);
+            "elsewhere", null, [ServiceScope.Players], false, 7, null, AdminId);
 
         Assert.Null(_tokens.Authenticate(elsewhere.Jwt!));
     }
@@ -271,7 +289,7 @@ public class ServiceTokenManagerTest
     {
         InterleavingDao dao = new InterleavingDao(_dao);
         ServiceTokenManager tokens = new ServiceTokenManager(dao, _time);
-        ServiceTokenResult created = tokens.Create("site", null, [ServiceScope.Players], true, 7, AdminId);
+        ServiceTokenResult created = tokens.Create("site", null, [ServiceScope.Players], true, 7, null, AdminId);
         ServiceTokenResult? other = null;
         dao.BeforeRenew = () =>
         {
@@ -291,17 +309,275 @@ public class ServiceTokenManagerTest
     {
         InterleavingDao dao = new InterleavingDao(_dao);
         ServiceTokenManager tokens = new ServiceTokenManager(dao, _time);
-        ServiceTokenResult created = tokens.Create("site", null, [ServiceScope.Players], true, 7, AdminId);
+        ServiceTokenResult created = tokens.Create("site", null, [ServiceScope.Players], true, 7, null, AdminId);
         dao.BeforeRenew = () => tokens.Revoke(created.Token!.Id, AdminId);
 
         Assert.Equal(ServiceTokenError.Superseded, tokens.Renew(created.Jwt!).Error);
         Assert.Equal(ServiceTokenStatus.Revoked, tokens.GetTokens().Single().Status);
     }
 
-    // Runs another request's work between a renewal's check of the token and its write
+    [Fact]
+    public void Create_WithAWebhook_AnswersItsSecret()
+    {
+        ServiceTokenResult created = Create(webhookUrl: " HTTPS://Hooks.Example.COM:443/evos?key=receiver-secret ");
+
+        Assert.True(created.Succeeded);
+        Assert.Equal(WebhookUrl, created.Token!.WebhookUrl);
+        Assert.Equal(WebhookUrl, _tokens.GetTokens().Single().WebhookUrl);
+        ServiceTokenWebhook? webhook = _tokens.FindWebhook(created.Token.Id);
+        Assert.NotNull(webhook);
+        Assert.Equal(WebhookUrl, webhook.Url.AbsoluteUri);
+        Assert.Equal(KeyOf(created.WebhookSecret), webhook.Key);
+        Assert.NotNull(_tokens.Authenticate(created.Jwt!));
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("  ")]
+    public void Create_WithoutAWebhook_HasNone(string? webhookUrl)
+    {
+        ServiceTokenResult created = Create(webhookUrl: webhookUrl);
+
+        Assert.True(created.Succeeded);
+        Assert.Null(created.Token!.WebhookUrl);
+        Assert.Null(created.WebhookSecret);
+        Assert.Null(_tokens.FindWebhook(created.Token.Id));
+    }
+
+    [Theory]
+    [InlineData("http://hooks.example.com/evos")]
+    [InlineData("https://user:password@hooks.example.com/evos")]
+    [InlineData("not a url")]
+    public void Create_WithAWebhookUrlNotAllowed_IsRefusedAndStoresNothing(string webhookUrl)
+    {
+        ServiceTokenResult created = Create(webhookUrl: webhookUrl);
+
+        Assert.Equal(ServiceTokenError.InvalidRequest, created.Error);
+        Assert.NotNull(created.Message);
+        Assert.Null(created.Jwt);
+        Assert.Empty(_tokens.GetTokens());
+    }
+
+    [Fact]
+    public void Create_WithAWebhook_WhileTheServiceApiIsOff_IsRefused()
+    {
+        ServiceTokenManager tokens = ServiceApiOff();
+
+        ServiceTokenResult created = tokens.Create("site", null, [ServiceScope.Players], false, 7, WebhookUrl, AdminId);
+
+        Assert.Equal(ServiceTokenError.InvalidRequest, created.Error);
+        Assert.Contains("ServiceApiKey", created.Message);
+        Assert.Empty(tokens.GetTokens());
+        Assert.True(tokens.Create("site", null, [ServiceScope.Players], false, 7, null, AdminId).Succeeded);
+    }
+
+    // A webhook signed for one token's receiver does not verify at another's
+    [Fact]
+    public void Create_TwoTokensWithTheSameWebhook_HaveSecretsOfTheirOwn()
+    {
+        ServiceTokenResult first = Create(webhookUrl: WebhookUrl);
+        ServiceTokenResult second = Create(webhookUrl: WebhookUrl);
+
+        Assert.NotEqual(KeyOf(first.WebhookSecret), KeyOf(second.WebhookSecret));
+    }
+
+    [Fact]
+    public void SetWebhook_SetsItWithASecret()
+    {
+        ServiceTokenResult created = Create();
+        _time.Advance(TimeSpan.FromMinutes(5));
+
+        ServiceTokenResult set = _tokens.SetWebhook(created.Token!.Id, WebhookUrl, AdminId);
+
+        Assert.True(set.Succeeded);
+        Assert.Equal(WebhookUrl, set.Token!.WebhookUrl);
+        Assert.Null(set.Jwt);
+        Assert.Equal(KeyOf(set.WebhookSecret), _tokens.FindWebhook(created.Token.Id)!.Key);
+        Assert.Equal(WebhookUrl, _tokens.GetTokens().Single().WebhookUrl);
+        Assert.NotNull(_tokens.Authenticate(created.Jwt!));
+    }
+
+    [Theory]
+    [InlineData(WebhookUrl)]
+    [InlineData("https://other.example.com/evos")]
+    public void SetWebhook_Again_GivesANewSecret(string webhookUrl)
+    {
+        ServiceTokenResult created = Create(webhookUrl: WebhookUrl);
+
+        ServiceTokenResult set = _tokens.SetWebhook(created.Token!.Id, webhookUrl, AdminId);
+
+        Assert.True(set.Succeeded);
+        Assert.NotEqual(KeyOf(created.WebhookSecret), KeyOf(set.WebhookSecret));
+        ServiceTokenWebhook webhook = _tokens.FindWebhook(created.Token.Id)!;
+        Assert.Equal(webhookUrl, webhook.Url.AbsoluteUri);
+        Assert.Equal(KeyOf(set.WebhookSecret), webhook.Key);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("  ")]
+    public void SetWebhook_Nothing_ClearsIt(string? webhookUrl)
+    {
+        ServiceTokenResult created = Create(webhookUrl: WebhookUrl);
+
+        ServiceTokenResult cleared = _tokens.SetWebhook(created.Token!.Id, webhookUrl, AdminId);
+
+        Assert.True(cleared.Succeeded);
+        Assert.Null(cleared.Token!.WebhookUrl);
+        Assert.Null(cleared.WebhookSecret);
+        Assert.Null(_tokens.FindWebhook(created.Token.Id));
+        Assert.Null(_dao.Find(created.Token.Id).WebhookSalt);
+        Assert.True(_tokens.SetWebhook(created.Token.Id, webhookUrl, AdminId).Succeeded);
+    }
+
+    [Fact]
+    public void SetWebhook_WhileTheServiceApiIsOff_OnlyClears()
+    {
+        ServiceTokenResult created = Create(webhookUrl: WebhookUrl);
+        ServiceTokenManager tokens = ServiceApiOff();
+
+        Assert.Equal(ServiceTokenError.InvalidRequest, tokens.SetWebhook(created.Token!.Id, WebhookUrl, AdminId).Error);
+        Assert.Equal(WebhookUrl, _dao.Find(created.Token.Id).WebhookUrl);
+
+        Assert.True(tokens.SetWebhook(created.Token.Id, null, AdminId).Succeeded);
+        Assert.Null(_dao.Find(created.Token.Id).WebhookUrl);
+    }
+
+    [Fact]
+    public void SetWebhook_UrlNotAllowed_IsRefusedAndTheWebhookStays()
+    {
+        ServiceTokenResult created = Create(webhookUrl: WebhookUrl);
+
+        ServiceTokenResult set = _tokens.SetWebhook(created.Token!.Id, "http://hooks.example.com/evos", AdminId);
+
+        Assert.Equal(ServiceTokenError.InvalidRequest, set.Error);
+        Assert.NotNull(set.Message);
+        Assert.Null(set.WebhookSecret);
+        Assert.Equal(KeyOf(created.WebhookSecret), _tokens.FindWebhook(created.Token.Id)!.Key);
+    }
+
+    [Fact]
+    public void SetWebhook_NoSuchToken_IsRefused()
+    {
+        Assert.Equal(ServiceTokenError.NotFound, _tokens.SetWebhook("no such token", WebhookUrl, AdminId).Error);
+    }
+
+    [Theory]
+    [InlineData(WebhookUrl)]
+    [InlineData(null)]
+    public void SetWebhook_RevokedToken_IsRefused(string? webhookUrl)
+    {
+        ServiceTokenResult created = Create(webhookUrl: "https://hooks.example.com/before");
+        _tokens.Revoke(created.Token!.Id, AdminId);
+
+        ServiceTokenResult set = _tokens.SetWebhook(created.Token.Id, webhookUrl, AdminId);
+
+        Assert.Equal(ServiceTokenError.AlreadyRevoked, set.Error);
+        Assert.Null(set.WebhookSecret);
+        Assert.Equal("https://hooks.example.com/before", _dao.Find(created.Token.Id).WebhookUrl);
+    }
+
+    [Fact]
+    public void SetWebhook_RevokedByAnotherRequestMeanwhile_IsRefused()
+    {
+        InterleavingDao dao = new InterleavingDao(_dao);
+        ServiceTokenManager tokens = new ServiceTokenManager(dao, _time, ServiceApiKey);
+        ServiceTokenResult created = tokens.Create("site", null, [ServiceScope.Players], false, 7, null, AdminId);
+        dao.BeforeSetWebhook = () => tokens.Revoke(created.Token!.Id, AdminId);
+
+        ServiceTokenResult set = tokens.SetWebhook(created.Token!.Id, WebhookUrl, AdminId);
+
+        Assert.Equal(ServiceTokenError.AlreadyRevoked, set.Error);
+        Assert.Null(set.WebhookSecret);
+        Assert.Null(_dao.Find(created.Token.Id).WebhookUrl);
+    }
+
+    // A renewal replaces the secret the JWT is signed with, not the webhook's
+    [Fact]
+    public void Renew_KeepsTheWebhookSecret()
+    {
+        ServiceTokenResult created = Create(renewable: true, webhookUrl: WebhookUrl);
+
+        ServiceTokenResult renewed = _tokens.Renew(created.Jwt!);
+
+        Assert.True(renewed.Succeeded);
+        Assert.Null(renewed.WebhookSecret);
+        Assert.Equal(WebhookUrl, renewed.Token!.WebhookUrl);
+        Assert.Equal(KeyOf(created.WebhookSecret), _tokens.FindWebhook(created.Token!.Id)!.Key);
+    }
+
+    [Fact]
+    public void FindWebhook_OnlyForAnActiveToken()
+    {
+        ServiceTokenResult revoked = Create(webhookUrl: WebhookUrl);
+        _tokens.Revoke(revoked.Token!.Id, AdminId);
+        ServiceTokenResult expired = Create(lifetimeDays: 1, webhookUrl: WebhookUrl);
+        ServiceTokenResult active = Create(lifetimeDays: 2, webhookUrl: WebhookUrl);
+        _time.Advance(TimeSpan.FromDays(1));
+
+        Assert.Null(_tokens.FindWebhook(revoked.Token.Id));
+        Assert.Null(_tokens.FindWebhook(expired.Token!.Id));
+        Assert.NotNull(_tokens.FindWebhook(active.Token!.Id));
+        Assert.Null(_tokens.FindWebhook("no such token"));
+    }
+
+    [Fact]
+    public void FindWebhook_WhileTheServiceApiIsOff_IsNull()
+    {
+        ServiceTokenResult created = Create(webhookUrl: WebhookUrl);
+
+        Assert.Null(ServiceApiOff().FindWebhook(created.Token!.Id));
+    }
+
+    // Changing ServiceApiKey changes every token's webhook secret, as it invalidates every JWT
+    [Fact]
+    public void FindWebhook_WithAnotherServiceApiKey_HasAnotherKey()
+    {
+        ServiceTokenResult created = Create(webhookUrl: WebhookUrl);
+        ServiceTokenManager rotated = new ServiceTokenManager(_dao, _time, ServiceApiKey + " rotated");
+
+        Assert.NotEqual(KeyOf(created.WebhookSecret), rotated.FindWebhook(created.Token!.Id)!.Key);
+    }
+
+    [Fact]
+    public void FindWebhook_StoredUrlNotAllowed_IsNull()
+    {
+        ServiceTokenResult created = Create();
+        _dao.SetWebhook(created.Token!.Id, "http://hooks.example.com/evos", "salt");
+
+        Assert.Null(_tokens.FindWebhook(created.Token.Id));
+    }
+
+    // The path and query may carry a secret of the receiver's
+    [Fact]
+    public void Logs_TheWebhooksHostOnly()
+    {
+        using LogCapture logs = new LogCapture();
+
+        ServiceTokenResult created = Create(webhookUrl: "https://hooks.example.com:8443/secret-path?key=receiver-secret");
+        _tokens.SetWebhook(created.Token!.Id, "https://other.example.com/other-path?key=other-secret", AdminId);
+        _dao.SetWebhook(created.Token.Id, "http://hooks.example.com/stored-path?key=stored-secret", "salt");
+        _tokens.FindWebhook(created.Token.Id);
+
+        List<string> messages = logs.Mentioning(created.Token.Id).Select(e => e.RenderedMessage).ToList();
+        Assert.Equal(3, messages.Count);
+        Assert.Contains("hooks.example.com:8443", messages[0]);
+        Assert.Contains("other.example.com", messages[1]);
+        Assert.All(messages, message =>
+        {
+            Assert.DoesNotContain("path", message);
+            Assert.DoesNotContain("secret", message);
+            Assert.DoesNotContain(ServiceWebhooks.SecretPrefix, message);
+        });
+    }
+
+    // Runs another request's work between a renewal's or a webhook change's check of the token and its write
     private sealed class InterleavingDao(ServiceTokenDao inner) : ServiceTokenDao
     {
         public Action? BeforeRenew;
+        public Action? BeforeSetWebhook;
 
         public ServiceTokenDao.ServiceToken Find(string id) => inner.Find(id);
 
@@ -316,6 +592,12 @@ public class ServiceTokenManagerTest
         {
             BeforeRenew?.Invoke();
             return inner.Renew(id, currentSecret, newSecret, renewedAt, expiresAt);
+        }
+
+        public bool SetWebhook(string id, string url, string salt)
+        {
+            BeforeSetWebhook?.Invoke();
+            return inner.SetWebhook(id, url, salt);
         }
     }
 }

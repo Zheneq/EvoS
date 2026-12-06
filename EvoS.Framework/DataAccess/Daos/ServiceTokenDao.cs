@@ -37,6 +37,12 @@ public interface ServiceTokenDao
     /// </summary>
     public bool Renew(string id, string currentSecret, string newSecret, DateTime renewedAt, DateTime expiresAt);
 
+    /// <summary>
+    /// Sets the token's webhook URL and salt, or clears them with nulls, if it is not revoked, in one write. False if
+    /// there is no such token or it is revoked.
+    /// </summary>
+    public bool SetWebhook(string id, string url, string salt);
+
     public class ServiceToken
     {
         [BsonId]
@@ -58,6 +64,12 @@ public interface ServiceTokenDao
         public required DateTime ExpiresAt;
         public DateTime? RevokedAt;
         public long? RevokedByAccountId;
+        // Where the token's webhooks go, an absolute URL an admin set; null for none. A token stored before webhooks
+        // has neither field, which reads as none.
+        public string WebhookUrl;
+        // Random, new with each URL. With ServiceApiKey it derives the key the token's webhooks are signed with: not
+        // the token's Secret, which a renewal replaces.
+        public string WebhookSalt;
 
         public ServiceTokenStatus GetStatus(DateTime now)
         {

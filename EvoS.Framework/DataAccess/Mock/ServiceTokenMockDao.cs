@@ -68,4 +68,19 @@ public class ServiceTokenMockDao : ServiceTokenDao
             return true;
         }
     }
+
+    public bool SetWebhook(string id, string url, string salt)
+    {
+        lock (_lock)
+        {
+            if (!_store.TryGetValue(id, out ServiceTokenDao.ServiceToken token) || token.RevokedAt is not null)
+            {
+                return false;
+            }
+
+            token.WebhookUrl = url;
+            token.WebhookSalt = salt;
+            return true;
+        }
+    }
 }

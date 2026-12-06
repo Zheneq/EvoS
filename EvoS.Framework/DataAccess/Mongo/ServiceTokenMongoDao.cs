@@ -43,4 +43,12 @@ public class ServiceTokenMongoDao() :
                 u.Set(t => t.Secret, newSecret).Set(t => t.RenewedAt, renewedAt).Set(t => t.ExpiresAt, expiresAt))
             .ModifiedCount == 1;
     }
+
+    public bool SetWebhook(string id, string url, string salt)
+    {
+        return c.UpdateOne(
+                Key(id) & f.Eq(t => t.RevokedAt, null),
+                u.Set(t => t.WebhookUrl, url).Set(t => t.WebhookSalt, salt))
+            .MatchedCount == 1;
+    }
 }

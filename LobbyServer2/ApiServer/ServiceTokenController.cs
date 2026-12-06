@@ -103,7 +103,7 @@ public static class ServiceTokenController
         }
 
         ServiceTokenResult result = tokens.Create(
-            data.name, data.description, scopes, data.renewable, data.lifetimeDays, adminAccountId);
+            data.name, data.description, scopes, data.renewable, data.lifetimeDays, webhookUrl: null, adminAccountId);
         log.Info($"API SERVICE TOKEN CREATE by {adminHandle} ({adminAccountId}): {data.name}: "
                  + (result.Succeeded ? $"created {result.Token!.Id}" : $"{result.Error}: {result.Message}"));
         return result.Succeeded
