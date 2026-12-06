@@ -26,6 +26,7 @@ namespace `CentralServer`, but the subsystem folder inside is again `LobbyServer
  Game server ── WS ───────► │    /BridgeServer                (servers)    │
  Admin UI    ── HTTP ─────► │  AdminApiServer      :3001                   │
  Website/etc ── HTTP ─────► │  UserApiServer       :3002                   │
+ Tournament  ── HTTP ─────► │  ServiceApiServer    :3003  (if configured)  │
  Prometheus  ── HTTP ─────► │  metrics             :1234                   │
                             └──────────────┬───────────────────────────────┘
                                            │
@@ -60,7 +61,8 @@ The source code for both client and server is available in a sibling repo `hc`.
      `TimeProvider`; a run that throws is logged and the next one happens on time; tests
      call `RunOnceAsync()`. `FriendsTask` is still a `PeriodicRunner` started by hand with
      `Task.Run`.
-   - Starts `AdminApiServer` and `UserApiServer` (separate Kestrel hosts).
+   - Starts `AdminApiServer`, `UserApiServer` and `ServiceApiServer` (separate Kestrel hosts;
+     each stays off while its key is empty).
 4. DirectoryServer started on its own thread (its own Kestrel `WebHost`).
 5. `CentralServer.MainLoop()` blocks on the app task. Shutdown goes through `LobbyShutdown`
    (`LobbyServer2/LobbyShutdown.cs`, a container singleton; `CentralServer.PendingShutdown`

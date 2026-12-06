@@ -22,7 +22,7 @@ remaining steps (section E).
 | 4 – Split `Game` | 4a: the draft is a `DraftController` behind `IDraftHost` | 4b (next, E) – 4d |
 | 5 – Hygiene | `PatchAccountData` writes only on change | Everything else; the sub type catalog is pulled forward (E) |
 | 6 – Scenario tests | Not started | Everything; after 3f |
-| `tournaments` (decision 8) | A separate branch, ported to master by parts (`docs/tournaments-branch-review.md`). On master: the admin controls for blocks (P1), the lobby-ready signal (P2) and match events run from the admin panel (P3a; doc 05, "Match events"), with the plumbing they use (`MatchParameters`, `Game.OnGameFinished`, `GameTypeAvailabilityManager`, `ISessionRegistry.OnSessionReady`). `OnSessionStarted` has no listener on master | Rebase it onto master once P3c lands, not before: its service API's event endpoints, which P3c ports, use its own event manager; port the rest by parts; play an event's match with a real client |
+| `tournaments` (decision 8) | A separate branch, ported to master by parts (`docs/tournaments-branch-review.md`). On master: the admin controls for blocks (P1), the lobby-ready signal (P2), match events run from the admin panel (P3a; doc 05, "Match events") and the service API with its tokens and read-only routes (P4; doc 09, "Service API"), with the plumbing they use (`MatchParameters`, `Game.OnGameFinished`, `GameTypeAvailabilityManager`, `ISessionRegistry.OnSessionReady`). `OnSessionStarted` has no listener on master | Rebase it onto master once P3c lands, not before: its service API's event endpoints, which P3c ports, use its own event manager; port the rest by parts; play an event's match with a real client |
 
 New features mostly come with tests, and the tests show where the seams are still
 missing: character selection, penalty and game-end tests subclass `PvpGame(null)` to reach
@@ -486,6 +486,7 @@ Only features with a follow-up left.
 | Queue penalties (leave time, pardons) | `QueuePenaltyManager` (an instance), state on `Game.PenalizedPlayers` | Well tested through `TestGame`; state lives in the wrong class | Stage 4c |
 | Admin panel | `AdminController` | Works; one large static class | Split by area when controllers move to DI (3e) |
 | Match events | `MatchEventManager` (a container singleton), `MatchEventController`, the admin page's Events | Good; in memory only, as blocks are (decided) | Check reconnecting into an event's game (P3b), the service API and a result callback (P3c); persisting events and blocks later (`docs/tournaments-branch-review.md`) |
+| Service API | `ServiceApiServer`, `ServiceTokenManager` (a container singleton), the admin page's Service Tokens | Good; each feature maps its own routes under a scope of its own | Webhooks (P5), then the features' routes: events (P3c), prompts, map drafts, the tournament (`docs/tournaments-branch-review.md`) |
 | Spectators | Custom games only (`Team.Spectator` slots) | Piecemeal: the end of the game, the draft and leaving a started custom game leave them out, rejoining does not (B9) | PvP spectators (e.g. tournament casters) need the changes doc 04, "Spectators", lists |
 
 ## E. Roadmap

@@ -57,7 +57,7 @@ with a missing field, and these bounds skip them on the index, so a start with n
 fill reads no entries. Elo reads the field for PvP only and within its window (180 days by
 default). `MatchHistoryBackfillTest`.
 
-`LobbyServices.AddLobbyServices(db)` registers all twelve DAOs in the lobby's container, as
+`LobbyServices.AddLobbyServices(db)` registers every DAO in the lobby's container, as
 the instances of the given set (`DB.Get()` when none is given, resolved on first use so that
 building the service collection does not open the database). Classes still call `DB.Get()`
 until they are converted (doc 12, B1).
@@ -70,6 +70,7 @@ until they are converted (doc 12, B1).
 | `LoginDao` | Username → accountId + password hash + linked accounts |
 | `MatchHistoryDao` | Per-player match history entries |
 | `GameServerKeyDao` | Game-server public-key approval records |
+| `ServiceTokenDao` | The service API's tokens (`service_tokens`; doc 09, "Service API"): scopes (stored by name), lifetime, secret, who created and revoked them. Revoking and renewing are each one conditional write: revoking only a token not revoked, renewing only one that still has the secret the caller authenticated with. The in-memory DAO stores and hands out copies, as the database does |
 | `RegistrationCodeDao` | Invite codes |
 | `AdminMessageDao`, `ChatHistoryDao`, `UserFeedbackDao`, `ClientErrorDao`, `ClientErrorReportDao`, `UserMetadataDao`, `MiscDao` | Moderation, telemetry, misc key-value (Trust War scores etc.) |
 

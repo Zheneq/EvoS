@@ -18,7 +18,11 @@
 
 - `EvosConfiguration` exposes static getters (`GetLobbyServerPort()` etc.) over a
   YAML-deserialized instance; startup validation (`ValidateConfiguration`) enforces
-  DevMode-vs-persistent-DB exclusivity and API-key strength (min 32 chars). Tests
+  DevMode-vs-persistent-DB exclusivity and API-key strength (min 32 chars; `AdminApiKey`,
+  `UserApiKey`, `ServiceApiKey`, `TicketAuthKey`; an empty key turns its feature off, so the
+  service API, on `ServiceApiPort` (3003), runs only once `ServiceApiKey` is set).
+  `ServiceTokenLifetimeDays` (365) is how long a service token lasts unless the admin who
+  creates it says otherwise, and the longest it may. Tests
   (`EvosConfigurationTest`) target the internal validation overloads because the static
   instance itself can't be substituted.
 - `ReloadableConfig` (`LobbyServer2/LobbyServer/Utils/ReloadableConfig.cs`) is the modern

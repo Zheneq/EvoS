@@ -12,7 +12,7 @@ and JWT-based auth for the REST APIs and launcher tickets.
 |-------|----------|-------|
 | `DirectoryServer` / `Program` | `EvoS.DirectoryServer/DirectoryServer.cs` | The whole HTTP endpoint: one `app.Run` lambda, JSON in/out. Its container hands out the lobby's services (`AddLobbyServicesFrom`, with the lobby's container from `CentralServer.Init` through `Program.Main`); `Configure` takes the session registry, the game registry and the `AccountDao`, and the request methods use them |
 | `LoginManager` | `EvoS.Framework/DataAccess/LoginManager.cs` | **Namespace `EvoS.DirectoryServer.Account` despite living in Framework/DataAccess.** Registration, password verify/upgrade, linked accounts, registration codes |
-| `EvosAuth` | `EvoS.Framework/Auth/EvosAuth.cs` | JWT create/validate (HMAC-SHA512), separate `Context`s: TICKET_AUTH, ADMIN_API, USER_API |
+| `EvosAuth` | `EvoS.Framework/Auth/EvosAuth.cs` | JWT create/validate (HMAC-SHA512), separate `Context`s: TICKET_AUTH, ADMIN_API, USER_API, SERVICE_API. A service token's JWT (`GenerateServiceToken`) is no account's: audience `AtlasReactorService`, signed with `ServiceApiKey` and the token's own secret, its lifetime checked against the caller's clock (doc 09, "Service API") |
 | `AuthTicket` | `EvoS.Framework/Auth/AuthTicket.cs` | Launcher auth-ticket format (XML-ish), parsed on directory login when `AllowTicketAuth` |
 | `SessionTicketData` | `LobbyServer2/LobbyServer/Session/SessionTicketData.cs` | Reconnection ticket (accountId + session token + reconnect token) |
 | `GameServerAuth` | `EvoS.Framework/Auth/GameServerAuth.cs` | Nonce challenge / signature verification for game-server registration (see doc 04) |
@@ -56,5 +56,8 @@ and JWT-based auth for the REST APIs and launcher tickets.
 - Directory endpoint is anonymous by design; failed logins are rate-limited only by logging.
 - `GetActualClientIpAddress` honors `ClientIpHeader` config for reverse-proxy deployments;
   proxy detection (`LobbyServer2/Proxy/`) can rewrite the advertised lobby address per client.
-- REST APIs authenticate via JWTs signed with `AdminApiKey` / `UserApiKey` (doc 09); key
-  strength is enforced at startup (`EvosConfiguration.ValidateApiKeyStrength`, min 32 chars).
+- REST APIs authenticate via JWTs signed with `AdminApiKey` / `UserApiKey` (doc 09); the
+  service API's tokens are signed with `ServiceApiKey` and a secret of each token's own, and
+  looked up on every request, so a revoked one is refused at once (doc 09, "Service API").
+  Key strength is enforced at startup (`EvosConfiguration.ValidateApiKeyStrength`, min 32
+  chars).
