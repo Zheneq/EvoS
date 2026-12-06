@@ -70,7 +70,7 @@ until they are converted (doc 12, B1).
 | `LoginDao` | Username → accountId + password hash + linked accounts |
 | `MatchHistoryDao` | Per-player match history entries |
 | `GameServerKeyDao` | Game-server public-key approval records |
-| `ServiceTokenDao` | The service API's tokens (`service_tokens`; doc 09, "Service API"): scopes (stored by name), lifetime, secret, who created and revoked them. Revoking and renewing are each one conditional write: revoking only a token not revoked, renewing only one that still has the secret the caller authenticated with. The in-memory DAO stores and hands out copies, as the database does |
+| `ServiceTokenDao` | The service API's tokens (`service_tokens`; doc 09, "Service API"): scopes (stored by name), lifetime, secret, who created and revoked them, and the webhook's URL and salt (`WebhookUrl`, `WebhookSalt`; a document without them has no webhook). Revoking, renewing and setting the webhook are each one conditional write: revoking only a token not revoked, renewing only one that still has the secret the caller authenticated with, setting or clearing the webhook only of a token not revoked. The in-memory DAO stores and hands out copies, as the database does |
 | `RegistrationCodeDao` | Invite codes |
 | `AdminMessageDao`, `ChatHistoryDao`, `UserFeedbackDao`, `ClientErrorDao`, `ClientErrorReportDao`, `UserMetadataDao`, `MiscDao` | Moderation, telemetry, misc key-value (Trust War scores etc.) |
 

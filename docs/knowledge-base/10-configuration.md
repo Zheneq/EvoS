@@ -21,6 +21,9 @@
   DevMode-vs-persistent-DB exclusivity and API-key strength (min 32 chars; `AdminApiKey`,
   `UserApiKey`, `ServiceApiKey`, `TicketAuthKey`; an empty key turns its feature off, so the
   service API, on `ServiceApiPort` (3003), runs only once `ServiceApiKey` is set).
+  Changing `ServiceApiKey` invalidates every service token's JWT and changes every
+  webhook secret, which are derived from it (doc 09, "Service API"); a token's new secret
+  is shown only when an admin sets its webhook URL again.
   `ServiceTokenLifetimeDays` (365) is how long a service token lasts unless the admin who
   creates it says otherwise, and the longest it may. Tests
   (`EvosConfigurationTest`) target the internal validation overloads because the static

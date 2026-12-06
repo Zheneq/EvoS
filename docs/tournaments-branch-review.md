@@ -6,11 +6,11 @@ Handoff notes for an agent picking up the fixes. First written 2026-11-13; last 
 
 - Branch `tournaments` at `cce4d76`, 9 commits on `master` at `140ab80`. 53 files changed, +5,179 / -30 lines.
 - The branch's features are to be merged into `master` one part at a time, fixing the findings on the way; see "Merging into master".
-- The plumbing the branch needs in shared files is on `master`: `MatchParameters` (`SkipEloUpdate`, `PreselectedMap`), `Game.OnGameFinished`, the characters a match is started with, `ISessionRegistry.OnSessionStarted`, `ApiServer.ConfigureAuth`, `LobbyServerUtils.ExtractUsername`, `MatchmakingQueue.FindAsymmetricDescriptor`, the per-player blocks (`GameTypeAvailabilityManager` in `LobbyServer2/LobbyServer/GameMode`, with the module checks) with their admin controls (P1), the lobby-ready signal (`ISessionRegistry.OnSessionReady`, P2), match events run from the admin panel (P3a), and the service API with its tokens and read-only routes (P4).
+- The plumbing the branch needs in shared files is on `master`: `MatchParameters` (`SkipEloUpdate`, `PreselectedMap`), `Game.OnGameFinished`, the characters a match is started with, `ISessionRegistry.OnSessionStarted`, `ApiServer.ConfigureAuth`, `LobbyServerUtils.ExtractUsername`, `MatchmakingQueue.FindAsymmetricDescriptor`, the per-player blocks (`GameTypeAvailabilityManager` in `LobbyServer2/LobbyServer/GameMode`, with the module checks) with their admin controls (P1), the lobby-ready signal (`ISessionRegistry.OnSessionReady`, P2), match events run from the admin panel (P3a), the service API with its tokens and read-only routes (P4), and webhooks to the tokens' receivers (P5).
 - The branch's managers are static classes that receive their dependencies through `Initialize(...)`, called from `CentralServer`. The admin endpoints are in `TournamentAdminController`.
 - Every finding below was checked against `cce4d76` on 2026-11-30 by reading the code. Nothing was built or run for that check.
 - Line numbers are omitted on purpose. Findings name the file and function; grep for the function.
-- Fixed findings are removed, and their IDs are not reused: D1–D6, D8, D10, D11, L1, L4–L7, L10, L11, L8's UI bugs, S3, S4 and S6.
+- Fixed findings are removed, and their IDs are not reused: D1–D6, D8, D10, D11, L1, L4–L7, L10, L11, L8's UI bugs, S1–S4 and S6.
 - Other branches: `tournaments-pre-rebase` (the original 44-commit history), `tournaments-pre-master-rebase` (the branch on `refactor-6`, before its rebase onto `master`), `tournaments-pre-2026-12-05-rebase` (before the rebase after P1), `tournaments-pre-p2-rebase` (before the rebase after P2), `tournaments-bak` (not looked at). None of them, `tournaments` included, is on a remote.
 
 ### How to reproduce the view
@@ -34,7 +34,7 @@ git log --oneline master..tournaments
 |---|---|---|
 | Match events | `LobbyServer2/LobbyServer/Event/MatchEvent.cs`, `MatchEventManager.cs` | Two fixed teams. States: Pending → Active → Starting → InProgress → Completed / Cancelled. Multi-match, forced groups, captains and characters, preselected map, Elo skipped. Activation blocks every event player with `Games \| GroupManagement` through master's `GameTypeAvailabilityManager`. Superseded by `master`'s (P3a); drop the branch's when rebasing, and port only what the later parts add to it. |
 | Per-player blocks (admin) | `TournamentAdminController` (`GameTypeBlocks` endpoints), `evos.admin/src/components/controls/GameTypeBlocks.tsx` | List, add and remove a player's blocks from the admin API and the profile page. Superseded by `master`'s (P1); drop them when porting. |
-| Service API | `LobbyServer2/ApiServer/ServiceApiServer.cs`, `ServiceController.cs`, `ServiceApiAuthMiddleware.cs`, `ServiceTokenController.cs` | New API on port 3003 for external tournament software. OpenAPI + Scalar docs. Admin-issued, revocable, self-renewing JWT service tokens. The server, its auth, the token routes and the read-only routes (lobby status, player lookups) are superseded by `master`'s (P4); drop them when rebasing. `ServiceController`'s routes for events, prompts, pick/ban and the tournament are left to port. |
+| Service API | `LobbyServer2/ApiServer/ServiceApiServer.cs`, `ServiceController.cs`, `ServiceApiAuthMiddleware.cs`, `ServiceTokenController.cs` | New API on port 3003 for external tournament software. OpenAPI + Scalar docs. Admin-issued, revocable, self-renewing JWT service tokens. The server, its auth, the token routes and the read-only routes (lobby status, player lookups) are superseded by `master`'s (P4); drop them when rebasing. `ServiceController`'s routes for events, prompts, pick/ban and the tournament are left to port. Their webhooks, each POSTed to a URL the request gives, are superseded by `master`'s, which go to the URL an admin set on the token (P5). |
 | Service tokens | `EvoS.Framework/Auth/EvosAuth.cs`, `EvoS.Framework/DataAccess/Daos/ServiceTokenDao.cs` + Mongo/Mock DAOs | Per-token secret combined with `ServiceApiKey`, HS512. Superseded by `master`'s (P4); drop them when rebasing. |
 | `Confirm` bot | `LobbyServer2/LobbyServer/Chat/ConfirmationPromptManager.cs`, `ConfirmationPromptDao` + Mongo/Mock DAOs | Persisted yes/no prompts delivered as whispers, webhook on answer, re-shown on login. |
 | `Tournament` bot | `LobbyServer2/LobbyServer/Chat/TournamentRegistrationManager.cs`, `TournamentRegistrationSession.cs`, `TournamentManager.cs` | Captain builds a roster from their friends list by whisper; confirmed roster goes out by webhook. |
@@ -52,7 +52,7 @@ New config: `ServiceApiKey`, `ServiceApiPort` (3003), `ServiceTokenLifetimeDays`
 
 The branch's features move to `master` one part at a time, each completed and fixed on the way. The table above lists code areas; the parts below are features. Each part is a vertical slice: its manager, data access, admin endpoints, admin UI page, service API endpoints, tests and docs. Parts are numbered P1–P8 so that they do not clash with finding IDs.
 
-Already on `master`: the per-player blocks, their enforcement and their admin controls (P1), the lobby-ready signal (P2), match events run from the admin panel (P3a), the service API with its tokens and read-only routes (P4), `MatchParameters` (`SkipEloUpdate`, `PreselectedMap`), `Game.OnGameFinished`, the characters a match starts with, `MatchmakingQueue.FindAsymmetricDescriptor`, the chat bot plumbing (`ChatManager.RegisterWhisperHandler`, `SendSystemWhisper`, `BotHandlePrefix`), and the `Maps` bot with an admin start endpoint (`AdminController`).
+Already on `master`: the per-player blocks, their enforcement and their admin controls (P1), the lobby-ready signal (P2), match events run from the admin panel (P3a), the service API with its tokens and read-only routes (P4), webhook delivery (P5), `MatchParameters` (`SkipEloUpdate`, `PreselectedMap`), `Game.OnGameFinished`, the characters a match starts with, `MatchmakingQueue.FindAsymmetricDescriptor`, the chat bot plumbing (`ChatManager.RegisterWhisperHandler`, `SendSystemWhisper`, `BotHandlePrefix`), and the `Maps` bot with an admin start endpoint (`AdminController`).
 
 ### The parts
 
@@ -74,7 +74,7 @@ Already on `master`: the per-player blocks, their enforcement and their admin co
   - The manager's refusals are kinds of their own (`MatchEventError`), answered 400, 404 or 409 with the kind in the body.
   - Left open: B9, "Match events", in `docs/knowledge-base/12-design-assessment.md`.
 - **P3b. Automatic reconnect into a running event game (D9).** It includes the guard in `GameLifecycleModule.HandlePreviousGameInfoRequest`, which came in `528bdc2` ("Tweak reconnection to an event match"). First check whether the normal reconnect already works for event games; if it does, P3b is optional.
-- **P3c. Events in the service API:** the event endpoints and the result webhook. Depends on P4 and P5. The webhook goes out for every end of a match (`EventMatchOutcome`), and for admin-created events too.
+- **P3c. Events in the service API:** the event endpoints and the result webhook. Depends on P4 and P5. The webhook goes out through `WebhookSender` for every end of a match (`EventMatchOutcome`), and for admin-created events too.
 
 **P4. Service API foundation.** Done: on `master` as `ServiceTokenManager` (an instance in the container) over `ServiceTokenDao`, the admin's `ServiceTokenController` and Service Tokens page, and `ServiceApiServer` with `ServiceApiTokenController` (the calling token, its renewal) and `ServiceApiLobbyController` (lobby status, player lookups) (knowledge-base doc 09, "Service API"), rewritten rather than ported. How it differs from the branch:
 
@@ -86,10 +86,19 @@ Already on `master`: the per-player blocks, their enforcement and their admin co
 - The JWT's lifetime is checked against the manager's clock; revoking is a `POST`, and the token stays listed; the batch lookup takes up to 100 ids and answers the ones found; refusals are kinds of their own (`ServiceTokenError`, `ServiceApiErrorModel`).
 - Left open: nothing in B9.
 
-**P5. Webhook delivery.** New code; the branch has none. One shared sender: allow-list, https only, short timeout, retries on errors and non-2xx, signed payloads, host-only logging.
+**P5. Webhook delivery.** Done: on `master` as `WebhookSender` (an instance in the container) with `WebhookDeliveryService` and `HttpWebhookTransport`, a webhook URL and salt on each service token, `ServiceTokenController`'s `PUT /{id}/webhook`, the Service Tokens page's Webhook dialog, and the service API's `POST /api/service/webhook/ping` (knowledge-base doc 09, "Service API"). New code: the branch has no sender, only four fire-and-forget POSTs, each with a static `HttpClient`. How it differs from what the branch does:
 
-- Depends on: P4 if payloads are signed with a per-token key. Its only users are service API features anyway.
-- Fix on the way: S1, S2.
+- A token's webhooks go to the one URL an admin set on it, at creation or later; no request names a URL, so a token's holder can only make the lobby ping that URL (S1). The URL is `https`, or `http` to `localhost` or a loopback IP literal (decided: in production too, no `DevMode` exception), without user info or a fragment. No redirects are followed and the answer's body is not read.
+- Signed as Standard Webhooks has it, with a key per token derived from `ServiceApiKey` and a salt the token keeps, new with each URL and kept across renewals, shown once to the admin as the webhook secret; the service API shows neither the secret nor the URL (S2).
+- Retried after 10 s, 1 min, 5 min, 30 min and 2 h on any answer but a 2xx, a timeout or a network error, then dropped; bounded per token and in flight; in memory (decided), so pending webhooks are lost on a restart; at least once, in no set order (S2).
+- Logged with the receiver's host and port only (S2).
+- Left open: nothing in B9.
+
+For the parts that send webhooks (P3c, P6b, P7b, P8):
+
+- Each sends through `WebhookSender.Enqueue(tokenId, type, data)` with types of its own, takes no URL in its requests, and decides which tokens receive its webhooks: the token that made the thing, or every token with the feature's scope (a helper for that comes with the first part that needs it).
+- A webhook can be lost (a restart, or dropped after the last attempt). A receiver catches up by reading the thing through the service API, which works for events (P3c) and prompts (P6b). P7b has to keep a map draft's result after its session ends; P8 is D7.
+- The sender does not tell the caller whether a webhook was delivered. D7's "await the webhook" needs that, or registrations stored in the lobby (question 7).
 
 **P6. Confirmation prompts (`Confirm` bot).**
 
@@ -102,12 +111,12 @@ Already on `master`: the per-player blocks, their enforcement and their admin co
 
 - **P7a.** The session registry, listing, abort, and a timeout (L3). This improves the bot already on `master` and depends on nothing.
 - **P7b. In the service API:** the endpoints and the result webhook. Depends on P7a, P4 and P5.
-- Fix on the way: the session id missing from the payload, and the result being gone once the session ends (S2).
+- Fix on the way: the result webhook's payload has no session id (a receiver can only match it by captain ids, which works because a captain can be in one session at a time), and the result is gone once the session ends (`GET /api/service/draft/maps/{id}` answers 404), so a lost webhook cannot be made up for.
 
 **P8. Tournament registration (`Tournament` bot).** `MiscDao.TournamentEntry`, `TournamentManager`, the registration bot, `tournament` as a banned username, the admin and service endpoints.
 
 - Depends on: P4 and P5, because the webhook is the only place a registration goes (D7). Teammate consent could use P6.
-- Fix on the way: D7, the unused cancellation and status webhooks, no way to clear the active tournament, the snapshot and "friends" items in L9, duplicate registrations.
+- Fix on the way: D7, the tournament's three webhook URLs (`TournamentEntry`; on `master` webhooks go to the token's URL, and the cancellation and status ones were never sent), no way to clear the active tournament, the snapshot and "friends" items in L9, duplicate registrations.
 - Decide first: whether the lobby stores registrations itself, so that P8 works without external software. That decides whether it needs P4 and P5 at all.
 
 ### Dependencies
@@ -124,11 +133,11 @@ master ─┬─ P1  admin controls for blocks (done)
                                            └─ P8  (soft: P6)
 ```
 
-The left half (P1, P2, P3a, P6a, P7a) works from the admin panel alone. The right half is the integration with external tournament software. P1, P2, P3a and P4 are done.
+The left half (P1, P2, P3a, P6a, P7a) works from the admin panel alone. The right half is the integration with external tournament software. P1, P2, P3a, P4 and P5 are done.
 
 ### Order
 
-P1 (done) → P2 (done) → P3a (done) → P4 (done) → P5 → P3c → P6 → P7b → P8. P7a can land at any point, and P3b when it is needed.
+P1 (done) → P2 (done) → P3a (done) → P4 (done) → P5 (done) → P3c → P6 → P7b → P8. P7a can land at any point, and P3b when it is needed.
 
 P4 and P5 come before the first service API feature. P8 is last because it depends most on external software and has the most open design. If driving the lobby from external software is the near-term goal, P4 and P5 move to the front; the rest of the order stays.
 
@@ -144,7 +153,7 @@ P4 and P5 come before the first service API feature. P8 is last because it depen
   - `DebugPage.tsx` holds events, prompts, pick/ban and the tournament in one page; each part brings its own page and its own functions in `Evos.ts`.
 - **The TypeScript 4.9 → 5.9 upgrade (L8)** is needed by no feature. Land it alone with a clean `npm install` check, or drop it.
 - **After each part lands**, rebase `tournaments` onto `master` with `--onto` and drop what merged, so that the branch shrinks to what is left.
-  - Except from P3a to P3c: the branch stays on `506d750` (P2) until P3c lands. Its service API event endpoints (`ServiceController`, with the result webhook) use its own `MatchEventManager`, which `master`'s replaces, and they are what P3c ports from. The rebase after P3c drops all of the branch's event code at once: the manager, the admin and service endpoints, the events part of `DebugPage.tsx`, the pickers, the `Evos.ts` event functions and `MatchEventManagerTest`. It drops the branch's service API foundation too, for `master`'s (P4): `ServiceApiServer`, `ServiceApiAuthMiddleware`, `ServiceTokenController`, the token DAOs, its `EvosAuth` and config changes, `ServiceTokensPage` and `ServiceApiAuthMiddlewareTest`. `ServiceController`'s remaining routes (prompts, pick/ban, the tournament) then have no server to map them; keep them unmapped until their parts port them, or map them on `master`'s server, each under a scope. Until then the branch keeps the event code with the defects P3a fixed on `master`, and P5 is ported from it as it is.
+  - Except from P3a to P3c: the branch stays on `506d750` (P2) until P3c lands. Its service API event endpoints (`ServiceController`, with the result webhook) use its own `MatchEventManager`, which `master`'s replaces, and they are what P3c ports from. The rebase after P3c drops all of the branch's event code at once: the manager, the admin and service endpoints, the events part of `DebugPage.tsx`, the pickers, the `Evos.ts` event functions and `MatchEventManagerTest`. It drops the branch's service API foundation too, for `master`'s (P4): `ServiceApiServer`, `ServiceApiAuthMiddleware`, `ServiceTokenController`, the token DAOs, its `EvosAuth` and config changes, `ServiceTokensPage` and `ServiceApiAuthMiddlewareTest`. `ServiceController`'s remaining routes (prompts, pick/ban, the tournament) then have no server to map them; keep them unmapped until their parts port them, or map them on `master`'s server, each under a scope. It drops the branch's webhook URLs too, for `master`'s token webhooks (P5): the `webhookUrl` request fields, `ConfirmationPrompt.webhookUrl` and the tournament entry's three URLs. Until then the branch keeps the event code with the defects P3a fixed on `master`.
 
 ## Definite bugs
 
@@ -152,7 +161,7 @@ P4 and P5 come before the first service API feature. P8 is last because it depen
 
 `TournamentRegistrationSession.Confirm` calls `TournamentManager.NotifyRegistration` (fire-and-forget) and then whispers success. If the webhook fails, the external service rejects the roster, or `RegistrationWebhookUrl` is null, the registration is lost; nothing can read it back. A tournament created through the admin panel has no webhook URL: `TournamentAdminController.SetTournament` only preserves existing URLs.
 
-Suggested fix: await the webhook and report the outcome. Refuse to open registration, or warn in the admin UI, when no webhook URL is configured.
+Suggested fix: await the webhook and report the outcome. Refuse to open registration, or warn in the admin UI, when no webhook URL is configured. On `master` the webhook goes to the token's URL through `WebhookSender`, which does not tell the caller whether it was delivered: awaiting it needs that, or registrations stored in the lobby (question 7).
 
 ### D9. Reconnect into an event game is not implemented (Confirmed)
 
@@ -164,7 +173,7 @@ Context that may help: `GameLifecycleModule.HandlePreviousGameInfoRequest` on th
 
 ### L2. Events and blocks are in memory only (Confirmed)
 
-`master`'s `MatchEventManager` keeps its events in memory, as `GameTypeAvailabilityManager` keeps its blocks, and the branch adds the `OnMatchResult` webhook closures. A lobby restart loses events, their matches, webhook callbacks and admin-created blocks. A finished event is dropped a day after it finished.
+`master`'s `MatchEventManager` keeps its events in memory, as `GameTypeAvailabilityManager` keeps its blocks, and the branch adds the `OnMatchResult` webhook closures. A lobby restart loses events, their matches, webhook callbacks, admin-created blocks and, on `master`, the webhooks still pending (P5). A finished event is dropped a day after it finished.
 
 Decided: in memory is acceptable for now. Persisting events, and with them blocks, is a feature for later.
 
@@ -184,36 +193,6 @@ Decided: in memory is acceptable for now. Persisting events, and with them block
 
 ## Security
 
-### S1. SSRF through webhooks (medium)
-
-Any service token holder can make the lobby POST to an arbitrary URL, including localhost (for example the admin API on 3001) and internal addresses. Sources of the URL:
-
-- `webhookUrl` in `ServiceController.CreateEvent`
-- `webhookUrl` in `ServiceController.CreateConfirmationPrompt` (persisted in `ConfirmationPrompt.webhookUrl`)
-- `webhookUrl` in `ServiceController.StartMapPickBan`
-- `registrationWebhookUrl`, `cancellationWebhookUrl`, `statusWebhookUrl` in `ServiceController.CreateTournament` (persisted in `TournamentEntry`)
-
-There is no allow-list, scheme check or private-range check. Each of the three senders (`ServiceController`, `ConfirmationPromptManager`, `TournamentManager`) has its own static `HttpClient` with the default 100 s timeout. Suggested fix: one shared webhook sender with a configured allow-list of hosts (or one base URL per token), https only, a short timeout.
-
-### S2. Webhooks are unsigned, not retried, and logged in full
-
-All four webhooks (the map pick/ban and event results in `ServiceController`, `ConfirmationPromptManager.FireWebhook`, `TournamentManager.NotifyRegistration`) are one fire-and-forget `PostAsJsonAsync`:
-
-- No signature: receivers cannot verify that a payload came from the lobby.
-- No retry: an exception is logged and the delivery is lost. A non-2xx reply is not treated as a failure at all; it is logged at Info.
-- Full URLs, including any secrets in the query string, are logged on every POST and every failure, and when a confirmation prompt, a pick/ban session or an event is created through the service API.
-
-What a lost delivery costs:
-
-- Confirmation: the answer is saved before the POST, so the prompt is not shown again. The service can still read it with `GET /api/service/confirmation/{id}`.
-- Event result: readable in the match history from `GET /api/service/event/{id}`.
-- Map pick/ban result: lost. A finished session leaves the registry, so `GET /api/service/draft/maps/{id}` answers 404.
-- Registration: lost; nothing reads it back (D7).
-
-The pick/ban payload has no session id. A receiver can only match it by captain ids, which works because a captain can be in one session at a time.
-
-Suggested fix: an HMAC signature header keyed per token, a few retries on failure and on non-2xx, log the host only, and the session id in the pick/ban payload.
-
 ### S5. `Confirm` is not a banned username
 
 `LoginManager.bannedUsernameRegex` bans `tournament`, `maps`, `draft`, `admin`, `gaia` but not `confirm`. Bot routing in `ChatManager` requires the recipient handle to start with `BotHandlePrefix` (a sprite tag), so a real player named Confirm cannot intercept bot replies. This is a look-alike risk only. Existing accounts named `tournament` are not handled either.
@@ -224,13 +203,13 @@ All new admin routes require the `api_admin` policy (the tournament GET uses `ap
 
 ## Missing features
 
-- `cancellationWebhookUrl` and `statusWebhookUrl` are stored but never called. The `Tournament` bot only has a `register` command; no cancel or status.
+- The tournament's `cancellationWebhookUrl` and `statusWebhookUrl` are stored but never called. The `Tournament` bot only has a `register` command; no cancel or status.
 - No way to clear the active tournament; it can only be replaced or have registration closed.
 - Registered teammates never consent in the lobby. Nothing deduplicates repeated registrations or a player on several teams. The external service is expected to own this, possibly by sending confirmation prompts.
 - Confirmation prompts have no expiry.
 - Activation announcements through MOTD / popup are commented out in `ActivateEvent` (`PopupSeen` on `MatchEvent` is unused).
-- Admin-created events cannot have a webhook: `TournamentAdminController.CreateEvent` ignores `CreateEventModel.webhookUrl`.
-- The branch's tests cover the prompt DAO and two auth-middleware cases. On `master`, `GameTypeAvailabilityManagerTest` and `GameTypeBlockControllerTest` cover the blocks, `MatchEventManagerTest` and `MatchEventControllerTest` the events, and `ServiceTokenManagerTest`, `ServiceTokenControllerTest`, `ServiceApiLobbyControllerTest` and `ServiceApiServerTest` the service API. Nothing covers the three bots.
+- Admin-created events cannot have a webhook: `TournamentAdminController.CreateEvent` ignores `CreateEventModel.webhookUrl`. On `master` P3c sends their results to the tokens it picks (P5).
+- The branch's tests cover the prompt DAO and two auth-middleware cases. On `master`, `GameTypeAvailabilityManagerTest` and `GameTypeBlockControllerTest` cover the blocks, `MatchEventManagerTest` and `MatchEventControllerTest` the events, `ServiceTokenManagerTest`, `ServiceTokenControllerTest`, `ServiceApiLobbyControllerTest` and `ServiceApiServerTest` the service API, and `ServiceWebhooksTest`, `WebhookSenderTest` and `HttpWebhookTransportTest` its webhooks. Nothing covers the three bots.
 - The branch has no docs. Knowledge-base doc 05 on `master` describes the per-player blocks and match events, and doc 09 the service API; the bots need an entry in `docs/knowledge-base/` once the design settles.
 
 ## Things checked and found fine
@@ -254,7 +233,7 @@ Do not re-investigate these unless the code has changed.
 - **Design questions to raise before coding**:
   1. Should Complete be allowed while a match is in progress, and should Cancel terminate the game? Decided (P3a): Complete is refused while a match is played; Cancel ends the game with no result.
   2. Should events and blocks be persisted (L2), or is in-memory acceptable for now? Decided: in memory for now; persistence is a feature for later.
-  3. Webhook policy: allow-list per deployment, per token, or none (S1), and whether to sign payloads (S2).
+  3. Webhook policy: allow-list per deployment, per token, or none (S1), and whether to sign payloads (S2). Decided (P5): one URL per token, set by an admin, and Standard Webhooks signatures with a key per token.
   4. Should `StartMatch` stay blocking, or return once the game is created? Decided (P3a): it answers once the game has taken the players in, refusing at once whatever is known then; a later failure shows in the event's matches, and a callback or polling comes with P3c.
   5. What should signal "lobby ready" instead of `PricesRequest` (L4)? Decided: the lobby, once `LoginModule` has sent `LobbyServerReadyNotification` (P2).
   6. Which comes first: events run from the admin panel, or driving the lobby from external software? It decides where P4 and P5 go in the merge order. Decided: the admin panel first (P3a), then the service API (P4).

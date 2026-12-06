@@ -59,5 +59,7 @@ and JWT-based auth for the REST APIs and launcher tickets.
 - REST APIs authenticate via JWTs signed with `AdminApiKey` / `UserApiKey` (doc 09); the
   service API's tokens are signed with `ServiceApiKey` and a secret of each token's own, and
   looked up on every request, so a revoked one is refused at once (doc 09, "Service API").
+  Outbound, the lobby sends webhooks only to the URL an admin set on a service token,
+  signed with a key derived from `ServiceApiKey` (doc 09, "Service API").
   Key strength is enforced at startup (`EvosConfiguration.ValidateApiKeyStrength`, min 32
   chars).

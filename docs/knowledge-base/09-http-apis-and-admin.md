@@ -55,14 +55,22 @@ Endpoints are defined as static minimal-API style controller classes:
   the list reloaded after a refusal.
 - `ServiceTokenController` — the service API's tokens (below), under
   `/api/admin/service/token`: list (GET; with every scope there is and the longest
-  lifetime, for the form), create (POST: name, optional description, scopes by their exact
-  names, renewable, lifetime in days or none for the longest; answers the token and its JWT,
-  which is not shown again), revoke (POST `/{id}/revoke`; a revoked token stays listed).
-  Refusals are a 400 for a wrong request, a 404 for no such token and a 409 for one revoked
-  already, with the kind in `error` (`ServiceTokenError`). The admin page's Service Tokens
+  lifetime, for the form, and each token's webhook URL), create (POST: name, optional
+  description, scopes by their exact names, renewable, lifetime in days or none for the
+  longest, an optional webhook URL; answers the token and its JWT, which is not shown again,
+  and its webhook secret if it has a URL, not shown again either), revoke (POST
+  `/{id}/revoke`; a revoked token stays listed), and its webhook (PUT `/{id}/webhook`,
+  `webhookUrl`: sets or changes it and answers the token with a new webhook secret, even
+  for the same URL; none or empty clears it). Refusals are a 400 for a wrong request (a
+  webhook URL not allowed included), a 404 for no such token and a 409 for one revoked
+  already, with the kind in `error` (`ServiceTokenError`). Its log lines say a webhook was
+  set or cleared, never its URL. The admin page's Service Tokens
   (`pages/ServiceTokensPage.tsx`, `/service-tokens`) uses it: a form for a new token, the
-  JWT in a dialog that only its Done button closes, and the tokens with their status,
-  creator, expiry and renewals; revoking, of an active token only, is confirmed first.
+  JWT and the webhook secret in a dialog that only its Done button closes, and the tokens
+  with their status, webhook URL, creator, expiry and renewals. An active token's row
+  has Revoke, confirmed first, and Webhook: a dialog that sets, changes or clears the URL,
+  says that the receiver needs the new secret, and then shows it once, closable only by
+  Done.
 - `XMLResult.cs` — XML responses for game-client-facing bits.
 
 `ApiAuthMiddleware` + `EvosAuth.Context` separate token audiences; `LogRedaction` keeps
@@ -82,7 +90,8 @@ manager that way but still reads one DAO through `DB.Get()`; `AdminController`,
 ## Service API (`ServiceApiServer`)
 
 For external software, such as a tournament's, on `ServiceApiPort`; off until `ServiceApiKey`
-is set. Its OpenAPI document (`/openapi/v1.json`) and the reference page over it
+is set. Its OpenAPI document (`/openapi/v1.json`), whose description has the webhook
+contract (`ServiceApiWebhookController.Description`), and the reference page over it
 (`/scalar/v1`, Scalar's script served from the lobby, its CDN fonts off) are open to anyone:
 they show the routes, not data. Every other route takes a service token.
 
@@ -114,8 +123,8 @@ Bearer`), a token without the route's scope a 403. A feature that adds routes ad
 description; a refusal's body is a `ServiceApiErrorModel` (`message`, and the kind in `error`).
 
 - `ServiceApiTokenController`, any token: the calling token (GET `/api/service/token`: its
-  name, scopes, expiry, whether renewable) and its renewal (above; 403 `NotRenewable`, 409
-  `Superseded`).
+  name, scopes, expiry, whether renewable, and its webhook's host and port, `webhookHost`,
+  never the URL) and its renewal (above; 403 `NotRenewable`, 409 `Superseded`).
 - `ServiceApiLobbyController`: the lobby's status (GET `/api/service/lobby/status`, the
   public status of the user API; `LobbyStatus`); players as that status shows them
   (`Players`): by handle (GET `/api/service/player?handle=`, found by the user name before
@@ -123,6 +132,60 @@ description; a refusal's body is a `ServiceApiErrorModel` (`message`, and the ki
   `/api/service/player/{accountId}`), 404 `NotFound` for none, and up to 100 at once (POST
   `/api/service/player/batch`, in the order asked, an unknown id left out; 400
   `InvalidRequest` for none or too many).
+- `ServiceApiWebhookController`, any token: a ping to the caller's receiver (POST
+  `/api/service/webhook/ping`, below).
+
+**Webhooks** (`ServiceWebhooks`, `WebhookSender`). The lobby sends a token's webhooks to
+the one URL an admin set on it (`ServiceTokenController`, above). No service API request
+names a URL, so a token's holder cannot make the lobby POST anywhere else. The URL
+(`ServiceWebhooks.ValidateUrl`) is absolute, without user info or a fragment, at most 2048
+characters, and `https`, or `http` to this machine only: to `localhost` or a loopback IP
+literal (127.0.0.0/8, `::1`), not to a name that resolves to one, which could change
+between the check and a send. It is stored as parsed (`Uri.AbsoluteUri`), so the admin
+sees what is used, and checked again before each send. A webhook needs `ServiceApiKey`:
+while the service API is off, setting one is refused (`InvalidRequest`) and none is sent.
+
+**Signing**, as Standard Webhooks (standardwebhooks.com) has it: `webhook-id` (`msg_…`,
+the same on each attempt), `webhook-timestamp` (each attempt's, Unix seconds) and
+`webhook-signature: v1,<base64 HMAC-SHA256(key, "{id}.{timestamp}.{body}")>`. A token's
+key is an HMAC-SHA256 keyed with `ServiceApiKey` of `"webhook:"` and a random salt the
+token keeps (doc 07), new each time its URL is set: a database dump alone cannot forge webhooks, and a
+renewal, which replaces the token's own secret, leaves the key alone. The admin is shown
+the key once, as the webhook secret `whsec_<base64>`, when creating the token or setting
+its URL. The service API shows neither the secret nor the URL, so a stolen JWT reveals
+neither.
+
+**Delivery.** A feature calls `WebhookSender.Enqueue(tokenId, type, data)` (a container
+singleton), which answers the webhook's id, or null if the token is not active or has no
+webhook, and returns at once. The body, `{"type", "timestamp", "data"}` in camelCase with
+enums by name, is serialized once; the attempts are made on the ticks of
+`WebhookDeliveryService`, a `PeriodicService` every second that logs nothing per tick and
+starts the due attempts without waiting for them, never on a receive loop (doc 12,
+section F). `HttpWebhookTransport` posts with one `HttpClient`: no redirects, cookies or
+credentials, 5 s to connect, 10 s to the answer's headers, the answer's body never read.
+An attempt without a 2xx answer (a redirect included), or with a timeout or a network
+error, is retried after 10 s, 1 min, 5 min, 30 min and 2 h; then the webhook is dropped
+with a warning. Each attempt looks the token up: once it is revoked or expired or its
+webhook cleared, its pending webhooks are dropped, and after a change of URL the rest go
+to the new one, signed with the new key. At most 1000 webhooks are pending per token (the
+oldest dropped), 8 attempts at a time and 2 per token, so one dead receiver holds up no
+other. Pending webhooks are in memory, lost on a restart; delivery is at least once, in no
+set order. What a receiver must do (verify the signature over the raw body, refuse an old
+timestamp, answer 2xx soon, ignore an id seen before) is in the OpenAPI document's
+description.
+
+**Logging.** The sender logs the receiver's host and port (`ServiceWebhooks.LogTarget`, the
+host as punycode, so that a look-alike Unicode name shows for what it is), the webhook's
+id and type, the token, the attempt and the HTTP status or the error's kind; never the
+URL's path or query, which may carry a receiver's secret, the payload, the signature or an
+exception's message. The manager logs the host a webhook is set to.
+
+**Ping** (POST `/api/service/webhook/ping`): queues a `ping` webhook (`data`: the token's
+id and name) to the caller's receiver and answers 202 with its id (`deliveryId`) before it
+is sent, so the answer says nothing about the receiver. While one is pending, its retries
+included, it answers that one's id. A token without a webhook gets 409 `NoWebhook`. `ping`
+is the only type so far: each feature that sends webhooks adds its own, and decides which
+tokens receive them.
 
 ## Admin web UI (`evos.admin/`)
 
