@@ -23,6 +23,7 @@ const routeNameMap: Record<string, string> = {
   'codes': 'Codes',
   'game-servers': 'Game Servers',
   'events': 'Events',
+  'service-tokens': 'Service Tokens',
   'account': 'Account',
   'chat': 'Chat History',
   'matches': 'Match History',

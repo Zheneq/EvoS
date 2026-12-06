@@ -15,6 +15,7 @@ import ReportHistoryPage from './components/pages/ReportHistoryPage';
 import DebugPage from './components/pages/DebugPage';
 import GameServersPage from './components/pages/GameServersPage';
 import EventsPage from './components/pages/EventsPage';
+import ServiceTokensPage from './components/pages/ServiceTokensPage';
 import AppTheme from './theme/AppTheme';
 import { DashboardLayout } from './components/layout';
 
@@ -53,7 +54,8 @@ function App() {
             <Route path="/account/:accountId/feedback" element={page('Report History', <ReportHistoryPage />)} />
             <Route path="/debug" element={page('Debug Tools', <DebugPage />)} />
             <Route path="/game-servers" element={page('Game Servers', <GameServersPage />)} />
-            <Route path="/events" element={page('Match Events', <EventsPage />)} />
+            <Route path="/events" element={page('Events', <EventsPage />)} />
+            <Route path="/service-tokens" element={page('Service Tokens', <ServiceTokensPage />)} />
           </Routes>
         </DashboardLayout>
       </BrowserRouter>

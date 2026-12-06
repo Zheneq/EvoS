@@ -1017,3 +1017,77 @@ export function completeEvent(abort: AbortController, authHeader: string, id: st
 export function cancelEvent(abort: AbortController, authHeader: string, id: string) {
     return eventAction(abort, authHeader, id, "cancel");
 }
+
+// Service tokens (ServiceTokenController): what external software uses on the service API. A refusal is 400 for a
+// wrong request, 404 for no such token and 409 for one revoked already, with the reason in `message` and its kind in
+// `error`.
+
+export enum ServiceTokenStatus {
+    Active = 'Active',
+    Expired = 'Expired',
+    Revoked = 'Revoked',
+}
+
+export interface ServiceToken {
+    id: string;
+    name: string;
+    description?: string;
+    // ServiceScope names: each opens the routes of one feature of the service API
+    scopes: string[];
+    // Whether it can renew itself: a new JWT, valid for its lifetime from then on
+    renewable: boolean;
+    lifetimeDays: number;
+    createdAt: string;
+    createdByAccountId: number;
+    createdByHandle?: string;
+    renewedAt?: string;
+    expiresAt: string;
+    revokedAt?: string;
+    revokedByAccountId?: number;
+    revokedByHandle?: string;
+    status: ServiceTokenStatus;
+}
+
+export interface ServiceTokensResponse {
+    tokens: ServiceToken[];
+    // What a new token may have: every scope there is, and the longest lifetime
+    scopes: string[];
+    maxLifetimeDays: number;
+}
+
+export interface CreateServiceTokenRequest {
+    name: string;
+    description?: string;
+    scopes: string[];
+    renewable: boolean;
+    // None for the longest allowed
+    lifetimeDays?: number;
+}
+
+export interface CreatedServiceToken {
+    token: ServiceToken;
+    // Shown this once: the lobby keeps only the token's secret
+    jwt: string;
+}
+
+// Every token, newest first, the expired and revoked ones included
+export function getServiceTokens(abort: AbortController, authHeader: string) {
+    return axios.get<ServiceTokensResponse>(
+        baseUrl + "/api/admin/service/token",
+        { headers: { 'Authorization': authHeader }, signal: abort.signal });
+}
+
+export function createServiceToken(abort: AbortController, authHeader: string, request: CreateServiceTokenRequest) {
+    return axios.post<CreatedServiceToken>(
+        baseUrl + "/api/admin/service/token",
+        request,
+        { headers: { 'Authorization': authHeader }, signal: abort.signal });
+}
+
+// Requests made with it are refused at once
+export function revokeServiceToken(abort: AbortController, authHeader: string, id: string) {
+    return axios.post<ServiceToken>(
+        baseUrl + `/api/admin/service/token/${id}/revoke`,
+        {},
+        { headers: { 'Authorization': authHeader }, signal: abort.signal });
+}
