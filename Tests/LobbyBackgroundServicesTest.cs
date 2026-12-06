@@ -1,4 +1,5 @@
 using CentralServer;
+using CentralServer.ApiServer;
 using CentralServer.LobbyServer.Matchmaking;
 using EvoS.Framework.DataAccess;
 using EvoS.Framework.DataAccess.Daos;
@@ -47,5 +48,28 @@ public class LobbyBackgroundServicesTest(ITestOutputHelper output) : EvosTest(ou
         Assert.Equal(3, ServerStatisticsService.Audience.WithLabels("month").Value);
         Assert.Equal(2, ServerStatisticsService.Audience.WithLabels("week").Value);
         Assert.Equal(1, ServerStatisticsService.Audience.WithLabels("day").Value);
+    }
+
+    [Fact]
+    public async Task WebhookDeliveryService_StartsTheDueWebhooksWithoutWaitingForThem()
+    {
+        ServiceTokenManager tokens = new(DB.CreateInMemory().ServiceTokenDao, _time, "a service API key, long enough for one");
+        string tokenId = tokens.Create("site", null, [ServiceScope.Players], false, 7, "https://hooks.example.com/evos", 1)
+            .Token!.Id;
+        TaskCompletionSource<WebhookAttemptResult> answer = new();
+        Mock<IWebhookTransport> transport = new();
+        transport.Setup(t => t.SendAsync(It.IsAny<WebhookRequest>())).Returns(answer.Task);
+        WebhookSender sender = new(tokens, transport.Object, _time);
+        WebhookDeliveryService service = new(sender, _time);
+
+        await service.RunOnceAsync();
+        transport.Verify(t => t.SendAsync(It.IsAny<WebhookRequest>()), Times.Never);
+
+        sender.Enqueue(tokenId, "test.thing", new { });
+        Task run = service.RunOnceAsync();
+
+        Assert.True(run.IsCompleted);
+        transport.Verify(t => t.SendAsync(It.IsAny<WebhookRequest>()), Times.Once);
+        answer.SetResult(WebhookAttemptResult.Answered(200));
     }
 }

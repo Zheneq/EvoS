@@ -11,7 +11,8 @@ namespace CentralServer.Utils;
 /// logged and the next one happens on time, as with <see cref="PeriodicRunner"/> (which <c>FriendsTask</c> still
 /// uses). Registered by <see cref="LobbyServices.AddLobbyBackgroundServices"/>.
 /// </summary>
-public abstract class PeriodicService(TimeSpan period, TimeProvider time) : BackgroundService
+/// <param name="logRuns">Whether to log each run at debug level: not for one that runs every second</param>
+public abstract class PeriodicService(TimeSpan period, TimeProvider time, bool logRuns = true) : BackgroundService
 {
     private static readonly ILog log = LogManager.GetLogger(typeof(PeriodicService));
 
@@ -41,7 +42,10 @@ public abstract class PeriodicService(TimeSpan period, TimeProvider time) : Back
         string className = GetType().ToString();
         try
         {
-            log.Debug($"Executing task {className}");
+            if (logRuns)
+            {
+                log.Debug($"Executing task {className}");
+            }
             await RunOnceAsync();
         }
         catch (Exception ex)

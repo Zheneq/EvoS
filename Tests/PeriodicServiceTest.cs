@@ -52,7 +52,23 @@ public class PeriodicServiceTest(ITestOutputHelper output) : EvosTest(output)
         await service.StopAsync(CancellationToken.None);
     }
 
-    private sealed class CountingService(TimeProvider time) : PeriodicService(Period, time)
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task LogsEachRun_UnlessToldNot(bool logRuns)
+    {
+        CountingService service = new(_time, logRuns);
+        using LogCapture logs = new();
+
+        await service.StartAsync(CancellationToken.None);
+        Assert.True(service.Ran.Wait(Timeout));
+        await service.StopAsync(CancellationToken.None);
+
+        Assert.Equal(logRuns, logs.Mentioning(typeof(CountingService).ToString()).Count > 0);
+    }
+
+    private sealed class CountingService(TimeProvider time, bool logRuns = true)
+        : PeriodicService(Period, time, logRuns)
     {
         public readonly SemaphoreSlim Ran = new(0);
         public int ThrowOnRun { get; init; }

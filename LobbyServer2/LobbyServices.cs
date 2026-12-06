@@ -35,6 +35,8 @@ public static class LobbyServices
         services.AddSingleton<GameTypeAvailabilityManager>();
         services.AddSingleton<MatchEventManager>();
         services.AddSingleton<ServiceTokenManager>();
+        services.AddSingleton<IWebhookTransport, HttpWebhookTransport>();
+        services.AddSingleton<WebhookSender>();
         services.AddSingleton<LobbyShutdown>(); // TODO do not use concrete implementation
         services.AddSingleton<ILobbyShutdown>(provider => provider.GetRequiredService<LobbyShutdown>());
         services.AddSingleton<GameServerKeyManager>();
@@ -80,6 +82,7 @@ public static class LobbyServices
         services.AddHostedService<GroupRequestExpiryService>();
         services.AddHostedService<MatchmakingService>();
         services.AddHostedService<ServerStatisticsService>();
+        services.AddHostedService<WebhookDeliveryService>();
         return services;
     }
 

@@ -1,4 +1,5 @@
 using System.CodeDom.Compiler;
+using System.Collections.Immutable;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Text;
@@ -138,6 +139,7 @@ public class StaticStateRatchetTest
             "Instance",
             "Lock",
             "Mutable",
+            "MutableElements",
             "ReadonlyCollection",
         ];
 
@@ -191,7 +193,9 @@ public class StaticStateRatchetTest
                || type == typeof(TimeSpan)
                || type == typeof(Guid)
                || type == typeof(Regex)
-               || typeof(Delegate).IsAssignableFrom(type);
+               || typeof(Delegate).IsAssignableFrom(type)
+               || type.IsGenericType && type.GetGenericTypeDefinition() == typeof(ImmutableArray<>)
+                                     && IsImmutable(type.GetGenericArguments()[0]);
     }
 
     /// <summary>The property's name for an auto-property's backing field (<c>&lt;Name&gt;k__BackingField</c>).</summary>
@@ -214,6 +218,7 @@ public class StaticStateRatchetTest
         public static event Action? Event;
         public static readonly object Lock = new();
         public static readonly StringBuilder Mutable = new();
+        public static readonly ImmutableArray<StringBuilder> MutableElements = [];
 
         public const int Constant = 1;
         public static readonly ILog? Log = null;
@@ -223,6 +228,7 @@ public class StaticStateRatchetTest
         public static readonly DayOfWeek Day = DayOfWeek.Monday;
         public static readonly Regex Pattern = new("x");
         public static readonly Action Handler = () => { };
+        public static readonly ImmutableArray<TimeSpan> Schedule = [];
         public static int Computed => Counter;
         public static Fixture Create() => new();
         public Dictionary<int, int> InstanceField = [];
