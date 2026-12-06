@@ -323,6 +323,21 @@ behaviour now, in docs 03–07); git history keeps the entry.
   `None_AfterWaitForPlayersToLeave_LeavesMatchmakingAlone` pins only the direct case, where
   nothing was paused. Fix: `LobbyShutdown` remembers that it paused the queue, set and
   cleared under its lock with the state, and `None` resumes whenever it did.
+- **The server does not check a player's own character against the game type's
+  prohibitions** (no effect today: `CharacterConfigs` prohibits no character from any game
+  type, and nothing changes it at runtime). `CharacterRules.CheckCharacter`, which reads
+  `CharacterConfig.GameTypesProhibitedFrom`, is called only for Practice (`PracticeManager`)
+  and for the characters a match event gives (`MatchEventManager.TryMakeTeam`). A queue
+  player's character, and that of an event player given none (`MatchEventManager.MatchPlayers`),
+  goes into the match checked only with `CharacterRules.IsPlayable` (`Game.FillTeam`).
+  Selecting a character (`CharacterModule`), joining the queue or readying up
+  (`MatchmakingModule`) and selecting in a game (`Game.ValidateSelectedCharacter`,
+  `CheckDuplicatedAndFill`, `CheckIfAllSelected`, `DraftController`) do not look at the
+  prohibitions. Only the client does: its character screen disables a character prohibited
+  from the game type it shows (hc `UICharacterPanelSelectButton.SetEnabled`), which for an
+  event player is the game type they last selected, not necessarily PvP. Fix, before any
+  character is prohibited: check the game type wherever the server takes a player's own
+  character, for the queue and events alike.
 
 #### Per-player blocks
 
@@ -452,6 +467,26 @@ See doc 05, "Match events".
   at once can swap or garble a string or a float. The first use can also see `s_Encoding`
   set before `s_StringWriteBuffer` and throw. Fix: a buffer per call (or per thread) and
   `BitConverter.SingleToInt32Bits`.
+
+#### Service API and webhooks
+
+See doc 09, "Service API".
+
+- **A ping asked for again can wait hours behind a failed one's retries.** `WebhookSender.Ping`
+  answers the id of any ping pending for the token, including one that failed and waits for
+  its next attempt (10 s, 1 min, 5 min, 30 min, 2 h). A service that fixes its receiver
+  after a failed ping and calls `POST /api/service/webhook/ping` again gets the old id back,
+  and nothing is sent until that ping's next attempt, up to 2 h later. That defeats the
+  route's purpose, checking the receiver. Fix: answer the pending ping only while it has not
+  been attempted (`Attempts == 0`), or make it due at once when it is asked for again.
+- **A few dead receivers can hold up every other token's webhooks** (minor; no effect while
+  pings are the only webhooks: one ping pending per token, retried after a wait). Each tick,
+  `WebhookSender.DeliverDueAsync` walks the tokens in `_pending`'s order, starting at most
+  8 attempts in all and 2 per token. Four tokens with a backlog of due webhooks whose
+  receivers hang until the timeouts (5 s to connect, 10 s to the answer's headers) take all
+  8 slots on every tick, and the tokens after them in the dictionary get none. "One dead
+  receiver holds up no other" holds for up to three. Fix: start each tick's walk at the next
+  token (round robin).
 
 ## C. What already points the right way (build on these)
 

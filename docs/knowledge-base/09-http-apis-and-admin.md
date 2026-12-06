@@ -171,7 +171,7 @@ with a warning. Each attempt looks the token up: once it is revoked or expired o
 webhook cleared, its pending webhooks are dropped, and after a change of URL the rest go
 to the new one, signed with the new key. At most 1000 webhooks are pending per token (the
 oldest dropped), 8 attempts at a time and 2 per token, so one dead receiver holds up no
-other. Pending webhooks are in memory, lost on a restart; delivery is at least once, in no
+other (four can, doc 12, B9). Pending webhooks are in memory, lost on a restart; delivery is at least once, in no
 set order. What a receiver must do (verify the signature over the raw body, refuse an old
 timestamp, answer 2xx soon, ignore an id seen before) is in the OpenAPI document's
 description.
@@ -185,7 +185,8 @@ exception's message. The manager logs the host a webhook is set to.
 **Ping** (POST `/api/service/webhook/ping`): queues a `ping` webhook (`data`: the token's
 id and name) to the caller's receiver and answers 202 with its id (`deliveryId`) before it
 is sent, so the answer says nothing about the receiver. While one is pending, its retries
-included, it answers that one's id. A token without a webhook gets 409 `NoWebhook`. `ping`
+included, it answers that one's id, so a ping after a failed one waits for that one's next
+attempt (doc 12, B9). A token without a webhook gets 409 `NoWebhook`. `ping`
 is the only type so far: each feature that sends webhooks adds its own, and decides which
 tokens receive them.
 
