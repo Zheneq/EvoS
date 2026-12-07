@@ -260,15 +260,21 @@ public static class MatchEventController
         };
     }
 
-    // Characters by their CharacterType names; a number is not one. The manager refuses one that cannot be played.
+    // Characters by their CharacterType names; a number is not one. The manager refuses one that cannot be played. A
+    // player may be null in the JSON, though not in the model.
     internal static bool TryParseTeam(
-        List<EventPlayerRequestModel>? models,
+        List<EventPlayerRequestModel?>? models,
         out List<EventPlayerRequest> team,
         out string? error)
     {
         team = [];
-        foreach (EventPlayerRequestModel model in models ?? [])
+        foreach (EventPlayerRequestModel? model in models ?? [])
         {
+            if (model is null)
+            {
+                error = "A team has a player that is null";
+                return false;
+            }
             List<CharacterType> characters = [];
             foreach (string name in model.characters ?? [])
             {

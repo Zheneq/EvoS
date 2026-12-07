@@ -193,6 +193,23 @@ public class MatchEventControllerTest : EvosTest
         Assert.Empty(_events.GetEvents());
     }
 
+    // As JSON can have it: `[null, ...]`
+    [Fact]
+    public void CreateEvent_NullPlayer_BadRequest()
+    {
+        IResult result = Create(new CreateEventRequest
+        {
+            name = "api event",
+            subType = Deathmatch,
+            teamA = Team(A),
+            teamB = [..Team(B[0], B[1], B[2]), null!],
+        });
+
+        Assert.Equal("A team has a player that is null",
+            Refusal<BadRequest<EventErrorModel>>(result, MatchEventError.InvalidRequest).message);
+        Assert.Empty(_events.GetEvents());
+    }
+
     // A name the manager refuses: one that is not a character to play
     [Fact]
     public void CreateEvent_CharacterNotPlayable_BadRequest()

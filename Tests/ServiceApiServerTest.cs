@@ -272,6 +272,26 @@ public class ServiceApiServerTest : EvosTest, IAsyncLifetime
         Assert.Equal(HttpStatusCode.OK, (await Post($"{path}/cancel", jwt)).StatusCode);
     }
 
+    // A team with a null player is a wrong request, not a failure of the lobby's
+    [Fact]
+    public async Task CreateEvent_NullPlayer_BadRequest()
+    {
+        string jwt = NewToken(scopes: [ServiceScope.Events]);
+
+        HttpResponseMessage response = await Post("/api/service/event", jwt, new
+        {
+            name = "over the wire",
+            subType = "AllFourCharacters@SubTypes",
+            teamA = new object?[] { null },
+            teamB = new object?[] { null },
+        });
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        ServiceApiErrorModel error = (await response.Content.ReadFromJsonAsync<ServiceApiErrorModel>())!;
+        Assert.Equal("InvalidRequest", error.error);
+        Assert.Equal("A team has a player that is null", error.message);
+    }
+
     // A route that says nothing still takes a token
     [Fact]
     public async Task UnmarkedRoute_AnyToken()
