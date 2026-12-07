@@ -981,6 +981,159 @@ public class MatchEventManagerTest : EvosTest
         AssertGroupedAndLedBy(A);
     }
 
+    // ---- Telling of the ends ----
+
+    // Records what the manager raises, in order
+    private List<(string What, MatchEventStatus Status)> RecordEnds()
+    {
+        List<(string, MatchEventStatus)> raised = [];
+        _manager.MatchEnded += status => raised.Add(("match ended", status));
+        _manager.EventFinished += status => raised.Add(("finished", status));
+        return raised;
+    }
+
+    public enum MatchEnd { Won, ServerLost, CalledOff }
+
+    [Theory]
+    [InlineData(MatchEnd.Won, EventMatchOutcome.TeamAWon)]
+    [InlineData(MatchEnd.ServerLost, EventMatchOutcome.NoResult)]
+    [InlineData(MatchEnd.CalledOff, EventMatchOutcome.Cancelled)]
+    public void MatchOver_MatchEndedWithTheEventAsTheEndLeftIt(MatchEnd end, EventMatchOutcome outcome)
+    {
+        (MatchEventStatus ev, EventGame game) = StartMatch();
+        List<(string What, MatchEventStatus Status)> raised = RecordEnds();
+        _time.Advance(TimeSpan.FromMinutes(5));
+
+        switch (end)
+        {
+            case MatchEnd.Won: game.End(GameResult.TeamAWon); break;
+            case MatchEnd.ServerLost: game.End(null); break;
+            case MatchEnd.CalledOff: game.Cancel(); break;
+        }
+
+        (string what, MatchEventStatus status) = Assert.Single(raised);
+        Assert.Equal("match ended", what);
+        Assert.Equal(ev.Id, status.Id);
+        Assert.Equal(MatchEventState.Active, status.State);
+        EventMatch match = Assert.Single(status.Matches);
+        Assert.Equal(outcome, match.Outcome);
+        Assert.Equal(_time.GetUtcNow().UtcDateTime, match.EndedAt);
+    }
+
+    [Fact]
+    public void SecondMatchOver_TheLastMatchIsTheOneThatEnded()
+    {
+        (MatchEventStatus ev, EventGame first) = StartMatch();
+        first.End(GameResult.TeamAWon);
+        Assert.True(_manager.StartMatch(ev.Id).Succeeded);
+        List<(string What, MatchEventStatus Status)> raised = RecordEnds();
+
+        _started[^1].Game!.End(GameResult.TeamBWon);
+
+        Assert.Equal(
+            [EventMatchOutcome.TeamAWon, EventMatchOutcome.TeamBWon],
+            Assert.Single(raised).Status.Matches.Select(m => m.Outcome));
+    }
+
+    [Fact]
+    public void Cancel_InProgress_MatchEndedThenFinished()
+    {
+        (MatchEventStatus ev, EventGame game) = StartMatch();
+        List<(string What, MatchEventStatus Status)> raised = RecordEnds();
+        _time.Advance(TimeSpan.FromMinutes(5));
+
+        _manager.CancelEvent(ev.Id);
+        // The game's end afterwards tells of nothing more
+        game.End(GameResult.TieGame);
+
+        Assert.Equal(["match ended", "finished"], raised.Select(r => r.What));
+        Assert.All(raised, r =>
+        {
+            Assert.Equal(MatchEventState.Cancelled, r.Status.State);
+            Assert.Equal(_time.GetUtcNow().UtcDateTime, r.Status.FinishedAt);
+            EventMatch match = Assert.Single(r.Status.Matches);
+            Assert.Equal(EventMatchOutcome.NoResult, match.Outcome);
+            Assert.Equal(_time.GetUtcNow().UtcDateTime, match.EndedAt);
+        });
+    }
+
+    [Theory]
+    [InlineData(MatchEventState.Pending, MatchEventState.Cancelled)]
+    [InlineData(MatchEventState.Active, MatchEventState.Cancelled)]
+    [InlineData(MatchEventState.Active, MatchEventState.Completed)]
+    public void Finished_NoMatchPlayed_EventFinishedOnly(MatchEventState from, MatchEventState to)
+    {
+        MatchEventStatus ev = from == MatchEventState.Active ? CreateActive() : Create();
+        List<(string What, MatchEventStatus Status)> raised = RecordEnds();
+
+        Assert.True((to == MatchEventState.Completed ? _manager.CompleteEvent(ev.Id) : _manager.CancelEvent(ev.Id)).Succeeded);
+
+        (string what, MatchEventStatus status) = Assert.Single(raised);
+        Assert.Equal("finished", what);
+        Assert.Equal(to, status.State);
+        Assert.Equal(_time.GetUtcNow().UtcDateTime, status.FinishedAt);
+    }
+
+    [Fact]
+    public void Refused_NothingRaised()
+    {
+        MatchEventStatus ev = Create();
+        List<(string What, MatchEventStatus Status)> raised = RecordEnds();
+
+        Assert.False(_manager.CompleteEvent(ev.Id).Succeeded);
+        Assert.False(_manager.CancelEvent(Guid.NewGuid()).Succeeded);
+        _manager.ActivateEvent(ev.Id);
+        StartSessions(A.Concat(B));
+        NextGame = () =>
+        {
+            EventGame game = new();
+            game.Cancel();
+            return game;
+        };
+        Assert.Equal(MatchEventError.MatchCalledOff, _manager.StartMatch(ev.Id).Error);
+        Assert.Empty(raised);
+        _manager.CancelEvent(ev.Id);
+        raised.Clear();
+
+        Assert.False(_manager.CancelEvent(ev.Id).Succeeded);
+        Assert.False(_manager.CompleteEvent(ev.Id).Succeeded);
+
+        Assert.Empty(raised);
+    }
+
+    // A handler may call out, the manager included, from another thread
+    [Fact]
+    public void Raised_OutsideTheLock()
+    {
+        (MatchEventStatus ev, EventGame game) = StartMatch();
+        List<bool> managerFree = [];
+        void CallIn(MatchEventStatus _) =>
+            managerFree.Add(Task.Run(() => _manager.GetEvents()).Wait(TimeSpan.FromSeconds(10)));
+        _manager.MatchEnded += CallIn;
+        _manager.EventFinished += CallIn;
+
+        game.End(GameResult.TeamAWon);
+        _manager.CompleteEvent(ev.Id);
+
+        Assert.Equal([true, true], managerFree);
+    }
+
+    [Fact]
+    public void HandlerFails_LoggedAndTheChangeStands()
+    {
+        MatchEventStatus ev = CreateActive();
+        _manager.EventFinished += _ => throw new InvalidOperationException("handler failed");
+        List<(string What, MatchEventStatus Status)> raised = RecordEnds();
+        using LogCapture logs = new();
+
+        MatchEventResult result = _manager.CompleteEvent(ev.Id);
+
+        Assert.True(result.Succeeded);
+        Assert.Equal(MatchEventState.Completed, StateOf(ev.Id));
+        Assert.Single(raised);
+        Assert.Contains(logs.Mentioning(ev.Id.ToString()), e => e.ExceptionObject?.Message == "handler failed");
+    }
+
     // ---- Listing ----
 
     [Fact]

@@ -97,6 +97,24 @@ public class WebhookSenderTest : EvosTest
         Assert.Equal(Signature(key, request), request.Signature);
     }
 
+    // What a manager that enqueues after releasing its lock passes: the envelope tells when it happened, the attempt's
+    // header when it was sent
+    [Fact]
+    public async Task Enqueue_HappenedEarlier_TheEnvelopesTimestamp()
+    {
+        (string tokenId, _) = NewToken();
+        DateTime happenedAt = _time.GetUtcNow().UtcDateTime.AddSeconds(-3);
+
+        _sender.Enqueue(tokenId, "test.thing", new { }, happenedAt);
+        await _sender.DeliverDueAsync();
+
+        WebhookRequest request = Assert.Single(_transport.Requests);
+        Assert.Equal(
+            """{"type":"test.thing","timestamp":"2026-01-01T11:59:57Z","data":{}}""",
+            Encoding.UTF8.GetString(request.Body));
+        Assert.Equal(_time.GetUtcNow().ToUnixTimeSeconds(), request.Timestamp);
+    }
+
     [Theory]
     [InlineData(200)]
     [InlineData(202)]

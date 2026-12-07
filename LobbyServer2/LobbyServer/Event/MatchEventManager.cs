@@ -32,7 +32,8 @@ namespace CentralServer.LobbyServer.Event;
 /// (from Active) and <see cref="CancelEvent"/> (from any state but a final one; it ends a match being played with no
 /// result) finish it: the blocks are lifted, the players are free to join another event, and the event is listed for
 /// <see cref="FinishedEventLifetime"/> more. Each operation checks the event's state and does nothing if it does not
-/// allow it. Events are kept in memory only.
+/// allow it. Events are kept in memory only. The end of each match and of each event is raised
+/// (<see cref="MatchEnded"/>, <see cref="EventFinished"/>) for the service API's webhooks.
 /// </summary>
 public sealed class MatchEventManager
 {
@@ -55,9 +56,23 @@ public sealed class MatchEventManager
     private readonly AccountDao _accounts;
     private readonly TimeProvider _time;
 
+    /// <summary>
+    /// A match of an event is over, whichever way it ended (<see cref="EventMatchOutcome"/>): its game ended or was
+    /// called off, or the event was cancelled while it was played. The argument is the event as the end left it, the
+    /// match its last one. Raised once the manager's lock is released, so that a handler may call out; so it may be
+    /// raised after a later change of the event is: the times in the status tell when each happened.
+    /// </summary>
+    public event Action<MatchEventStatus> MatchEnded = delegate { };
+
+    /// <summary>
+    /// An event was completed or cancelled. The argument is the event as it finished. Raised as <see cref="MatchEnded"/>
+    /// is, and after it for a cancellation that ended a match.
+    /// </summary>
+    public event Action<MatchEventStatus> EventFinished = delegate { };
+
     // Every change to an event is made under it, along with what it does to the players, so that one change cannot
-    // see another half done. Events change only on an admin's request, a login or the end of a match, so one lock
-    // does.
+    // see another half done. Events change only on an admin's or a service's request, a login or the end of a match,
+    // so one lock does.
     private readonly Lock _lock = new();
     private readonly Dictionary<Guid, MatchEvent> _events = new();
     // The players of the events that have not finished: a player is in one of those at most
@@ -314,6 +329,7 @@ public sealed class MatchEventManager
     /// <summary><see cref="MatchEventState.Active"/> to <see cref="MatchEventState.Completed"/>: frees the players.</summary>
     public MatchEventResult CompleteEvent(Guid eventId)
     {
+        MatchEventStatus status;
         lock (_lock)
         {
             if (!TryGetEvent(eventId, out MatchEvent? ev, out MatchEventResult? error)
@@ -325,8 +341,10 @@ public sealed class MatchEventManager
             Finish(ev, MatchEventState.Completed);
             Broadcast(ev, $"{ev.Name}: the event has concluded.");
             log.Info($"Completed event {ev.Id} {ev.Name}");
-            return MatchEventResult.Of(ev.GetStatus());
+            status = ev.GetStatus();
         }
+        RaiseEventFinished(status);
+        return MatchEventResult.Of(status);
     }
 
     /// <summary>
@@ -335,6 +353,8 @@ public sealed class MatchEventManager
     /// </summary>
     public MatchEventResult CancelEvent(Guid eventId)
     {
+        MatchEventStatus status;
+        Game? game;
         lock (_lock)
         {
             if (!TryGetEvent(eventId, out MatchEvent? ev, out MatchEventResult? error)
@@ -344,7 +364,7 @@ public sealed class MatchEventManager
                 return error;
             }
 
-            Game? game = ev.CurrentMatch?.Game;
+            game = ev.CurrentMatch?.Game;
             if (game is not null)
             {
                 game.OnGameFinished -= OnGameFinished;
@@ -357,8 +377,14 @@ public sealed class MatchEventManager
                 ? $"{ev.Name}: the event has been cancelled."
                 : $"{ev.Name}: the event has been cancelled, and its match ended with no result.");
             log.Info($"Cancelled event {ev.Id} {ev.Name}");
-            return MatchEventResult.Of(ev.GetStatus());
+            status = ev.GetStatus();
         }
+        if (game is not null)
+        {
+            RaiseMatchEnded(status);
+        }
+        RaiseEventFinished(status);
+        return MatchEventResult.Of(status);
     }
 
     /// <summary>The event's status, or null if there is no such event (or it finished too long ago).</summary>
@@ -401,6 +427,7 @@ public sealed class MatchEventManager
     // A match of an event is over, whichever way: the event is Active again
     private void OnGameFinished(Game game)
     {
+        MatchEventStatus status;
         lock (_lock)
         {
             game.OnGameFinished -= OnGameFinished;
@@ -415,8 +442,17 @@ public sealed class MatchEventManager
             ev.CurrentMatch!.End(outcome, UtcNow);
             ev.State = MatchEventState.Active;
             log.Info($"Match #{ev.Matches.Count} of event {ev.Id} {ev.Name} ({game.ProcessCode}) is over: {outcome}");
+            status = ev.GetStatus();
         }
+        RaiseMatchEnded(status);
     }
+
+    // Outside the lock; a handler's failure is logged and stops nothing
+    private void RaiseMatchEnded(MatchEventStatus status) =>
+        MatchEnded.InvokeEach(status, $"Error in a handler of the end of a match of event {status.Id}");
+
+    private void RaiseEventFinished(MatchEventStatus status) =>
+        EventFinished.InvokeEach(status, $"Error in a handler of the end of event {status.Id}");
 
     private static EventMatchOutcome OutcomeOf(Game game)
     {

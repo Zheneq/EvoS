@@ -69,6 +69,16 @@ public static class ServiceApiWebhookController
 
         - `ping`: asked for with `POST /api/service/webhook/ping`, to check the receiver. `data`: the token's
           `tokenId` and `tokenName`.
+        - `{{{MatchEventWebhooks.MatchEndedType}}}`: a match of one of the token's events is over, whichever way it
+          ended: won, tied, with no result (as the event was cancelled while it was played, for one), or called off
+          before its game began (`Cancelled`). `data`: the `event`, as `GET /api/service/event/{id}` shows it, and the
+          `matchIndex` of the match in its `matches`. `timestamp`: when the match ended.
+        - `{{{MatchEventWebhooks.FinishedType}}}`: one of the token's events was completed or cancelled, by the token or
+          by an admin. `data`: the `event`. `timestamp`: when it finished.
+
+        A token gets the webhooks of the events it created only; an event an admin created sends none. An event's
+        webhook shows the event as it was when what it tells of happened, and may come after one of a later change:
+        `Completed` and `Cancelled` are final.
         """.ReplaceLineEndings("\n");
 
     public static void MapRoutes(IEndpointRouteBuilder app)

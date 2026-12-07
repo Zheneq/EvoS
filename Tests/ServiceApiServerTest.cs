@@ -87,10 +87,11 @@ public class ServiceApiServerTest : EvosTest, IAsyncLifetime
         Tokens.Create("site", null, scopes.Length > 0 ? scopes : [ServiceScope.Players], renewable, 7, null, AdminId).Jwt!;
 
     // A token whose webhooks go to this server's receiver of that name: its JWT, its id and its webhook secret
-    private (string Jwt, string Id, string Secret) NewTokenWithWebhook(string receiver)
+    private (string Jwt, string Id, string Secret) NewTokenWithWebhook(string receiver, params ServiceScope[] scopes)
     {
         string url = new Uri(_http.BaseAddress!, $"/test/hook/{receiver}").AbsoluteUri;
-        ServiceTokenResult created = Tokens.Create(receiver, null, [ServiceScope.Players], false, 7, url, AdminId);
+        ServiceTokenResult created = Tokens.Create(
+            receiver, null, scopes.Length > 0 ? scopes : [ServiceScope.Players], false, 7, url, AdminId);
         return (created.Jwt!, created.Token!.Id, created.WebhookSecret!);
     }
 
@@ -233,30 +234,37 @@ public class ServiceApiServerTest : EvosTest, IAsyncLifetime
         Assert.Equal(HttpStatusCode.Forbidden, (await Post("/api/service/event", players, new { })).StatusCode);
     }
 
+    // An event of one player a team, created by the token over HTTP: its answer
+    private async Task<HttpResponseMessage> CreateEvent(string jwt)
+    {
+        AccountDao accounts = _lobby.GetRequiredService<AccountDao>();
+        long a = TestIds.Next();
+        long b = TestIds.Next();
+        accounts.CreateAccount(TestAccountHelper.MakeAccount(a, $"eventa{a}", 1500, 0, ""));
+        accounts.CreateAccount(TestAccountHelper.MakeAccount(b, $"eventb{b}", 1500, 0, ""));
+
+        return await Post("/api/service/event", jwt, new
+        {
+            name = "over the wire",
+            subType = "AllFourCharacters@SubTypes",
+            teamA = new[] { new { accountId = a } },
+            teamB = new[] { new { accountId = b } },
+        });
+    }
+
     // Over the wire: the event is the creating token's, and no other token's
     [Fact]
     public async Task CreateEvent_TheCallingTokensOnly()
     {
         string jwt = Tokens.Create("site", null, [ServiceScope.Events], false, 7, null, AdminId).Jwt!;
         string other = Tokens.Create("other", null, [ServiceScope.Events], false, 7, null, AdminId).Jwt!;
-        AccountDao accounts = _lobby.GetRequiredService<AccountDao>();
-        long a = TestIds.Next();
-        long b = TestIds.Next();
-        accounts.CreateAccount(TestAccountHelper.MakeAccount(a, "eventa", 1500, 0, ""));
-        accounts.CreateAccount(TestAccountHelper.MakeAccount(b, "eventb", 1500, 0, ""));
 
-        HttpResponseMessage created = await Post("/api/service/event", jwt, new
-        {
-            name = "over the wire",
-            subType = "AllFourCharacters@SubTypes", // one player a team
-            teamA = new[] { new { accountId = a } },
-            teamB = new[] { new { accountId = b } },
-        });
+        HttpResponseMessage created = await CreateEvent(jwt);
 
         Assert.Equal(HttpStatusCode.OK, created.StatusCode);
         JsonElement ev = JsonDocument.Parse(await created.Content.ReadAsStringAsync()).RootElement;
         Assert.Equal("Pending", ev.GetProperty("state").GetString());
-        Assert.Equal("site", ev.GetProperty("serviceToken").GetProperty("name").GetString());
+        Assert.Equal("site", ev.GetProperty("owner").GetProperty("name").GetString());
         string path = $"/api/service/event/{ev.GetProperty("id").GetString()}";
         Assert.Equal(HttpStatusCode.OK, (await Get(path, jwt)).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await Get(path, other)).StatusCode);
@@ -354,6 +362,30 @@ public class ServiceApiServerTest : EvosTest, IAsyncLifetime
         Assert.Equal("caller", body.GetProperty("data").GetProperty("tokenName").GetString());
     }
 
+    // The whole way, from the lobby's own container: an event's end reaches its token's receiver, and no other
+    [Fact]
+    public async Task EventCancelled_TheOwnersReceiverGetsIt()
+    {
+        (string jwt, _, string secret) = NewTokenWithWebhook("owner", ServiceScope.Events);
+        NewTokenWithWebhook("other", ServiceScope.Events);
+        JsonElement ev = JsonDocument.Parse(await (await CreateEvent(jwt)).Content.ReadAsStringAsync()).RootElement;
+        string id = ev.GetProperty("id").GetString()!;
+
+        Assert.Equal(HttpStatusCode.OK, (await Post($"/api/service/event/{id}/cancel", jwt)).StatusCode);
+        await Webhooks.DeliverDueAsync();
+
+        ReceivedWebhook received = Assert.Single(_received);
+        Assert.Equal("owner", received.Receiver);
+        byte[] key = Convert.FromBase64String(secret[ServiceWebhooks.SecretPrefix.Length..]);
+        byte[] signed = [..Encoding.UTF8.GetBytes($"{received.Id}.{received.Timestamp}."), ..received.Body];
+        Assert.Equal("v1," + Convert.ToBase64String(HMACSHA256.HashData(key, signed)), received.Signature);
+        JsonElement body = JsonDocument.Parse(received.Body).RootElement;
+        Assert.Equal(MatchEventWebhooks.FinishedType, body.GetProperty("type").GetString());
+        JsonElement sent = body.GetProperty("data").GetProperty("event");
+        Assert.Equal(id, sent.GetProperty("id").GetString());
+        Assert.Equal("Cancelled", sent.GetProperty("state").GetString());
+    }
+
     [Fact]
     public async Task Ping_AgainWhilePending_TheSamePing()
     {
@@ -400,6 +432,7 @@ public class ServiceApiServerTest : EvosTest, IAsyncLifetime
         Assert.Contains("/api/service/event/{id}/start", json);
         // The webhook contract, in the document's description
         Assert.Contains("webhook-signature", json);
+        Assert.Contains(MatchEventWebhooks.MatchEndedType, json);
         Assert.Equal(HttpStatusCode.OK, reference.StatusCode);
     }
 

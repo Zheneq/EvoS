@@ -61,19 +61,22 @@ public sealed class WebhookSender(ServiceTokenManager tokens, IWebhookTransport 
 
     /// <summary>
     /// Queues a webhook to the token's receiver: <c>{"type", "timestamp", "data"}</c>, the envelope Standard Webhooks
-    /// suggests, with the time it happened, which is now, and the data in camelCase with enums by name. Answers the
-    /// webhook's id, which each of its attempts carries as <c>webhook-id</c>, or null if the token is not active or has
-    /// no webhook, or the service API is off. Calls nothing out under its lock, so a manager may call it after
-    /// releasing its own.
+    /// suggests, with the time it happened and the data in camelCase with enums by name. Answers the webhook's id,
+    /// which each of its attempts carries as <c>webhook-id</c>, or null if the token is not active or has no webhook,
+    /// or the service API is off. Calls nothing out under its lock, so a manager may call it after releasing its own.
     /// </summary>
-    public string? Enqueue(string tokenId, string type, object data) => Enqueue(tokenId, type, data, coalesce: false);
+    /// <param name="happenedAt">When it happened, in UTC; null for now. A manager that calls this after releasing its
+    /// lock passes the time of the change, so that receivers can order its webhooks by when what they tell of happened,
+    /// however the calls were ordered.</param>
+    public string? Enqueue(string tokenId, string type, object data, DateTime? happenedAt = null) =>
+        EnqueueImpl(tokenId, type, data, happenedAt, coalesce: false);
 
     /// <summary>Queues a ping to the token's receiver, or answers the one still pending for the token. Null as
-    /// <see cref="Enqueue(string, string, object)"/>.</summary>
+    /// <see cref="Enqueue"/>.</summary>
     public string? Ping(string tokenId, string tokenName) =>
-        Enqueue(tokenId, PingType, new PingData(tokenId, tokenName), coalesce: true);
+        EnqueueImpl(tokenId, PingType, new PingData(tokenId, tokenName), null, coalesce: true);
 
-    private string? Enqueue(string tokenId, string type, object data, bool coalesce)
+    private string? EnqueueImpl(string tokenId, string type, object data, DateTime? happenedAt, bool coalesce)
     {
         ServiceTokenWebhook? webhook = tokens.FindWebhook(tokenId);
         if (webhook is null)
@@ -83,7 +86,7 @@ public sealed class WebhookSender(ServiceTokenManager tokens, IWebhookTransport 
 
         DateTimeOffset now = time.GetUtcNow();
         // Once, so that every attempt sends the same bytes
-        byte[] body = JsonSerializer.SerializeToUtf8Bytes(new Envelope(type, now.UtcDateTime, data), _json);
+        byte[] body = JsonSerializer.SerializeToUtf8Bytes(new Envelope(type, happenedAt ?? now.UtcDateTime, data), _json);
         Delivery delivery = new("msg_" + Guid.NewGuid().ToString("N"), tokenId, type, body) { DueAt = now };
         Delivery? dropped = null;
         lock (_lock)

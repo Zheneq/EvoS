@@ -37,6 +37,7 @@ public static class LobbyServices
         services.AddSingleton<ServiceTokenManager>();
         services.AddSingleton<IWebhookTransport, HttpWebhookTransport>();
         services.AddSingleton<WebhookSender>();
+        services.AddSingleton<MatchEventWebhooks>();
         services.AddSingleton<LobbyShutdown>(); // TODO do not use concrete implementation
         services.AddSingleton<ILobbyShutdown>(provider => provider.GetRequiredService<LobbyShutdown>());
         services.AddSingleton<GameServerKeyManager>();

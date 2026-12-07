@@ -76,10 +76,11 @@ public static class ServiceApiEventController
             .WithSummary("Create an event")
             .WithDescription(
                 "Creates a `Pending` event, which is the calling token's: on this API only the token sees and runs " +
-                "it. Its players are held to nothing until it is activated, but cannot be in another event that has " +
-                "not finished. `subType` is one of `GET /api/service/event/subTypes`. Each team is a list of players " +
-                "by `accountId`, the first its captain, who leads the team's group. A player may be given " +
-                "`characters` by their names (e.g. `Scoundrel`): their own first, then the ones they control " +
+                "it, and only the token gets its webhooks (`event.match.ended` and `event.finished`, in this API's " +
+                "description). Its players are held to nothing until it is activated, but cannot be in another " +
+                "event that has not finished. `subType` is one of `GET /api/service/event/subTypes`. Each team is a " +
+                "list of players by `accountId`, the first its captain, who leads the team's group. A player may be " +
+                "given `characters` by their names (e.g. `Scoundrel`): their own first, then the ones they control " +
                 "besides it, which makes them play the sub type's asymmetric sub type for that many. A player given " +
                 "none plays the character they have selected when a match starts. A team's characters must fill " +
                 "the sub type's team, one for each player given none.\n\n" +
@@ -116,7 +117,8 @@ public static class ServiceApiEventController
                 "with the characters the event gives the players. Answers once the game has taken the players in: " +
                 "the event is `InProgress`, and the match is its last one. The draft or the loadout selection goes " +
                 "on after that, and a match called off then ends `Cancelled`. Once the match is over, whichever way " +
-                "it ends, the event is `Active` again, with the match's outcome in its `matches`.\n\n" +
+                "it ends, the event is `Active` again, with the match's outcome in its `matches`, and the token gets " +
+                "an `event.match.ended` webhook.\n\n" +
                 $"Refused with 400 (`InvalidRequest`) for a map not of the pool, {NotFoundAsGet}, and 409 for an " +
                 "event that is not `Active` (`WrongState`), a player offline (`PlayerOffline`) or in a game " +
                 "(`PlayerInGame`), no game server free (`NoGameServer`), or a match called off as it starts " +
@@ -132,7 +134,8 @@ public static class ServiceApiEventController
             .WithSummary("Complete an event")
             .WithDescription(
                 "From `Active` to `Completed`, which is final: the players' blocks are lifted, and they can be in " +
-                "another event. Their groups are left as they are.\n\n" +
+                "another event. Their groups are left as they are. The token gets an `event.finished` webhook, as " +
+                "it does when an admin completes the event.\n\n" +
                 $"Refused with {NotFoundAsGet}, and 409 (`WrongState`) for an event that is not `Active`, one whose " +
                 $"match is being played included. {Scope}")
             .Produces<EventModel>()
@@ -146,7 +149,8 @@ public static class ServiceApiEventController
             .WithDescription(
                 "From any state but a final one to `Cancelled`, which is final: a match being played ends with no " +
                 "result (`NoResult`), the players' blocks are lifted, and they can be in another event. Their " +
-                "groups are left as they are.\n\n" +
+                "groups are left as they are. The token gets an `event.finished` webhook, and an " +
+                "`event.match.ended` one for a match it ended, as it does when an admin cancels the event.\n\n" +
                 $"Refused with {NotFoundAsGet}, and 409 (`WrongState`) for an event that has finished. {Scope}")
             .Produces<EventModel>()
             .Produces<ServiceApiErrorModel>(StatusCodes.Status404NotFound)
