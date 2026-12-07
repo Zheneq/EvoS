@@ -68,8 +68,9 @@ Endpoints are defined as static minimal-API style controller classes:
   webhook URL not allowed included), a 404 for no such token and a 409 for one revoked
   already, with the kind in `error` (`ServiceTokenError`). Its log lines say a webhook was
   set or cleared, never its URL. The admin page's Service Tokens
-  (`pages/ServiceTokensPage.tsx`, `/service-tokens`) uses it: a form for a new token, the
-  JWT and the webhook secret in a dialog that only its Done button closes, and the tokens
+  (`pages/ServiceTokensPage.tsx`, `/service-tokens`) uses it: a form for a new token (which
+  locks `Players` on while `Events` is ticked; Scopes, below), the JWT and the webhook
+  secret in a dialog that only its Done button closes, and the tokens
   with their status, webhook URL, creator, expiry and renewals. An active token's row
   has Revoke, confirmed first, and Webhook: a dialog that sets, changes or clears the URL,
   says that the receiver needs the new secret, and then shows it once, closable only by
@@ -125,6 +126,11 @@ creation and fixed for the token's life. `ServiceApiAuthenticationHandler` (sche
 `RequireScope`; a route that says nothing takes any valid token (the fallback policy), so a
 forgotten scope does not open a route to anyone. No valid token is a 401 (`WWW-Authenticate:
 Bearer`), a token without the route's scope a 403. A feature that adds routes adds its scope.
+`Events` brings `Players` with it on the admin page only: its form ticks and locks `Players`
+while `Events` is ticked (`IMPLIED_SCOPES`), as a token with `Events` looks players up anyway
+(an event's answers show its players' handles, and creating one tells which account ids
+exist). The backend does not enforce it: `ServiceTokenManager.Create` takes any known scopes,
+so a token created over the admin API with `Events` alone has no `Players` routes.
 
 **Routes.** Each feature's controller maps its own (`MapRoutes`) with its OpenAPI summary and
 description; a refusal's body is a `ServiceApiErrorModel` (`message`, and the kind in `error`).

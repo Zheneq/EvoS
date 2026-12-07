@@ -59,6 +59,13 @@ const SCOPE_DESCRIPTIONS: Record<string, string> = {
     Events: 'Match events: creating them, and running the ones it created',
 };
 
+// The scopes a scope brings with it, which the form ticks and locks while it is picked. Events brings Players: an
+// event's answers show its players' handles, and creating one tells which account ids exist, so a token with Events
+// looks players up anyway. Only this form does it: the server takes the scopes it is sent.
+const IMPLIED_SCOPES: Record<string, string[]> = {
+    Events: ['Players'],
+};
+
 function AdminLink({accountId, handle}: { accountId?: number, handle?: string }) {
     return accountId == null
         ? null
@@ -224,13 +231,18 @@ export default function ServiceTokensPage() {
     const togglePicked = (scope: string, on: boolean) =>
         setPicked(prev => on ? [...prev.filter(s => s !== scope), scope] : prev.filter(s => s !== scope));
 
+    // The picked scopes that bring this one with them (IMPLIED_SCOPES); picked stays what the admin ticked, so
+    // unticking Events leaves Players as the admin had it
+    const impliedBy = (scope: string) => picked.filter(p => IMPLIED_SCOPES[p]?.includes(scope));
+    const isPicked = (scope: string) => picked.includes(scope) || impliedBy(scope).length > 0;
+
     const handleCreate = () => {
         if (!canCreate) return;
         setBusy('new');
         createServiceToken(new AbortController(), authHeader, {
             name: name.trim(),
             description: description.trim() || undefined,
-            scopes: scopes.filter(scope => picked.includes(scope)),
+            scopes: scopes.filter(isPicked),
             renewable,
             lifetimeDays,
             webhookUrl: webhookUrl.trim() || undefined,
@@ -384,26 +396,35 @@ export default function ServiceTokensPage() {
                     <Box>
                         <Typography variant="subtitle2">Scopes</Typography>
                         <Stack>
-                            {scopes.map(scope => (
-                                <FormControlLabel
-                                    key={scope}
-                                    control={<Checkbox
-                                        size="small"
-                                        checked={picked.includes(scope)}
-                                        onChange={e => togglePicked(scope, e.target.checked)}
-                                    />}
-                                    label={
-                                        <Typography variant="body2">
-                                            {scope}
-                                            {SCOPE_DESCRIPTIONS[scope] && (
-                                                <Typography component="span" variant="body2" color="text.secondary">
-                                                    {' '}— {SCOPE_DESCRIPTIONS[scope]}
-                                                </Typography>
-                                            )}
-                                        </Typography>
-                                    }
-                                />
-                            ))}
+                            {scopes.map(scope => {
+                                const by = impliedBy(scope);
+                                return (
+                                    <FormControlLabel
+                                        key={scope}
+                                        disabled={by.length > 0}
+                                        control={<Checkbox
+                                            size="small"
+                                            checked={isPicked(scope)}
+                                            onChange={e => togglePicked(scope, e.target.checked)}
+                                        />}
+                                        label={
+                                            <Typography variant="body2">
+                                                {scope}
+                                                {SCOPE_DESCRIPTIONS[scope] && (
+                                                    <Typography component="span" variant="body2" color="text.secondary">
+                                                        {' '}— {SCOPE_DESCRIPTIONS[scope]}
+                                                    </Typography>
+                                                )}
+                                                {by.length > 0 && (
+                                                    <Typography component="span" variant="body2" color="text.secondary">
+                                                        {' '}(comes with {by.join(', ')})
+                                                    </Typography>
+                                                )}
+                                            </Typography>
+                                        }
+                                    />
+                                );
+                            })}
                         </Stack>
                     </Box>
                     <Box>
