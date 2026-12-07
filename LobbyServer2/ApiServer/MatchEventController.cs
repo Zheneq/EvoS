@@ -16,7 +16,9 @@ namespace CentralServer.ApiServer;
 /// create one, and take it through its states: activate it, start its matches, complete or cancel it. The manager
 /// checks every request. Its refusals are answered 400 if the request is wrong whatever the event's state, 404 if there
 /// is no such event, and 409 if not now: the event's state, a player busy or offline, no game server free. The body
-/// has the manager's message and the kind of refusal (<see cref="MatchEventError"/>).
+/// has the manager's message and the kind of refusal (<see cref="MatchEventError"/>). An admin sees and runs every
+/// event, a service's included. The service API's events (<see cref="ServiceApiEventController"/>) take and answer the
+/// same models.
 /// </summary>
 public static class MatchEventController
 {
@@ -66,6 +68,12 @@ public static class MatchEventController
         public int teamBPoints { get; set; }
     }
 
+    public class EventServiceTokenModel
+    {
+        public string id { get; set; } = "";
+        public string name { get; set; } = "";
+    }
+
     public class EventModel
     {
         public Guid id { get; set; }
@@ -75,6 +83,7 @@ public static class MatchEventController
         public List<EventPlayerModel> teamA { get; set; } = [];
         public List<EventPlayerModel> teamB { get; set; } = [];
         public DateTime createdAt { get; set; }
+        public EventServiceTokenModel? owner { get; set; }
         public DateTime? finishedAt { get; set; }
         public List<EventMatchModel> matches { get; set; } = [];
     }
@@ -139,7 +148,12 @@ public static class MatchEventController
         {
             return error;
         }
-        return Results.Ok(new EventSubTypesResponse
+        return Results.Ok(SubTypesOf(events));
+    }
+
+    internal static EventSubTypesResponse SubTypesOf(MatchEventManager events)
+    {
+        return new EventSubTypesResponse
         {
             subTypes = events.GetSubTypes()
                 .Select(st => new EventSubTypeModel
@@ -153,7 +167,7 @@ public static class MatchEventController
                         .ToList(),
                 })
                 .ToList()
-        });
+        };
     }
 
     public static IResult CreateEvent([FromBody] CreateEventRequest data, ClaimsPrincipal user, MatchEventManager events)
@@ -225,7 +239,12 @@ public static class MatchEventController
 
     internal static IResult Refused(MatchEventError kind, string? message)
     {
-        EventErrorModel body = new() { message = message, error = kind.ToString() };
+        return Refused(kind, new EventErrorModel { message = message, error = kind.ToString() });
+    }
+
+    // With the body of the API answering: the admin API's or the service API's
+    internal static IResult Refused<TBody>(MatchEventError kind, TBody body)
+    {
         return kind switch
         {
             MatchEventError.InvalidRequest => Results.BadRequest(body),
@@ -242,7 +261,7 @@ public static class MatchEventController
     }
 
     // Characters by their CharacterType names; a number is not one. The manager refuses one that cannot be played.
-    private static bool TryParseTeam(
+    internal static bool TryParseTeam(
         List<EventPlayerRequestModel>? models,
         out List<EventPlayerRequest> team,
         out string? error)
@@ -266,7 +285,7 @@ public static class MatchEventController
         return true;
     }
 
-    private static EventModel ToModel(MatchEventStatus status)
+    internal static EventModel ToModel(MatchEventStatus status)
     {
         return new EventModel
         {
@@ -277,6 +296,9 @@ public static class MatchEventController
             teamA = status.TeamA.Select(p => ToModel(p, status)).ToList(),
             teamB = status.TeamB.Select(p => ToModel(p, status)).ToList(),
             createdAt = status.CreatedAt,
+            owner = status.Owner is { } token
+                ? new EventServiceTokenModel { id = token.Id, name = token.Name }
+                : null,
             finishedAt = status.FinishedAt,
             matches = status.Matches.Select(ToModel).ToList(),
         };

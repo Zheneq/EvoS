@@ -20,7 +20,8 @@ using log4net;
 namespace CentralServer.LobbyServer.Event;
 
 /// <summary>
-/// Match events: matches between two fixed teams, which admins run by hand (service API pending). An event is
+/// Match events: matches between two fixed teams, which admins run by hand and services from the service API, each
+/// service its own events (<see cref="MatchEventStatus.Owner"/>; the manager runs any). An event is
 /// <see cref="MatchEventState.Pending"/> when it is created: its players are its own, and in no other event, but are
 /// not held to anything. <see cref="ActivateEvent"/> makes it <see cref="MatchEventState.Active"/>: each player gets a
 /// block of the event's own (<see cref="DisableFlags.Games"/> and <see cref="DisableFlags.GroupManagement"/>), the
@@ -93,11 +94,13 @@ public sealed class MatchEventManager
     /// <paramref name="subType"/> for that many. No player may be in another event that has not finished.
     /// </summary>
     /// <param name="subType">A sub type of the PvP queue, not an asymmetric one.</param>
+    /// <param name="owner">The service token creating it, whose event it is; null for an admin.</param>
     public MatchEventResult CreateEvent(
         string name,
         string subType,
         IReadOnlyList<EventPlayerRequest> teamA,
-        IReadOnlyList<EventPlayerRequest> teamB)
+        IReadOnlyList<EventPlayerRequest> teamB,
+        EventServiceToken? owner = null)
     {
         if (string.IsNullOrWhiteSpace(name))
         {
@@ -143,7 +146,7 @@ public sealed class MatchEventManager
                     $"Players are in another event: {string.Join(", ", busy)}");
             }
 
-            MatchEvent ev = new(Guid.NewGuid(), name, eventTeamA, eventTeamB, subTypes, UtcNow);
+            MatchEvent ev = new(Guid.NewGuid(), name, eventTeamA, eventTeamB, subTypes, UtcNow, owner);
             _events[ev.Id] = ev;
             foreach (EventPlayer player in ev.Players)
             {
@@ -151,7 +154,8 @@ public sealed class MatchEventManager
             }
 
             log.Info($"Created event {ev.Id} {ev.Name}: {Describe(ev.TeamA)} vs {Describe(ev.TeamB)}, "
-                     + $"{string.Join(", ", subTypes.Select(st => st.LocalizedName))}");
+                     + $"{string.Join(", ", subTypes.Select(st => st.LocalizedName))}"
+                     + (owner is null ? "" : $", for {owner.Id} '{owner.Name}'"));
             return MatchEventResult.Of(ev.GetStatus());
         }
     }

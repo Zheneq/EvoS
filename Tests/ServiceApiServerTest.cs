@@ -108,6 +108,13 @@ public class ServiceApiServerTest : EvosTest, IAsyncLifetime
 
     private Task<HttpResponseMessage> Post(string path, string? jwt) => Send(HttpMethod.Post, path, jwt);
 
+    private Task<HttpResponseMessage> Post(string path, string jwt, object body) =>
+        _http.SendAsync(new HttpRequestMessage(HttpMethod.Post, path)
+        {
+            Headers = { Authorization = new AuthenticationHeaderValue("Bearer", jwt) },
+            Content = JsonContent.Create(body),
+        });
+
     // Answers the ping's id
     private async Task<string> SendPing(string jwt)
     {
@@ -198,6 +205,63 @@ public class ServiceApiServerTest : EvosTest, IAsyncLifetime
         });
         Assert.Equal(HttpStatusCode.OK, batch.StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await Post("/api/service/player/batch", status)).StatusCode);
+    }
+
+    [Fact]
+    public async Task EventRoutes_TakeTheEventsScope()
+    {
+        string events = NewToken(scopes: [ServiceScope.Events]);
+        string players = NewToken(scopes: [ServiceScope.Players]);
+        string unknown = $"/api/service/event/{Guid.NewGuid()}";
+
+        foreach (string path in new[] { "/api/service/event", "/api/service/event/subTypes" })
+        {
+            Assert.Equal(HttpStatusCode.OK, (await Get(path, events)).StatusCode);
+            Assert.Equal(HttpStatusCode.Forbidden, (await Get(path, players)).StatusCode);
+        }
+        Assert.Equal(HttpStatusCode.NotFound, (await Get(unknown, events)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await Get(unknown, players)).StatusCode);
+        foreach (string action in new[] { "activate", "start", "complete", "cancel" })
+        {
+            // Without a body, which a start may leave out
+            HttpResponseMessage response = await Post($"{unknown}/{action}", events);
+            Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+            Assert.Equal("NotFound", (await response.Content.ReadFromJsonAsync<ServiceApiErrorModel>())!.error);
+            Assert.Equal(HttpStatusCode.Forbidden, (await Post($"{unknown}/{action}", players)).StatusCode);
+        }
+        Assert.Equal(HttpStatusCode.BadRequest, (await Post("/api/service/event", events, new { })).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await Post("/api/service/event", players, new { })).StatusCode);
+    }
+
+    // Over the wire: the event is the creating token's, and no other token's
+    [Fact]
+    public async Task CreateEvent_TheCallingTokensOnly()
+    {
+        string jwt = Tokens.Create("site", null, [ServiceScope.Events], false, 7, null, AdminId).Jwt!;
+        string other = Tokens.Create("other", null, [ServiceScope.Events], false, 7, null, AdminId).Jwt!;
+        AccountDao accounts = _lobby.GetRequiredService<AccountDao>();
+        long a = TestIds.Next();
+        long b = TestIds.Next();
+        accounts.CreateAccount(TestAccountHelper.MakeAccount(a, "eventa", 1500, 0, ""));
+        accounts.CreateAccount(TestAccountHelper.MakeAccount(b, "eventb", 1500, 0, ""));
+
+        HttpResponseMessage created = await Post("/api/service/event", jwt, new
+        {
+            name = "over the wire",
+            subType = "AllFourCharacters@SubTypes", // one player a team
+            teamA = new[] { new { accountId = a } },
+            teamB = new[] { new { accountId = b } },
+        });
+
+        Assert.Equal(HttpStatusCode.OK, created.StatusCode);
+        JsonElement ev = JsonDocument.Parse(await created.Content.ReadAsStringAsync()).RootElement;
+        Assert.Equal("Pending", ev.GetProperty("state").GetString());
+        Assert.Equal("site", ev.GetProperty("serviceToken").GetProperty("name").GetString());
+        string path = $"/api/service/event/{ev.GetProperty("id").GetString()}";
+        Assert.Equal(HttpStatusCode.OK, (await Get(path, jwt)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await Get(path, other)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await Post($"{path}/cancel", other)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await Post($"{path}/cancel", jwt)).StatusCode);
     }
 
     // A route that says nothing still takes a token
@@ -333,6 +397,7 @@ public class ServiceApiServerTest : EvosTest, IAsyncLifetime
         Assert.Contains("/api/service/token/renew", json);
         Assert.Contains("\"bearer\"", json);
         Assert.Contains("/api/service/webhook/ping", json);
+        Assert.Contains("/api/service/event/{id}/start", json);
         // The webhook contract, in the document's description
         Assert.Contains("webhook-signature", json);
         Assert.Equal(HttpStatusCode.OK, reference.StatusCode);

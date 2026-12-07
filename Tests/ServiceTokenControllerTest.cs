@@ -79,7 +79,7 @@ public class ServiceTokenControllerTest : EvosTest
         ServiceTokensResponse response = Answered<ServiceTokensResponse>(GetTokens(Admin(AdminId, "admin"), _tokens, _accounts));
 
         Assert.Empty(response.tokens);
-        Assert.Equal(["LobbyStatus", "Players"], response.scopes);
+        Assert.Equal(["LobbyStatus", "Players", "Events"], response.scopes);
         Assert.Equal(ServiceTokenManager.MaxLifetimeDays, response.maxLifetimeDays);
     }
 

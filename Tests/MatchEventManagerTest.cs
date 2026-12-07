@@ -220,10 +220,30 @@ public class MatchEventManagerTest : EvosTest
         Assert.Equal(Handle(A[0]), ev.TeamA[0].Handle);
         Assert.All(ev.TeamA.Concat(ev.TeamB), p => Assert.Equal(0, p.SubTypeIndex));
         Assert.Equal(_time.GetUtcNow().UtcDateTime, ev.CreatedAt);
+        Assert.Null(ev.Owner);
         Assert.Null(ev.FinishedAt);
         Assert.All(A.Concat(B), id => Assert.Empty(_availability.GetBlocks(id)));
         Assert.All(A.Concat(B), id => Assert.Equal(groupsBefore[id], _groups.GetGroupID(id)));
         Assert.Equal([ev.Id], _manager.GetEvents().Select(e => e.Id));
+    }
+
+    // The manager only keeps it: whose an event is matters to the service API alone
+    [Fact]
+    public void Create_ByAServiceToken_TheTokensForGood()
+    {
+        StartSessions(A.Concat(B));
+        EventServiceToken token = new("token id", "tournament site");
+
+        MatchEventResult result = _manager.CreateEvent("service event", Deathmatch, Team(A), Team(B), token);
+
+        Assert.True(result.Succeeded, result.Message);
+        Guid id = result.Status!.Id;
+        Assert.Equal(token, result.Status.Owner);
+        Assert.True(_manager.ActivateEvent(id).Succeeded);
+        Assert.True(_manager.StartMatch(id).Succeeded);
+        Assert.True(_manager.CancelEvent(id).Succeeded);
+        Assert.Equal(token, _manager.GetStatus(id)!.Owner);
+        Assert.Equal(token, Assert.Single(_manager.GetEvents()).Owner);
     }
 
     [Fact]

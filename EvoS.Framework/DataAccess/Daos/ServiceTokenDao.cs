@@ -10,6 +10,7 @@ public enum ServiceScope
 {
     LobbyStatus, // the lobby's status: online players, queues, game servers, games
     Players,     // player lookups by handle or account id
+    Events,      // match events: creating and running the ones you've created
 }
 
 public enum ServiceTokenStatus

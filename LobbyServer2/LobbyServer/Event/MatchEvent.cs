@@ -65,13 +65,20 @@ public record EventSubType(
     IReadOnlyList<int> CharactersPerPlayer,
     IReadOnlyList<string> Maps);
 
-/// <summary>A player as an admin asks for an event to have them.</summary>
+/// <summary>
+/// The service token an event was created with on the service API. The event is the token's: on that API only the
+/// token sees and runs it. Admins see and run every event.
+/// </summary>
+public record EventServiceToken(string Id, string Name);
+
+/// <summary>A player as an admin or a service asks for an event to have them.</summary>
 /// <param name="Characters">As <see cref="EventPlayer.Characters"/>.</param>
 public record EventPlayerRequest(long AccountId, IReadOnlyList<CharacterType> Characters);
 
 /// <summary>An event as it was when it was asked for.</summary>
 /// <param name="SubTypes">The event's sub type, then the asymmetric ones of the players who control several
 /// characters.</param>
+/// <param name="Owner">The service token whose event it is; null for an event an admin created.</param>
 /// <param name="Matches">The matches started, oldest first: the last one is being played while the event is
 /// <see cref="MatchEventState.InProgress"/>.</param>
 public record MatchEventStatus(
@@ -82,6 +89,7 @@ public record MatchEventStatus(
     IReadOnlyList<EventPlayer> TeamA,
     IReadOnlyList<EventPlayer> TeamB,
     DateTime CreatedAt,
+    EventServiceToken? Owner,
     DateTime? FinishedAt,
     IReadOnlyList<EventMatch> Matches);
 
@@ -178,7 +186,8 @@ internal sealed class MatchEvent(
     EventTeam teamA,
     EventTeam teamB,
     IReadOnlyList<GameSubType> subTypes,
-    DateTime createdAt)
+    DateTime createdAt,
+    EventServiceToken? owner)
 {
     public Guid Id { get; } = id;
     public string Name { get; } = name;
@@ -189,6 +198,10 @@ internal sealed class MatchEvent(
     public IReadOnlyList<GameSubType> SubTypes { get; } = subTypes;
 
     public DateTime CreatedAt { get; } = createdAt;
+
+    // As MatchEventStatus.ServiceToken. Never changes, so whose an event is can be checked before acting on it.
+    public EventServiceToken? Owner { get; } = owner;
+
     public MatchEventState State { get; set; } = MatchEventState.Pending;
     public DateTime? FinishedAt { get; set; }
 
@@ -216,6 +229,7 @@ internal sealed class MatchEvent(
         TeamA.Players,
         TeamB.Players,
         CreatedAt,
+        Owner,
         FinishedAt,
         Matches.Select(match => match.GetStatus()).ToList());
 }

@@ -146,11 +146,29 @@ public class MatchEventControllerTest : EvosTest
         Assert.Equal(["Scoundrel", "Archer", "Gremlins", "Manta"], controlling.characters);
         Assert.Equal(Asymmetric4Deathmatch, controlling.subType);
         Assert.Equal(_time.GetUtcNow().UtcDateTime, ev.createdAt);
+        Assert.Null(ev.owner);
         Assert.Null(ev.finishedAt);
         Assert.Empty(ev.matches);
 
         Assert.Equal([ev.id], Answered<EventsResponse>(ListEvents(Admin, _events)).events.Select(e => e.id));
         Assert.Equal(ev.id, Answered<EventModel>(GetEvent(ev.id, Admin, _events)).id);
+    }
+
+    // An admin sees and runs every event, a service's too
+    [Fact]
+    public void ServicesEvent_ListedWithItsToken_AndRunByAnAdmin()
+    {
+        Guid id = _events.CreateEvent("service event", Deathmatch,
+            A.Select(a => new EventPlayerRequest(a, [])).ToList(),
+            B.Select(b => new EventPlayerRequest(b, [])).ToList(),
+            new EventServiceToken("token id", "tournament site")).Status!.Id;
+
+        EventModel listed = Assert.Single(Answered<EventsResponse>(ListEvents(Admin, _events)).events);
+        Assert.Equal(id, listed.id);
+        Assert.Equal(("token id", "tournament site"), (listed.owner!.id, listed.owner.name));
+        Assert.Equal("token id", Answered<EventModel>(GetEvent(id, Admin, _events)).owner!.id);
+        Assert.Equal("Active", Answered<EventModel>(ActivateEvent(id, Admin, _events)).state);
+        Assert.Equal("Cancelled", Answered<EventModel>(CancelEvent(id, Admin, _events)).state);
     }
 
     // Only a CharacterType by its name: not a number, another case, or several at once
