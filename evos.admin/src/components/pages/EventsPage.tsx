@@ -213,7 +213,13 @@ function MatchLine({match, number, mapName}: { match: EventMatch, number: number
     );
 }
 
-// Match events: two fixed teams playing matches against each other, run by hand (MatchEventController)
+// What the admin is told before finishing an event a service created, which the service may still be running
+function ownerNote(ev: MatchEvent): string {
+    return ev.owner ? ` The service ${ev.owner.name} created it and may be running it.` : '';
+}
+
+// Match events: two fixed teams playing matches against each other, run by hand (MatchEventController), the ones
+// services created on the service API included
 export default function EventsPage() {
     const [events, setEvents] = useState<MatchEvent[]>();
     const [subTypes, setSubTypes] = useState<EventSubType[]>([]);
@@ -324,14 +330,16 @@ export default function EventsPage() {
 
     const confirmComplete = (ev: MatchEvent) => setConfirmation({
         title: `Complete ${ev.name}?`,
-        content: 'Its players are unblocked and free to leave their team groups. No more matches can be started.',
+        content: 'Its players are unblocked and free to leave their team groups. No more matches can be started.'
+            + ownerNote(ev),
         act: () => act(ev.id, abort => completeEvent(abort, authHeader, ev.id)),
     });
 
     const confirmCancel = (ev: MatchEvent) => setConfirmation({
         title: `Cancel ${ev.name}?`,
         content: (ev.state === MatchEventState.InProgress ? 'The match being played ends with no result. ' : '')
-            + 'Its players are unblocked and free to leave their team groups. No more matches can be started.',
+            + 'Its players are unblocked and free to leave their team groups. No more matches can be started.'
+            + ownerNote(ev),
         act: () => act(ev.id, abort => cancelEvent(abort, authHeader, ev.id)),
     });
 
@@ -507,6 +515,14 @@ export default function EventsPage() {
                                                     <Typography variant="caption" color="text.secondary">
                                                         {shortSubType(ev.subType)} · created {formatRelativeTime(ev.createdAt)}
                                                     </Typography>
+                                                    {ev.owner && (
+                                                        <Typography variant="caption" color="text.secondary" component="div">
+                                                            by the service{' '}
+                                                            <Tooltip title={`Service token ${ev.owner.id}`}>
+                                                                <Link component={RouterLink} to="/service-tokens">{ev.owner.name}</Link>
+                                                            </Tooltip>
+                                                        </Typography>
+                                                    )}
                                                 </TableCell>
                                                 <TableCell>
                                                     <Chip size="small" label={STATE_LABELS[ev.state] ?? ev.state} color={STATE_COLORS[ev.state]}/>

@@ -199,7 +199,7 @@ internal sealed class MatchEvent(
 
     public DateTime CreatedAt { get; } = createdAt;
 
-    // As MatchEventStatus.ServiceToken. Never changes, so whose an event is can be checked before acting on it.
+    // As MatchEventStatus.Owner. Never changes, so whose an event is can be checked before acting on it.
     public EventServiceToken? Owner { get; } = owner;
 
     public MatchEventState State { get; set; } = MatchEventState.Pending;

@@ -56,6 +56,7 @@ const STATUS_COLORS: Record<ServiceTokenStatus, 'success' | 'default' | 'error'>
 const SCOPE_DESCRIPTIONS: Record<string, string> = {
     LobbyStatus: "The lobby's status: the players online, the queues, the game servers and the games",
     Players: 'Players looked up by handle or account id',
+    Events: 'Match events: creating them, and running the ones it created',
 };
 
 function AdminLink({accountId, handle}: { accountId?: number, handle?: string }) {

@@ -884,6 +884,7 @@ export function liftGameTypeBlock(abort: AbortController, authHeader: string, ac
 
 // Match events (MatchEventController). Every action answers with the event as it is after it. A refusal is 400 for a
 // wrong request, 404 for no such event and 409 for "not now", with the reason in `message` and its kind in `error`.
+// An admin sees and runs every event, the ones services created on the service API included (`owner`).
 
 export enum MatchEventState {
     Pending = 'Pending', // created; its players are not held to anything yet
@@ -923,6 +924,11 @@ export interface EventMatch {
     teamBPoints: number;
 }
 
+export interface EventServiceToken {
+    id: string;
+    name: string;
+}
+
 export interface MatchEvent {
     id: string;
     name: string;
@@ -931,6 +937,7 @@ export interface MatchEvent {
     teamA: EventPlayer[];
     teamB: EventPlayer[];
     createdAt: string;
+    owner?: EventServiceToken;
     finishedAt?: string;
     matches: EventMatch[];
 }
