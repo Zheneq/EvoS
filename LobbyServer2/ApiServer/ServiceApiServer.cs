@@ -25,11 +25,16 @@ public class ServiceApiServer() : ApiServer(
     EvosConfiguration.GetServiceApiPort(),
     EvosAuth.Context.SERVICE_API)
 {
-    // The top of the OpenAPI document's description, before the webhook contract
+    // The top of the OpenAPI document's description, before the webhook contract. The fault it tells of is in doc 12,
+    // B9: drop that paragraph once the document has teamB's items.
     private const string Introduction =
         "The lobby's API for external software, such as a tournament's. Each request but these docs takes a service " +
         "token, as a bearer JWT, and a feature's routes one with its scope. A refusal a route describes has a body " +
-        "with its kind (`error`) and why (`message`).";
+        "with its kind (`error`) and why (`message`).\n\n" +
+        "A known fault of this document: `teamB` shows as a list of anything (`\"items\": {}`) in an event, as the " +
+        "event routes take and answer it, and in a game of `GET /api/service/lobby/status`. Its items are the same " +
+        "as `teamA`'s beside it. The library that writes the document leaves out the items of the second list of " +
+        "the same type in an object.";
 
     protected override void ConfigureAuthentication(IServiceCollection services)
     {

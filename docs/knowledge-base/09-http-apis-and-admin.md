@@ -42,15 +42,18 @@ Endpoints are defined as static minimal-API style controller classes:
   (POST: name, sub type, the two teams, each player an account id and optional characters by
   their exact `CharacterType` names), and POST `/{id}/activate`, `/{id}/start` (an optional
   map, empty for one from the pool), `/{id}/complete`, `/{id}/cancel`. Each answers with the
-  event as it is after it: its state, the teams with the sub type each player plays, and its
-  matches with their outcome, or their status and score while played. The manager's refusals
+  event as it is after it: its state, the teams with the sub type each player plays, its
+  matches with their outcome, or their status and score while played, and the service token
+  that created it (`owner`, its id and name), if one did. The manager's refusals
   are a 400 for a wrong request, a 404 for no such event and a 409 for the rest (the event's
   state, a player busy or offline, no game server free), with a body of a `message` and the
   kind of refusal (`error`, `MatchEventError`). The admin page's Events (`pages/EventsPage.tsx`,
   `/events`) uses it, with `controls/PlayerPicker.tsx` (online players, a search by handle, or
   an account id) and `controls/CharacterPicker.tsx` (playable characters only): a form for a
-  new event that shows when each team fills its sub type, the events read every 10 seconds, the
-  actions the event's state allows (completing and cancelling confirmed first), a map picked
+  new event that shows when each team fills its sub type, the events read every 10 seconds, a
+  service's event with its token's name (a link to the Service Tokens page, the token's id on
+  hover), the actions the event's state allows (completing and cancelling confirmed first, the
+  confirmation saying which service created the event and may be running it), a map picked
   from the sub type's pool for a start, and the event replaced by the answer to each action, or
   the list reloaded after a refusal.
 - `ServiceTokenController` — the service API's tokens (below), under
@@ -93,7 +96,9 @@ For external software, such as a tournament's, on `ServiceApiPort`; off until `S
 is set. Its OpenAPI document (`/openapi/v1.json`), whose description has the webhook
 contract (`ServiceApiWebhookController.Description`), and the reference page over it
 (`/scalar/v1`, Scalar's script served from the lobby, its CDN fonts off) are open to anyone:
-they show the routes, not data. Every other route takes a service token.
+they show the routes, not data. Every other route takes a service token. The document shows
+each `teamB` as a list of anything, a fault of the library that writes it, and its
+description says so (`ServiceApiServer.Introduction`; doc 12, B9).
 
 **Tokens** (`ServiceTokenManager`, a container singleton over `ServiceTokenDao`, doc 07). An
 admin creates one with a name, the scopes it needs, whether it is renewable, and a lifetime of
@@ -134,6 +139,16 @@ description; a refusal's body is a `ServiceApiErrorModel` (`message`, and the ki
   `/api/service/player/{accountId}`), 404 `NotFound` for none, and up to 100 at once (POST
   `/api/service/player/batch`, in the order asked, an unknown id left out; 400
   `InvalidRequest` for none or too many).
+- `ServiceApiEventController` (`Events`): match events (doc 05, "Match events") under
+  `/api/service/event`, the admin API's routes with its models and answers
+  (`MatchEventController`, above): the token's events (GET), the sub types (GET
+  `/subTypes`), one (GET `/{id}`), create (POST) and POST `/{id}/activate`, `/{id}/start`,
+  `/{id}/complete`, `/{id}/cancel`. An event the token creates is its own (`owner`), and the
+  token sees and runs only its own: an admin's or another token's event is a 404
+  `NotFound`, as if there were none, and is left alone. The owner is fixed for the event's
+  life, so the controller checks it on the event's status before the manager acts. The
+  manager's refusals are the admin API's 400, 404 and 409 with a `ServiceApiErrorModel`. Each
+  change is logged with the token's id and name.
 - `ServiceApiWebhookController`, any token: a ping to the caller's receiver (POST
   `/api/service/webhook/ping`, below).
 
@@ -157,10 +172,13 @@ the key once, as the webhook secret `whsec_<base64>`, when creating the token or
 its URL. The service API shows neither the secret nor the URL, so a stolen JWT reveals
 neither.
 
-**Delivery.** A feature calls `WebhookSender.Enqueue(tokenId, type, data)` (a container
-singleton), which answers the webhook's id, or null if the token is not active or has no
-webhook, and returns at once. The body, `{"type", "timestamp", "data"}` in camelCase with
-enums by name, is serialized once; the attempts are made on the ticks of
+**Delivery.** A feature calls `WebhookSender.Enqueue(tokenId, type, data, happenedAt)` (a
+container singleton), which answers the webhook's id, or null if the token is not active or
+has no webhook, and returns at once. The body, `{"type", "timestamp", "data"}` in camelCase
+with enums by name, is serialized once. Its `timestamp` is when what it tells of happened:
+`happenedAt`, or the time of the call without one. A manager that calls it after releasing
+its lock passes the time of the change, so that a receiver can order the webhooks by it
+however the calls were ordered. The attempts are made on the ticks of
 `WebhookDeliveryService`, a `PeriodicService` every second that logs nothing per tick and
 starts the due attempts without waiting for them, never on a receive loop (doc 12,
 section F). `HttpWebhookTransport` posts with one `HttpClient`: no redirects, cookies or
@@ -186,9 +204,21 @@ exception's message. The manager logs the host a webhook is set to.
 id and name) to the caller's receiver and answers 202 with its id (`deliveryId`) before it
 is sent, so the answer says nothing about the receiver. While one is pending, its retries
 included, it answers that one's id, so a ping after a failed one waits for that one's next
-attempt (doc 12, B9). A token without a webhook gets 409 `NoWebhook`. `ping`
-is the only type so far: each feature that sends webhooks adds its own, and decides which
-tokens receive them.
+attempt (doc 12, B9). A token without a webhook gets 409 `NoWebhook`.
+
+**Types.** Each feature that sends webhooks adds its own types, and decides which tokens
+receive them; the OpenAPI document's description lists them. Besides `ping`:
+
+- `event.match.ended` and `event.finished` (`MatchEventWebhooks`, a container singleton that
+  listens to `MatchEventManager`'s `MatchEnded` and `EventFinished`, doc 05, "Match events"):
+  the end of a match, whichever way it ends (a cancel's `NoResult` and a match called off
+  included), with `data` the event as `GET /api/service/event/{id}` shows it (`event`) and
+  which of its matches ended (`matchIndex`); and the end of the event, completed or
+  cancelled, with the event. The `timestamp` is when the match ended or the event finished.
+  They go to the event's owner only; an admin's event sends none, and nothing is sent for an
+  owner without a webhook or no longer active (logged at Debug). As they may come in any
+  order, an event's `Completed` or `Cancelled`, which are final, tell a receiver that a
+  webhook of an earlier state is stale.
 
 ## Admin web UI (`evos.admin/`)
 

@@ -18,7 +18,7 @@ Elo, and apply queue penalties (dodging, leaving) and priorities.
 | `Elo` | `Matchmaking/Elo.cs` | Static, but parameterized with `IAccountProvider`/`IMatchHistoryProvider`/`IAccountUpdater` delegates (`EvoS.Framework/DataAccess/EvosDelegates.cs`) — testable                                                                                                              |
 | `QueuePenaltyManager` | `Matchmaking/QueuePenaltyManager.cs` | Leave/dodge penalties and pardons (see [Queue penalties](#queue-penalties)), persisted in account admin component; raises `OnPenalty`/`OnPardon` for the Discord audit (`DiscordManager.Start` receives the container's instance) and `QueueBlockApplied`, on which `MatchmakingManager` removes the player's group from the queue. Instance behind `IQueuePenaltyManager` on an injected `TimeProvider`; static forwarders remain for `Game` and `AdminController` |
 | `QueuePriorityManager` | `Matchmaking/QueuePriorityManager.cs` | Priority windows (e.g. compensating players whose match was dodged). Instance behind `IQueuePriorityManager` on an injected `TimeProvider`; the static `GrantCredit` forwarder remains for `Game` |
-| `MatchEventManager` | `Event/MatchEventManager.cs` | Match events: two fixed teams playing unrated matches started by an external service (in the future) or by an admin (see [Match events](#match-events)). Container singleton; its model is in `Event/MatchEvent.cs` |
+| `MatchEventManager` | `Event/MatchEventManager.cs` | Match events: two fixed teams playing unrated matches started by an admin or by external software through the service API (see [Match events](#match-events)). Container singleton; its model is in `Event/MatchEvent.cs` |
 | `MatchmakingConfiguration` / `MatchmakingConfigBundle` | `Matchmaking/` | Per-sub-type tunables loaded from `LobbyServer2/Config/Matchmaking/PvP.json` (hot-reloadable)                                                                                                                                                                                |
 
 ## Flow
@@ -288,9 +288,15 @@ outlives the block, are open issues in doc 12, B9 ("Per-player blocks").
 
 `MatchEventManager` (`LobbyServer/Event/`, a container singleton) runs matches between two fixed
 teams, started by hand from the admin API (`MatchEventController`, doc 09) and the admin page's
-Events (`/events`). Events are PvP only and kept in memory only, as blocks are: a lobby restart
+Events (`/events`), or by external software through the service API (`ServiceApiEventController`,
+doc 09, "Service API"). Events are PvP only and kept in memory only, as blocks are: a lobby restart
 loses them. A finished event is listed for a day (`FinishedEventLifetime`) and then dropped,
 which is checked whenever events are read or changed.
+
+An event created through the service API is its token's (`MatchEventStatus.Owner`: the token's id
+and name, fixed for the event's life): on the service API only that token sees it, runs it and
+gets its webhooks. Admins see and run every event, and the admin page names a service's event's
+token. An admin's event has no owner and sends no webhooks.
 
 An event's states (`MatchEventState`). Every operation checks the event's state under the
 manager's one lock and does nothing if it does not allow it (`WrongState`):
@@ -350,12 +356,18 @@ started and ended, and while it is played its game's status, turn and score. Onc
 has an outcome (`EventMatchOutcome`: a win, a tie, no result when the game server was lost or the
 game was ended with none, or called off before launch: a dodge, a player who left or went
 offline, a lost game server) and the score and turns from the game server's summary, or as last
-reported if there is none. Nothing calls back when a match ends; the admin page reads the events
-every 10 seconds. Reconnecting into an event's game is the usual reconnect, not checked for an
-event's game yet.
+reported if there is none. Reconnecting into an event's game is the usual reconnect, not checked
+for an event's game yet.
 
-The manager's refusals (`MatchEventError`) are kinds of their own; the admin API answers 400 for
-`InvalidRequest`, 404 for `NotFound` and 409 for the others (doc 09).
+The manager raises `MatchEnded` when a match is over, whichever way it ends, and `EventFinished`
+when an event is completed or cancelled; a cancel that ends a match raises both, in that order.
+Each passes the event's status as the change left it, and is raised after the lock is released,
+so a handler may call the manager; a handler that throws is logged, and the change stands. A
+refused operation raises nothing. `MatchEventWebhooks` (doc 09, "Service API") sends them to the
+event's owner as webhooks. The admin page reads the events every 10 seconds.
+
+The manager's refusals (`MatchEventError`) are kinds of their own; the admin API and the service
+API answer 400 for `InvalidRequest`, 404 for `NotFound` and 409 for the others (doc 09).
 
 ## Observations
 

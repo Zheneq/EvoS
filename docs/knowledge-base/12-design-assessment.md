@@ -22,7 +22,7 @@ remaining steps (section E).
 | 4 – Split `Game` | 4a: the draft is a `DraftController` behind `IDraftHost` | 4b (next, E) – 4d |
 | 5 – Hygiene | `PatchAccountData` writes only on change | Everything else; the sub type catalog is pulled forward (E) |
 | 6 – Scenario tests | Not started | Everything; after 3f |
-| `tournaments` (decision 8) | A separate branch, ported to master by parts (`docs/tournaments-branch-review.md`). On master: the admin controls for blocks (P1), the lobby-ready signal (P2), match events run from the admin panel (P3a; doc 05, "Match events"), the service API with its tokens and read-only routes (P4; doc 09, "Service API") and webhooks to the tokens' receivers (P5), with the plumbing they use (`MatchParameters`, `Game.OnGameFinished`, `GameTypeAvailabilityManager`, `ISessionRegistry.OnSessionReady`). `OnSessionStarted` has no listener on master | Rebase it onto master once P3c lands, not before: its service API's event endpoints, which P3c ports, use its own event manager; port the rest by parts; play an event's match with a real client |
+| `tournaments` (decision 8) | A separate branch, frozen on master's `506d750` and ported to master by parts (`docs/tournaments-branch-review.md`). On master: the admin controls for blocks (P1), the lobby-ready signal (P2), match events run from the admin panel (P3a; doc 05, "Match events"), the service API with its tokens and read-only routes (P4; doc 09, "Service API"), webhooks to the tokens' receivers (P5) and match events in the service API with their webhooks (P3c), with the plumbing they use (`MatchParameters`, `Game.OnGameFinished`, `GameTypeAvailabilityManager`, `ISessionRegistry.OnSessionReady`). `OnSessionStarted` has no listener on master | Port the rest by parts; play an event's match with a real client |
 
 New features mostly come with tests, and the tests show where the seams are still
 missing: character selection, penalty and game-end tests subclass `PvpGame(null)` to reach
@@ -404,6 +404,12 @@ See doc 05, "Match events".
   a start in those few milliseconds of a player's login hits it, and the characters are saved
   to the account, so the login shows them. Fix: send it only to a connection that is ready
   (`SetLobbyReady`), as the group refresh waits for it.
+- **A service token learns the names of events it cannot see** (minor). A token sees only the
+  events it created (doc 09, "Service API"), but `MatchEventManager.CreateEvent`'s
+  `PlayerInAnotherEvent` refusal names the event each busy player is in, whoever created it,
+  and the service API answers that message as it is. That a player is in another event is
+  what the refusal is for; the name of an admin's or another token's event is more than the
+  token needs. Fix: name the other event only to an admin, or only if the caller owns it.
 
 #### Games and the draft
 
@@ -479,14 +485,26 @@ See doc 09, "Service API".
   and nothing is sent until that ping's next attempt, up to 2 h later. That defeats the
   route's purpose, checking the receiver. Fix: answer the pending ping only while it has not
   been attempted (`Attempts == 0`), or make it due at once when it is asked for again.
-- **A few dead receivers can hold up every other token's webhooks** (minor; no effect while
-  pings are the only webhooks: one ping pending per token, retried after a wait). Each tick,
+- **A few dead receivers can hold up every other token's webhooks** (minor: it takes four
+  tokens whose receivers hang, each with more webhooks due than it may attempt at once, such
+  as the webhooks of a token's events piling up while its receiver is down). Each tick,
   `WebhookSender.DeliverDueAsync` walks the tokens in `_pending`'s order, starting at most
   8 attempts in all and 2 per token. Four tokens with a backlog of due webhooks whose
   receivers hang until the timeouts (5 s to connect, 10 s to the answer's headers) take all
   8 slots on every tick, and the tokens after them in the dictionary get none. "One dead
   receiver holds up no other" holds for up to three. Fix: start each tick's walk at the next
   token (round robin).
+- **The OpenAPI document leaves out the items of each `teamB`** (minor).
+  Microsoft.AspNetCore.OpenApi 9.0.6 writes the second list property of the same element
+  type in a class as a list of anything (`"items": {}`):
+  `MatchEventController.CreateEventRequest.teamB` and `EventModel.teamB`, which the service
+  API's event routes take and answer, and `StatusController.Game.teamB`, in its lobby
+  status. Each is a list of the same items as the `teamA` beside it, and a client generated
+  from the document gets untyped objects there. Not fixed upstream through 9.0.9
+  (dotnet/aspnetcore #63096 and #63460, microsoft/OpenAPI.NET #2496). The document's
+  description says so (`ServiceApiServer.Introduction`). Fix: a schema transformer that
+  gives those properties their items' schema, or a version of the library with the fix;
+  then drop that paragraph of the description.
 
 ## C. What already points the right way (build on these)
 
@@ -520,8 +538,8 @@ Only features with a follow-up left.
 | Asymmetric sub types, Elo per role | `AsymmetricSubType`, `MatchmakingQueue`, `GameModeManager`, `Elo`, `MatchEntry.SubType` | OK; grew `MatchmakingQueue` and the end of the game | The sub type catalog and 4b (E) |
 | Queue penalties (leave time, pardons) | `QueuePenaltyManager` (an instance), state on `Game.PenalizedPlayers` | Well tested through `TestGame`; state lives in the wrong class | Stage 4c |
 | Admin panel | `AdminController` | Works; one large static class | Split by area when controllers move to DI (3e) |
-| Match events | `MatchEventManager` (a container singleton), `MatchEventController`, the admin page's Events | Good; in memory only, as blocks are (decided) | Check reconnecting into an event's game (P3b), the service API and a result callback (P3c); persisting events and blocks later (`docs/tournaments-branch-review.md`) |
-| Service API | `ServiceApiServer`, `ServiceTokenManager` and `WebhookSender` (container singletons), the admin page's Service Tokens | Good; each feature maps its own routes under a scope of its own and sends its webhooks through the sender to the URLs admins set; pending webhooks in memory, as events are (decided) | The features' routes and webhooks: events (P3c), prompts, map drafts, the tournament (`docs/tournaments-branch-review.md`) |
+| Match events | `MatchEventManager` and `MatchEventWebhooks` (container singletons), `MatchEventController`, `ServiceApiEventController`, the admin page's Events | Good; in memory only, as blocks are (decided); the manager raises the ends of matches and events, and the service API's webhooks listen | Check reconnecting into an event's game (P3b); persisting events and blocks later (`docs/tournaments-branch-review.md`) |
+| Service API | `ServiceApiServer`, `ServiceTokenManager` and `WebhookSender` (container singletons), the admin page's Service Tokens | Good; each feature maps its own routes under a scope of its own and sends its webhooks through the sender to the URLs admins set; pending webhooks in memory, as events are (decided) | The features' routes and webhooks: prompts, map drafts, the tournament (`docs/tournaments-branch-review.md`) |
 | Spectators | Custom games only (`Team.Spectator` slots) | Piecemeal: the end of the game, the draft and leaving a started custom game leave them out, rejoining does not (B9) | PvP spectators (e.g. tournament casters) need the changes doc 04, "Spectators", lists |
 
 ## E. Roadmap
@@ -551,8 +569,8 @@ Decisions (2026-11-13 to 2026-11-16):
 8. **`tournaments` stays a separate branch.** Unfinished tournament features must not reach
    prod with the refactoring. Its features come to master in parts, each finished when it
    lands: its findings fixed, its managers instance classes in the container, with tests and
-   docs (`docs/tournaments-branch-review.md`); the branch is rebased onto master after each,
-   except that after P3a it waits for P3c.
+   docs (`docs/tournaments-branch-review.md`). Each part is written fresh from the branch as
+   it is; since P3c the branch is frozen on master's `506d750`, not rebased.
    What else it needs in shared files lands on master as plumbing that does nothing until
    something calls it. It no longer changes `Game`, `AdminController` or `GroupModule`; its shared-file
    changes are small (`GameModeManager`, `MapPickBanSession`, `LobbyServerProtocol`,
@@ -565,8 +583,7 @@ Decisions (2026-11-13 to 2026-11-16):
     differ in data only and become parameters of the factory.
 
 Order (revised 2026-12-03). Every step is one reviewable change with no behavior change
-unless stated; `tournaments` is rebased after each step or a few, except while it waits for
-P3c (decision 8).
+unless stated.
 
 1. **4b, `MatchFinalizer`** (moved ahead of 3c items 6–8 and 3d). The end of the game took
    five fixes in four days (one for players stuck on the GG screen in production), each of
