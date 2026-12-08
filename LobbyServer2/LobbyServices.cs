@@ -73,6 +73,7 @@ public static class LobbyServices
         services.AddSingleton(_ => Daos().UserMetadataDao);
         services.AddSingleton(_ => Daos().GameServerKeyDao);
         services.AddSingleton(_ => Daos().ServiceTokenDao);
+        services.AddSingleton(_ => Daos().ConfirmationPromptDao);
     }
 
     // The lobby's background work, as hosted services the app starts and stops. Only the host calls this: a test's

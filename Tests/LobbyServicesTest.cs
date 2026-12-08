@@ -41,7 +41,7 @@ public class LobbyServicesTest(ITestOutputHelper output) : EvosTest(output)
         using ServiceProvider services = new ServiceCollection().AddLobbyServices(db).BuildServiceProvider();
 
         FieldInfo[] daos = typeof(DB).GetFields(BindingFlags.Public | BindingFlags.Instance);
-        Assert.Equal(13, daos.Length);
+        Assert.Equal(14, daos.Length);
         foreach (FieldInfo dao in daos)
         {
             Assert.Same(dao.GetValue(db), services.GetRequiredService(dao.FieldType));
