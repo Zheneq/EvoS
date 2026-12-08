@@ -46,6 +46,8 @@ namespace EvoS.Framework
         public int TrustWarGameWonPoints = 10;
         public GroupConfiguration GroupConfig = new GroupConfiguration();
         public bool AllOnlineAreFriends = true;
+        // How long after a player's confirmation prompt finished their next one is shown
+        public TimeSpan ConfirmationPromptNextDelay = TimeSpan.FromSeconds(5);
 
         private static LobbyConfiguration GetInstance()
         {
@@ -228,6 +230,11 @@ namespace EvoS.Framework
         public static bool AreAllOnlineFriends()
         {
             return GetInstance().AllOnlineAreFriends;
+        }
+
+        public static TimeSpan GetConfirmationPromptNextDelay()
+        {
+            return GetInstance().ConfirmationPromptNextDelay;
         }
     }
 }

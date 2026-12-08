@@ -20,6 +20,27 @@ public class LoginManagerTest
         Assert.Equal(expected, LoginManager.IsValidUsername(username));
     }
 
+    // The lobby's chat bots' names among them, so that no player looks like one
+    [Theory]
+    [InlineData("admin")]
+    [InlineData("Confirm")]
+    [InlineData("confirm")]
+    [InlineData("Draft")]
+    [InlineData("Gaia")]
+    [InlineData("Maps")]
+    [InlineData("username")]
+    public void IsAllowedUsername_RefusesReservedNames(string username)
+    {
+        Assert.True(LoginManager.IsValidUsername(username));
+        Assert.False(LoginManager.IsAllowedUsername(username));
+    }
+
+    [Fact]
+    public void IsAllowedUsername_AllowsANameThatOnlyStartsWithAReservedOne()
+    {
+        Assert.True(LoginManager.IsAllowedUsername("Confirmed"));
+    }
+
     [Fact]
     public void GenerateAccountId_StaysInOriginalRange()
     {

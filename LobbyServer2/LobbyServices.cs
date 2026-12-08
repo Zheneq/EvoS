@@ -5,6 +5,7 @@ using CentralServer.ApiServer;
 using CentralServer.BridgeServer;
 using CentralServer.LobbyServer;
 using CentralServer.LobbyServer.Admin;
+using CentralServer.LobbyServer.Chat;
 using CentralServer.LobbyServer.Event;
 using CentralServer.LobbyServer.Gamemode;
 using CentralServer.LobbyServer.Group;
@@ -38,6 +39,8 @@ public static class LobbyServices
         services.AddSingleton<IWebhookTransport, HttpWebhookTransport>();
         services.AddSingleton<WebhookSender>();
         services.AddSingleton<MatchEventWebhooks>();
+        services.AddSingleton<IBotChat>(_ => ChatManager.Get()); // TODO ChatManager in the container
+        services.AddSingleton<ConfirmationPromptManager>();
         services.AddSingleton<LobbyShutdown>(); // TODO do not use concrete implementation
         services.AddSingleton<ILobbyShutdown>(provider => provider.GetRequiredService<LobbyShutdown>());
         services.AddSingleton<GameServerKeyManager>();
@@ -85,6 +88,7 @@ public static class LobbyServices
         services.AddHostedService<MatchmakingService>();
         services.AddHostedService<ServerStatisticsService>();
         services.AddHostedService<WebhookDeliveryService>();
+        services.AddHostedService<ConfirmationPromptService>();
         return services;
     }
 

@@ -1,5 +1,6 @@
 using CentralServer;
 using CentralServer.ApiServer;
+using CentralServer.LobbyServer.Chat;
 using CentralServer.LobbyServer.Matchmaking;
 using EvoS.Framework.DataAccess;
 using EvoS.Framework.DataAccess.Daos;
@@ -71,5 +72,22 @@ public class LobbyBackgroundServicesTest(ITestOutputHelper output) : EvosTest(ou
         Assert.True(run.IsCompleted);
         transport.Verify(t => t.SendAsync(It.IsAny<WebhookRequest>()), Times.Once);
         answer.SetResult(WebhookAttemptResult.Answered(200));
+    }
+
+    [Fact]
+    public async Task ConfirmationPromptService_ExpiresTheDuePrompts()
+    {
+        DB db = DB.CreateInMemory();
+        long accountId = TestIds.Next();
+        db.AccountDao.CreateAccount(TestAccountHelper.MakeAccount(accountId, $"prompt{accountId}", 1500, 0, "elo"));
+        ConfirmationPromptManager prompts = new(
+            db.ConfirmationPromptDao, db.AccountDao, new FakeSessionRegistry(), new RecordingBotChat(), _time,
+            TimeSpan.FromSeconds(5));
+        string id = prompts.Create(accountId, "Play?", TimeSpan.FromMinutes(1), 1).Prompt!.Id;
+        _time.Advance(TimeSpan.FromMinutes(1));
+
+        await new ConfirmationPromptService(prompts, _time).RunOnceAsync();
+
+        Assert.Equal(ConfirmationPromptState.Expired, prompts.GetPrompt(id)!.State);
     }
 }
