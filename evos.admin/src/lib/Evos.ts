@@ -1122,3 +1122,77 @@ export function setServiceTokenWebhook(
         { webhookUrl },
         { headers: { 'Authorization': authHeader }, signal: abort.signal });
 }
+
+// Confirmation prompts (ConfirmationPromptController): yes/no questions the Confirm chat bot whispers to a player. A
+// refusal is 400 for a wrong request or an unknown player, 404 for no such prompt and 409 for one finished already,
+// with the reason in `message` and its kind in `error`.
+
+export enum ConfirmationPromptState {
+    Pending = 'Pending',
+    Confirmed = 'Confirmed',
+    Declined = 'Declined',
+    Cancelled = 'Cancelled',
+    Expired = 'Expired',
+}
+
+export interface ConfirmationPrompt {
+    id: string;
+    accountId: number;
+    handle?: string;
+    text: string;
+    state: ConfirmationPromptState;
+    createdAt: string;
+    createdByAccountId?: number;
+    createdByHandle?: string;
+    expiresAt: string;
+    finishedAt?: string;
+}
+
+export interface ConfirmationPromptsResponse {
+    prompts: ConfirmationPrompt[];
+}
+
+export interface ConfirmationPromptSettings {
+    maxTextLength: number;
+    defaultLifetimeMinutes: number;
+    minLifetimeMinutes: number;
+    maxLifetimeMinutes: number;
+}
+
+export interface CreateConfirmationPromptRequest {
+    accountId: number;
+    text: string;
+    lifetimeMinutes?: number;
+}
+
+// The pending prompts and the ones finished in the last day, newest first
+export function getConfirmationPrompts(abort: AbortController, authHeader: string) {
+    return axios.get<ConfirmationPromptsResponse>(
+        baseUrl + "/api/admin/prompt",
+        { headers: { 'Authorization': authHeader }, signal: abort.signal });
+}
+
+export function getConfirmationPromptSettings(abort: AbortController, authHeader: string) {
+    return axios.get<ConfirmationPromptSettings>(
+        baseUrl + "/api/admin/prompt/settings",
+        { headers: { 'Authorization': authHeader }, signal: abort.signal });
+}
+
+// Whispered to the player at once if they are online and have no other prompt to answer
+export function createConfirmationPrompt(
+    abort: AbortController,
+    authHeader: string,
+    request: CreateConfirmationPromptRequest) {
+    return axios.post<ConfirmationPrompt>(
+        baseUrl + "/api/admin/prompt",
+        request,
+        { headers: { 'Authorization': authHeader }, signal: abort.signal });
+}
+
+// The player is told if it is the one they are shown
+export function cancelConfirmationPrompt(abort: AbortController, authHeader: string, id: string) {
+    return axios.post<ConfirmationPrompt>(
+        baseUrl + `/api/admin/prompt/${id}/cancel`,
+        {},
+        { headers: { 'Authorization': authHeader }, signal: abort.signal });
+}

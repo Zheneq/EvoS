@@ -16,6 +16,7 @@ import DebugPage from './components/pages/DebugPage';
 import GameServersPage from './components/pages/GameServersPage';
 import EventsPage from './components/pages/EventsPage';
 import ServiceTokensPage from './components/pages/ServiceTokensPage';
+import PromptsPage from './components/pages/PromptsPage';
 import AppTheme from './theme/AppTheme';
 import { DashboardLayout } from './components/layout';
 
@@ -55,6 +56,7 @@ function App() {
             <Route path="/debug" element={page('Debug Tools', <DebugPage />)} />
             <Route path="/game-servers" element={page('Game Servers', <GameServersPage />)} />
             <Route path="/events" element={page('Events', <EventsPage />)} />
+            <Route path="/prompts" element={page('Prompts', <PromptsPage />)} />
             <Route path="/service-tokens" element={page('Service Tokens', <ServiceTokensPage />)} />
           </Routes>
         </DashboardLayout>

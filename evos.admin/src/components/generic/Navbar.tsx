@@ -30,6 +30,7 @@ const pages = [
     { text: "Codes", url: '/codes' },
     { text: "Game servers", url: '/game-servers' },
     { text: "Events", url: '/events' },
+    { text: "Prompts", url: '/prompts' },
     { text: "Service tokens", url: '/service-tokens' },
 ];
 
