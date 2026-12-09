@@ -26,9 +26,9 @@ public class ConfirmationPromptDaoTest(ITestOutputHelper output) : EvosTest(outp
     }
 
     // Created minutes after Start, expiring 5 minutes later
-    private static ConfirmationPromptDao.ConfirmationPrompt Prompt(long accountId, int minutes, string? id = null) => new()
+    private static ConfirmationPromptDao.ConfirmationPrompt Prompt(long accountId, int minutes) => new()
     {
-        Id = id ?? NewId(),
+        Id = Guid.NewGuid(),
         AccountId = accountId,
         Text = "Play for team A?",
         State = ConfirmationPromptState.Pending,
@@ -46,12 +46,19 @@ public class ConfirmationPromptDaoTest(ITestOutputHelper output) : EvosTest(outp
         return prompt;
     }
 
-    private static string NewId() => "prompt-" + Guid.NewGuid();
-
     // The test's own prompts among those found, in the order found
-    private static List<string> Ids(IEnumerable<ConfirmationPromptDao.ConfirmationPrompt> found, params string[] own)
+    private static List<Guid> Ids(IEnumerable<ConfirmationPromptDao.ConfirmationPrompt> found, params Guid[] own)
     {
         return found.Select(p => p.Id).Where(own.Contains).ToList();
+    }
+
+    // The prompt as Mongo has it, looked up by its id as stored: its string
+    private static BsonDocument Stored(ConfirmationPromptDao.ConfirmationPrompt prompt)
+    {
+        return EvoS.Framework.DataAccess.Mongo.MongoDB.GetDatabase()
+            .GetCollection<BsonDocument>(Collection)
+            .Find(new BsonDocument("_id", prompt.Id.ToString()))
+            .Single();
     }
 
     [Theory]
@@ -73,7 +80,7 @@ public class ConfirmationPromptDaoTest(ITestOutputHelper output) : EvosTest(outp
         Assert.Null(found.Owner);
         Assert.Equal(Start.AddMinutes(5), found.ExpiresAt);
         Assert.Null(found.FinishedAt);
-        Assert.Null(dao.Find("does-not-exist"));
+        Assert.Null(dao.Find(Guid.NewGuid()));
     }
 
     [Theory]
@@ -119,12 +126,20 @@ public class ConfirmationPromptDaoTest(ITestOutputHelper output) : EvosTest(outp
         ConfirmationPromptDao.ConfirmationPrompt prompt = ServicesPrompt(TestIds.Next());
         dao.Insert(prompt);
 
-        BsonDocument stored = EvoS.Framework.DataAccess.Mongo.MongoDB.GetDatabase()
-            .GetCollection<BsonDocument>(Collection)
-            .Find(new BsonDocument("_id", prompt.Id))
-            .Single();
+        Assert.Equal(
+            new BsonDocument { { "Id", "token id" }, { "Name", "site" } },
+            Stored(prompt)["Owner"].AsBsonDocument);
+    }
 
-        Assert.Equal(new BsonDocument { { "Id", "token id" }, { "Name", "site" } }, stored["Owner"].AsBsonDocument);
+    // As its string, so that it reads as it did when it was one, and as the API shows it
+    [Fact]
+    public void IdIsStoredAsItsString()
+    {
+        ConfirmationPromptMongoDao dao = new ConfirmationPromptMongoDao();
+        ConfirmationPromptDao.ConfirmationPrompt prompt = Prompt(TestIds.Next(), 0);
+        dao.Insert(prompt);
+
+        Assert.Equal(prompt.Id.ToString(), Stored(prompt)["_id"].AsString);
     }
 
     // By name, so that adding a state or reordering them does not change what a stored prompt is
@@ -136,12 +151,7 @@ public class ConfirmationPromptDaoTest(ITestOutputHelper output) : EvosTest(outp
         dao.Insert(prompt);
         dao.Finish(prompt.Id, ConfirmationPromptState.Declined, Start.AddMinutes(1));
 
-        BsonDocument stored = EvoS.Framework.DataAccess.Mongo.MongoDB.GetDatabase()
-            .GetCollection<BsonDocument>(Collection)
-            .Find(new BsonDocument("_id", prompt.Id))
-            .Single();
-
-        Assert.Equal("Declined", stored["State"].AsString);
+        Assert.Equal("Declined", Stored(prompt)["State"].AsString);
     }
 
     [Theory]
@@ -179,7 +189,7 @@ public class ConfirmationPromptDaoTest(ITestOutputHelper output) : EvosTest(outp
         }
         dao.Finish(cancelled.Id, ConfirmationPromptState.Cancelled, Start.AddMinutes(1));
 
-        List<string> expired = Ids(
+        List<Guid> expired = Ids(
             dao.FindExpired(Start.AddMinutes(6)),
             older.Id, newer.Id, notYet.Id, cancelled.Id);
 
@@ -203,7 +213,7 @@ public class ConfirmationPromptDaoTest(ITestOutputHelper output) : EvosTest(outp
         dao.Finish(finishedLongAgo.Id, ConfirmationPromptState.Expired, Start.AddMinutes(5));
         dao.Finish(finishedJustNow.Id, ConfirmationPromptState.Confirmed, Start.AddMinutes(10));
 
-        List<string> recent = Ids(
+        List<Guid> recent = Ids(
             dao.FindRecent(Start.AddMinutes(10)),
             finishedLongAgo.Id, finishedJustNow.Id, pending.Id, someoneElses.Id);
 
@@ -220,7 +230,7 @@ public class ConfirmationPromptDaoTest(ITestOutputHelper output) : EvosTest(outp
 
         Assert.True(dao.Finish(prompt.Id, ConfirmationPromptState.Confirmed, Start.AddMinutes(1)));
         Assert.False(dao.Finish(prompt.Id, ConfirmationPromptState.Cancelled, Start.AddMinutes(2)));
-        Assert.False(dao.Finish("does-not-exist", ConfirmationPromptState.Cancelled, Start.AddMinutes(2)));
+        Assert.False(dao.Finish(Guid.NewGuid(), ConfirmationPromptState.Cancelled, Start.AddMinutes(2)));
 
         ConfirmationPromptDao.ConfirmationPrompt found = dao.Find(prompt.Id);
         Assert.Equal(ConfirmationPromptState.Confirmed, found.State);

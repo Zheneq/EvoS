@@ -5,6 +5,7 @@ using System.Linq.Expressions;
 using EvoS.Framework.Misc;
 using log4net;
 using MongoDB.Bson;
+using MongoDB.Bson.Serialization;
 using MongoDB.Driver;
 
 namespace EvoS.Framework.DataAccess.Mongo
@@ -16,7 +17,10 @@ namespace EvoS.Framework.DataAccess.Mongo
         private const MongoCollectionSettings settings = null;
 
         protected readonly IMongoCollection<TEntry> c;
-        
+
+        // The entry's id member, for Key; null if it has none, or it is not a TKey
+        private readonly Expression<Func<TEntry, TKey>> _idMember;
+
         protected MongoDao(string collectionName, params CreateIndexModel<TEntry>[] indices)
         {
             IMongoDatabase mongo = MongoDB.GetDatabase();
@@ -40,6 +44,7 @@ namespace EvoS.Framework.DataAccess.Mongo
                 }
             }
             c = mongo.GetCollection<TEntry>(collectionName, settings);
+            _idMember = IdMember();
             // On every start, so that an index added to a DAO is created on a collection that exists already. One that
             // is there is left as it is; one that conflicts with an index there (the same keys under another name or
             // with other options, or its name taken by other keys) fails the start.
@@ -119,9 +124,30 @@ namespace EvoS.Framework.DataAccess.Mongo
         protected static SortDefinitionBuilder<TEntry> s => Builders<TEntry>.Sort;
         protected static ProjectionDefinitionBuilder<TEntry> p => Builders<TEntry>.Projection;
 
+        // By the id member, so that the driver writes the key with the member's serializer, as the entry is stored. By
+        // the name "_id" it writes it with its default serializer for a TKey: a member stored otherwise (one with a
+        // [BsonRepresentation]) then matches nothing, and a Guid, which has no default representation, throws.
         protected FilterDefinition<TEntry> Key(TKey id)
         {
-            return f.Eq("_id", id);
+            if (_idMember is null)
+            {
+                throw new InvalidOperationException(
+                    $"{typeof(TEntry)} has no id member of type {typeof(TKey)} to look entries up by");
+            }
+            return f.Eq(_idMember, id);
+        }
+
+        // The entry's id member as the driver maps it: [BsonId], or by convention a member named Id or _id. Called once
+        // MongoDB.GetDatabase has registered the conventions: looking the class map up freezes it.
+        private static Expression<Func<TEntry, TKey>> IdMember()
+        {
+            BsonMemberMap id = BsonClassMap.LookupClassMap(typeof(TEntry)).IdMemberMap;
+            if (id is null || id.MemberType != typeof(TKey))
+            {
+                return null;
+            }
+            ParameterExpression entry = Expression.Parameter(typeof(TEntry), "entry");
+            return Expression.Lambda<Func<TEntry, TKey>>(Expression.MakeMemberAccess(entry, id.MemberInfo), entry);
         }
 
         protected class FieldDefinition<TField>

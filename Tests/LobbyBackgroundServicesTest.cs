@@ -83,7 +83,7 @@ public class LobbyBackgroundServicesTest(ITestOutputHelper output) : EvosTest(ou
         ConfirmationPromptManager prompts = new(
             db.ConfirmationPromptDao, db.AccountDao, new FakeSessionRegistry(), new RecordingBotChat(), _time,
             TimeSpan.FromSeconds(5));
-        string id = prompts.Create(accountId, "Play?", TimeSpan.FromMinutes(1), 1).Prompt!.Id;
+        Guid id = prompts.Create(accountId, "Play?", TimeSpan.FromMinutes(1), 1).Prompt!.Id;
         _time.Advance(TimeSpan.FromMinutes(1));
 
         await new ConfirmationPromptService(prompts, _time).RunOnceAsync();

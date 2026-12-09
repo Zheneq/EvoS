@@ -63,7 +63,7 @@ public class ConfirmationPromptWebhooksTest : EvosTest
         return new ConfirmationPromptDao.PromptOwner { Id = created.Token!.Id, Name = created.Token.Name };
     }
 
-    private string Create(ConfirmationPromptDao.PromptOwner owner, TimeSpan? lifetime = null)
+    private Guid Create(ConfirmationPromptDao.PromptOwner owner, TimeSpan? lifetime = null)
     {
         ConfirmationPromptResult result = _prompts.Create(Player, Question, lifetime, owner);
         Assert.True(result.Succeeded, result.Message);
@@ -85,7 +85,7 @@ public class ConfirmationPromptWebhooksTest : EvosTest
     {
         _sessions.OnPlayerReady(_sessions.StartSession(Player));
         ConfirmationPromptDao.PromptOwner owner = NewToken();
-        string id = Create(owner);
+        Guid id = Create(owner);
         _time.Advance(TimeSpan.FromMinutes(3));
 
         _chat.WhisperToBot(Player, Bot, "yes");
@@ -95,7 +95,7 @@ public class ConfirmationPromptWebhooksTest : EvosTest
         Assert.Equal(ConfirmationPromptWebhooks.FinishedType, webhook.GetProperty("type").GetString());
         Assert.Equal(Iso(Now), webhook.GetProperty("timestamp").GetString());
         JsonElement sent = webhook.GetProperty("data").GetProperty("prompt");
-        Assert.Equal(id, sent.GetProperty("id").GetString());
+        Assert.Equal(id.ToString(), sent.GetProperty("id").GetString());
         Assert.Equal(Player, sent.GetProperty("accountId").GetInt64());
         Assert.Equal($"player#{Player}", sent.GetProperty("handle").GetString());
         Assert.Equal(Question, sent.GetProperty("text").GetString());
@@ -114,7 +114,7 @@ public class ConfirmationPromptWebhooksTest : EvosTest
     public async Task EveryFinish_AWebhook(Finish finish)
     {
         _sessions.OnPlayerReady(_sessions.StartSession(Player));
-        string id = Create(NewToken(), TimeSpan.FromMinutes(1));
+        Guid id = Create(NewToken(), TimeSpan.FromMinutes(1));
 
         switch (finish)
         {
@@ -131,7 +131,7 @@ public class ConfirmationPromptWebhooksTest : EvosTest
         }
 
         JsonElement sent = Assert.Single(await Delivered()).GetProperty("data").GetProperty("prompt");
-        Assert.Equal(id, sent.GetProperty("id").GetString());
+        Assert.Equal(id.ToString(), sent.GetProperty("id").GetString());
         Assert.Equal(finish.ToString(), sent.GetProperty("state").GetString());
     }
 
@@ -140,7 +140,7 @@ public class ConfirmationPromptWebhooksTest : EvosTest
     public async Task OnlyTheOwner()
     {
         NewToken("https://other.example.com/hook");
-        string id = Create(NewToken());
+        Guid id = Create(NewToken());
 
         _prompts.Cancel(id);
 
@@ -152,7 +152,7 @@ public class ConfirmationPromptWebhooksTest : EvosTest
     public async Task AdminsPrompt_NoWebhook()
     {
         NewToken();
-        string id = _prompts.Create(Player, Question, null, AdminId).Prompt!.Id;
+        Guid id = _prompts.Create(Player, Question, null, AdminId).Prompt!.Id;
 
         _prompts.Cancel(id);
 
@@ -162,9 +162,9 @@ public class ConfirmationPromptWebhooksTest : EvosTest
     [Fact]
     public async Task OwnerWithoutAWebhookOrRevoked_NothingSent()
     {
-        string noWebhook = Create(NewToken(webhookUrl: null));
+        Guid noWebhook = Create(NewToken(webhookUrl: null));
         ConfirmationPromptDao.PromptOwner revoked = NewToken();
-        string revokedOwners = Create(revoked);
+        Guid revokedOwners = Create(revoked);
         _tokens.Revoke(revoked.Id, AdminId);
 
         Assert.True(_prompts.Cancel(noWebhook).Succeeded);

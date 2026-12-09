@@ -33,6 +33,17 @@ in the same order and directions, under any name, a direction `1.0` from the she
 from before `MatchEntry.SubType`. A rolled-back build creates its index again, and the
 next start drops it again. `MongoDaoIndexTest`.
 
+`MongoDao`'s writes and lookups by key (`findById`, `insert`, `UpdateField`, and `Key` for a
+DAO's own filters) filter by the entry's id member (`[BsonId]`, or one named `Id` or `_id`),
+so the key is written with the member's serializer, as the entry is stored: an id stored
+otherwise than its type is by default (`[BsonRepresentation]`, such as a `Guid` as its
+string) is found. By the name `_id` the driver would write it with its default serializer
+and match nothing, or throw for a `Guid`, which has no default representation. `Key` throws
+for an entry with no id member (`MatchEntry`: Mongo gives each document an `ObjectId`) or
+one of another type than the DAO's key. The member is looked up at the DAO's start, after
+`MongoDB.GetDatabase` has registered the conventions: looking a class map up freezes it.
+`MongoDaoKeyTest`.
+
 A TTL index (`CreateIndexOptions.ExpireAfter`) has Mongo delete a document some time after
 the date in a field; a document with no date there is kept. Mongo looks for such documents
 every 60 seconds, so one can outlive its time by a minute or more.
@@ -79,7 +90,7 @@ until they are converted (doc 12, B1).
 | `MatchHistoryDao` | Per-player match history entries |
 | `GameServerKeyDao` | Game-server public-key approval records |
 | `ServiceTokenDao` | The service API's tokens (`service_tokens`; doc 09, "Service API"): scopes (stored by name), lifetime, secret, who created and revoked them, and the webhook's URL and salt (`WebhookUrl`, `WebhookSalt`; a document without them has no webhook). Revoking, renewing and setting the webhook are each one conditional write: revoking only a token not revoked, renewing only one that still has the secret the caller authenticated with, setting or clearing the webhook only of a token not revoked. The in-memory DAO stores and hands out copies, as the database does |
-| `ConfirmationPromptDao` | The `Confirm` bot's prompts (`confirmation_prompts`; doc 06, "Confirmation prompts"): the player, the text, the state (stored by name), who created it (the admin's account id, or the service token's id and name, `Owner`, a sub-document whose class is `[BsonNoId]`: the driver would store a member named `Id` as `_id`, in a sub-document too), when it was created, expires and finished. Finishing a prompt is one conditional write, from Pending only. Lookups: a player's pending prompts and the pending ones whose time is up, oldest first; the pending ones and the ones finished since a time, newest first. Mongo deletes a prompt a day after it finished (`FinishedLifetime`, a TTL index on `FinishedAt`). The in-memory DAO stores and hands out copies, as the database does |
+| `ConfirmationPromptDao` | The `Confirm` bot's prompts (`confirmation_prompts`; doc 06, "Confirmation prompts"): the player, the text, the state (stored by name), who created it (the admin's account id, or the service token's id and name, `Owner`, a sub-document whose class is `[BsonNoId]`: the driver would store a member named `Id` as `_id`, in a sub-document too), when it was created, expires and finished. Its id is a `Guid`, stored as its string (`[BsonRepresentation(BsonType.String)]`). Finishing a prompt is one conditional write, from Pending only. Lookups: a player's pending prompts and the pending ones whose time is up, oldest first; the pending ones and the ones finished since a time, newest first. Mongo deletes a prompt a day after it finished (`FinishedLifetime`, a TTL index on `FinishedAt`). The in-memory DAO stores and hands out copies, as the database does |
 | `RegistrationCodeDao` | Invite codes |
 | `AdminMessageDao`, `ChatHistoryDao`, `UserFeedbackDao`, `ClientErrorDao`, `ClientErrorReportDao`, `UserMetadataDao`, `MiscDao` | Moderation, telemetry, misc key-value (Trust War scores etc.) |
 

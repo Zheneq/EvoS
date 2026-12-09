@@ -14,9 +14,9 @@ public class ConfirmationPromptMockDao : ConfirmationPromptDao
 {
     // Stores and hands out copies, as the database does, so that changing a prompt that was found changes nothing stored
     private readonly Lock _lock = new();
-    private readonly Dictionary<string, ConfirmationPromptDao.ConfirmationPrompt> _store = new();
+    private readonly Dictionary<Guid, ConfirmationPromptDao.ConfirmationPrompt> _store = new();
 
-    public ConfirmationPromptDao.ConfirmationPrompt Find(string id)
+    public ConfirmationPromptDao.ConfirmationPrompt Find(Guid id)
     {
         lock (_lock)
         {
@@ -68,7 +68,7 @@ public class ConfirmationPromptMockDao : ConfirmationPromptDao
         }
     }
 
-    public bool Finish(string id, ConfirmationPromptState state, DateTime finishedAt)
+    public bool Finish(Guid id, ConfirmationPromptState state, DateTime finishedAt)
     {
         lock (_lock)
         {

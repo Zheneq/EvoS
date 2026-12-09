@@ -64,9 +64,9 @@ public class ServiceApiPromptControllerTest : EvosTest
         Answered<PromptModel>(Create(token, new CreatePromptRequest { accountId = Player, text = text }));
 
     private Guid CreateAdminsQuestion() =>
-        Guid.Parse(_prompts.Create(Player, "Admin's question?", null, AdminId).Prompt!.Id);
+        _prompts.Create(Player, "Admin's question?", null, AdminId).Prompt!.Id;
 
-    private List<string> List(ClaimsPrincipal token) =>
+    private List<Guid> List(ClaimsPrincipal token) =>
         Answered<PromptsResponse>(ListPrompts(token, _prompts, _accounts)).prompts.Select(p => p.id).ToList();
 
     private IResult Get(Guid id, ClaimsPrincipal token) => GetPrompt(id, token, _prompts, _accounts);
@@ -105,7 +105,7 @@ public class ServiceApiPromptControllerTest : EvosTest
         Assert.Equal(Now.AddMinutes(10), prompt.expiresAt);
         Assert.Null(prompt.finishedAt);
         Assert.Equal([prompt.id], List(Site));
-        Assert.Equivalent(prompt, Answered<PromptModel>(Get(Guid.Parse(prompt.id), Site)), strict: true);
+        Assert.Equivalent(prompt, Answered<PromptModel>(Get(prompt.id, Site)), strict: true);
         // Put to the player as an admin's is
         Assert.Contains(Question, Assert.Single(_chat.Whispers).Text);
     }
@@ -128,14 +128,14 @@ public class ServiceApiPromptControllerTest : EvosTest
     [Fact]
     public void OthersPrompts_NotFound_AndLeftAlone()
     {
-        Guid others = Guid.Parse(CreateQuestion(Other).id);
+        Guid others = CreateQuestion(Other).id;
         Guid admins = CreateAdminsQuestion();
 
         foreach (Guid id in new[] { others, admins })
         {
             Refusal<NotFound<ServiceApiErrorModel>>(Get(id, Site), ConfirmationPromptError.NotFound);
             Refusal<NotFound<ServiceApiErrorModel>>(Cancel(id, Site), ConfirmationPromptError.NotFound);
-            Assert.Equal(ConfirmationPromptState.Pending, _prompts.GetPrompt(id.ToString())!.State);
+            Assert.Equal(ConfirmationPromptState.Pending, _prompts.GetPrompt(id)!.State);
         }
         Assert.Empty(List(Site));
     }
@@ -155,7 +155,7 @@ public class ServiceApiPromptControllerTest : EvosTest
     public void NoToken_Unauthorized()
     {
         ClaimsPrincipal anonymous = new(new ClaimsIdentity());
-        Guid id = Guid.Parse(CreateQuestion(Site).id);
+        Guid id = CreateQuestion(Site).id;
 
         Assert.IsType<UnauthorizedHttpResult>(ListPrompts(anonymous, _prompts, _accounts));
         Assert.IsType<UnauthorizedHttpResult>(Get(id, anonymous));
@@ -163,7 +163,7 @@ public class ServiceApiPromptControllerTest : EvosTest
             Create(anonymous, new CreatePromptRequest { accountId = Player, text = Question }));
         Assert.IsType<UnauthorizedHttpResult>(Cancel(id, anonymous));
         Assert.Single(_prompts.GetPrompts());
-        Assert.Equal(ConfirmationPromptState.Pending, _prompts.GetPrompt(id.ToString())!.State);
+        Assert.Equal(ConfirmationPromptState.Pending, _prompts.GetPrompt(id)!.State);
     }
 
     // ---- Its own ----
@@ -171,12 +171,12 @@ public class ServiceApiPromptControllerTest : EvosTest
     [Fact]
     public void OwnPrompt_Cancelled()
     {
-        Guid id = Guid.Parse(CreateQuestion(Site).id);
+        Guid id = CreateQuestion(Site).id;
         _time.Advance(TimeSpan.FromMinutes(1));
 
         PromptModel cancelled = Answered<PromptModel>(Cancel(id, Site));
 
-        Assert.Equal(id.ToString(), cancelled.id);
+        Assert.Equal(id, cancelled.id);
         Assert.Equal(ConfirmationPromptState.Cancelled, cancelled.state);
         Assert.Equal(Now, cancelled.finishedAt);
         Assert.Equal("site id", cancelled.owner!.id);
@@ -188,7 +188,7 @@ public class ServiceApiPromptControllerTest : EvosTest
     public void OwnPrompt_Answered()
     {
         _sessions.OnPlayerReady(_sessions.StartSession(Player));
-        Guid id = Guid.Parse(CreateQuestion(Site).id);
+        Guid id = CreateQuestion(Site).id;
         _time.Advance(TimeSpan.FromMinutes(1));
 
         _chat.WhisperToBot(Player, "Confirm", "no");
@@ -202,7 +202,7 @@ public class ServiceApiPromptControllerTest : EvosTest
     [Fact]
     public void OwnPrompt_GoneADayAfterItFinished()
     {
-        Guid id = Guid.Parse(CreateQuestion(Site).id);
+        Guid id = CreateQuestion(Site).id;
         Cancel(id, Site);
 
         _time.Advance(ConfirmationPromptDao.FinishedLifetime + TimeSpan.FromSeconds(1));
@@ -228,7 +228,7 @@ public class ServiceApiPromptControllerTest : EvosTest
                 ConfirmationPromptError.UnknownPlayer).message);
         Assert.Empty(_prompts.GetPrompts());
 
-        Guid id = Guid.Parse(CreateQuestion(Site).id);
+        Guid id = CreateQuestion(Site).id;
         Cancel(id, Site);
         Assert.Equal("The prompt is cancelled already",
             Refusal<Conflict<ServiceApiErrorModel>>(Cancel(id, Site), ConfirmationPromptError.NotPending).message);

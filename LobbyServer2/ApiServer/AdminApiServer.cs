@@ -94,9 +94,9 @@ public class AdminApiServer : ApiServer
         app.MapPost("/api/admin/event/{id:guid}/cancel", MatchEventController.CancelEvent).RequireAuthorization("api_admin");
         app.MapGet("/api/admin/prompt", ConfirmationPromptController.GetPrompts).RequireAuthorization("api_admin");
         app.MapGet("/api/admin/prompt/settings", ConfirmationPromptController.GetSettings).RequireAuthorization("api_admin");
-        app.MapGet("/api/admin/prompt/{id}", ConfirmationPromptController.GetPrompt).RequireAuthorization("api_admin");
+        app.MapGet("/api/admin/prompt/{id:guid}", ConfirmationPromptController.GetPrompt).RequireAuthorization("api_admin");
         app.MapPost("/api/admin/prompt", ConfirmationPromptController.CreatePrompt).RequireAuthorization("api_admin");
-        app.MapPost("/api/admin/prompt/{id}/cancel", ConfirmationPromptController.CancelPrompt).RequireAuthorization("api_admin");
+        app.MapPost("/api/admin/prompt/{id:guid}/cancel", ConfirmationPromptController.CancelPrompt).RequireAuthorization("api_admin");
         app.MapGet("/api/admin/gameServer/keys", GameServerKeyController.GetKeys).RequireAuthorization("api_readonly");
         app.MapPost("/api/admin/gameServer/keys/{fingerprint}", GameServerKeyController.SetKeyStatus).RequireAuthorization("api_admin");
         app.MapGet("/api/admin/service/token", ServiceTokenController.GetTokens).RequireAuthorization("api_admin");

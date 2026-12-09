@@ -119,7 +119,7 @@ public static class ServiceApiPromptController
         {
             return Results.Unauthorized();
         }
-        ConfirmationPromptDao.ConfirmationPrompt? prompt = prompts.GetPrompt(id.ToString());
+        ConfirmationPromptDao.ConfirmationPrompt? prompt = prompts.GetPrompt(id);
         return prompt is not null && IsOwn(prompt, token)
             ? Results.Ok(ToModel(prompt, accounts))
             : Answer(NotFound(id), accounts);
@@ -155,7 +155,7 @@ public static class ServiceApiPromptController
         }
 
         // The owner never changes, so the prompt is still the token's when it is cancelled
-        ConfirmationPromptResult result = prompts.GetPrompt(id.ToString()) is { } prompt && IsOwn(prompt, token)
+        ConfirmationPromptResult result = prompts.GetPrompt(id) is { } prompt && IsOwn(prompt, token)
             ? prompts.Cancel(prompt.Id)
             : NotFound(id);
         log.Info($"SERVICE PROMPT CANCEL by {Describe(token)}: {id}"

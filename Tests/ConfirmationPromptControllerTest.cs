@@ -55,9 +55,9 @@ public class ConfirmationPromptControllerTest : EvosTest
 
     private PromptsResponse List() => Answered<PromptsResponse>(GetPrompts(Admin, _prompts, _accounts));
 
-    private IResult Get(string id) => GetPrompt(id, Admin, _prompts, _accounts);
+    private IResult Get(Guid id) => GetPrompt(id, Admin, _prompts, _accounts);
 
-    private IResult Cancel(string id) => CancelPrompt(id, Admin, _prompts, _accounts);
+    private IResult Cancel(Guid id) => CancelPrompt(id, Admin, _prompts, _accounts);
 
     private static T Answered<T>(IResult result) => Assert.IsType<Ok<T>>(result).Value!;
 
@@ -92,7 +92,7 @@ public class ConfirmationPromptControllerTest : EvosTest
     {
         PromptModel prompt = CreateQuestion();
 
-        Assert.NotEmpty(prompt.id);
+        Assert.NotEqual(Guid.Empty, prompt.id);
         Assert.Equal(Player, prompt.accountId);
         Assert.Equal($"player#{Player}", prompt.handle);
         Assert.Equal(Question, prompt.text);
@@ -113,7 +113,7 @@ public class ConfirmationPromptControllerTest : EvosTest
     [Fact]
     public void ServicesPrompt_ShownWithItsToken()
     {
-        string id = _prompts.Create(Player, Question, null,
+        Guid id = _prompts.Create(Player, Question, null,
             new ConfirmationPromptDao.PromptOwner { Id = "token id", Name = "site" }).Prompt!.Id;
 
         PromptModel listed = Assert.Single(List().prompts);
@@ -180,7 +180,7 @@ public class ConfirmationPromptControllerTest : EvosTest
     [Fact]
     public void GetPrompt_NoSuchPrompt_NotFound()
     {
-        Refusal<NotFound<PromptErrorModel>>(Get("no such prompt"), ConfirmationPromptError.NotFound);
+        Refusal<NotFound<PromptErrorModel>>(Get(Guid.NewGuid()), ConfirmationPromptError.NotFound);
     }
 
     [Fact]
@@ -223,7 +223,7 @@ public class ConfirmationPromptControllerTest : EvosTest
     [Fact]
     public void CancelPrompt_NoSuchPrompt_NotFound()
     {
-        Refusal<NotFound<PromptErrorModel>>(Cancel("no such prompt"), ConfirmationPromptError.NotFound);
+        Refusal<NotFound<PromptErrorModel>>(Cancel(Guid.NewGuid()), ConfirmationPromptError.NotFound);
     }
 
     // A day after it finished, a prompt is gone

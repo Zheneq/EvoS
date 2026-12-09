@@ -28,7 +28,7 @@ public interface ConfirmationPromptDao
     public static readonly TimeSpan FinishedLifetime = TimeSpan.FromDays(1);
 
     /// <summary>The prompt; null if there is none, which a finished one is once it is deleted.</summary>
-    public ConfirmationPrompt Find(string id);
+    public ConfirmationPrompt Find(Guid id);
 
     /// <summary>The player's pending prompts, oldest first.</summary>
     public List<ConfirmationPrompt> FindPending(long accountId);
@@ -47,12 +47,13 @@ public interface ConfirmationPromptDao
     /// Finishes the prompt in <paramref name="state"/> if it is pending, in one write: of an answer and a
     /// cancellation, one fails. False if it did nothing: there is no such prompt, or it is finished already.
     /// </summary>
-    public bool Finish(string id, ConfirmationPromptState state, DateTime finishedAt);
+    public bool Finish(Guid id, ConfirmationPromptState state, DateTime finishedAt);
 
     public class ConfirmationPrompt
     {
         [BsonId]
-        public required string Id;
+        [BsonRepresentation(BsonType.String)]
+        public required Guid Id;
         public required long AccountId;
         public required string Text;
         [BsonRepresentation(BsonType.String)]

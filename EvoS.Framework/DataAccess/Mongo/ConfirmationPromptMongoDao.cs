@@ -6,7 +6,7 @@ using MongoDB.Driver;
 namespace EvoS.Framework.DataAccess.Mongo;
 
 public class ConfirmationPromptMongoDao() :
-    MongoDao<string, ConfirmationPromptDao.ConfirmationPrompt>(
+    MongoDao<Guid, ConfirmationPromptDao.ConfirmationPrompt>(
         "confirmation_prompts",
         // FindPending
         new CreateIndexModel<ConfirmationPromptDao.ConfirmationPrompt>(
@@ -27,7 +27,7 @@ public class ConfirmationPromptMongoDao() :
             new CreateIndexOptions { ExpireAfter = ConfirmationPromptDao.FinishedLifetime })),
     ConfirmationPromptDao
 {
-    public ConfirmationPromptDao.ConfirmationPrompt Find(string id)
+    public ConfirmationPromptDao.ConfirmationPrompt Find(Guid id)
     {
         return findById(id);
     }
@@ -58,7 +58,7 @@ public class ConfirmationPromptMongoDao() :
         c.InsertOne(prompt);
     }
 
-    public bool Finish(string id, ConfirmationPromptState state, DateTime finishedAt)
+    public bool Finish(Guid id, ConfirmationPromptState state, DateTime finishedAt)
     {
         return c.UpdateOne(
                 Key(id) & f.Eq(p => p.State, ConfirmationPromptState.Pending),

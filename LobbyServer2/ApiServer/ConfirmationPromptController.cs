@@ -40,7 +40,7 @@ public static class ConfirmationPromptController
 
     public class PromptModel
     {
-        public string id { get; set; } = "";
+        public Guid id { get; set; }
         public long accountId { get; set; }
         public string? handle { get; set; }
         public string text { get; set; } = "";
@@ -107,7 +107,7 @@ public static class ConfirmationPromptController
     }
 
     public static IResult GetPrompt(
-        string id,
+        Guid id,
         ClaimsPrincipal user,
         ConfirmationPromptManager prompts,
         AccountDao accounts)
@@ -141,7 +141,7 @@ public static class ConfirmationPromptController
     }
 
     public static IResult CancelPrompt(
-        string id,
+        Guid id,
         ClaimsPrincipal user,
         ConfirmationPromptManager prompts,
         AccountDao accounts)

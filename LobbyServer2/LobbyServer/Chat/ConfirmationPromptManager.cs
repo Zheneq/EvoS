@@ -71,7 +71,7 @@ public sealed class ConfirmationPromptManager
     private readonly Lock _lock = new();
     // The prompt each player is shown, which their whispers to the bot answer. Kept when they log out, until it is
     // finished or they log in again.
-    private readonly Dictionary<long, string> _shown = new();
+    private readonly Dictionary<long, Guid> _shown = new();
     // The players whose prompt finished less than NextDelay ago, and when their next one may be shown
     private readonly Dictionary<long, DateTime> _waiting = new();
 
@@ -121,7 +121,7 @@ public sealed class ConfirmationPromptManager
     /// The prompt; null if there is none, or it finished more than <see cref="ConfirmationPromptDao.FinishedLifetime"/>
     /// ago.
     /// </summary>
-    public ConfirmationPromptDao.ConfirmationPrompt? GetPrompt(string id)
+    public ConfirmationPromptDao.ConfirmationPrompt? GetPrompt(Guid id)
     {
         ConfirmationPromptDao.ConfirmationPrompt? prompt = _prompts.Find(id);
         return prompt is null || IsGone(prompt, UtcNow) ? null : prompt;
@@ -180,7 +180,7 @@ public sealed class ConfirmationPromptManager
         DateTime now = UtcNow;
         ConfirmationPromptDao.ConfirmationPrompt prompt = new()
         {
-            Id = Guid.NewGuid().ToString(),
+            Id = Guid.NewGuid(),
             AccountId = accountId,
             Text = text,
             State = ConfirmationPromptState.Pending,
@@ -202,7 +202,7 @@ public sealed class ConfirmationPromptManager
     }
 
     /// <summary>Cancels a pending prompt. The player is told if it was the one shown.</summary>
-    public ConfirmationPromptResult Cancel(string id)
+    public ConfirmationPromptResult Cancel(Guid id)
     {
         DateTime now = UtcNow;
         List<ConfirmationPromptDao.ConfirmationPrompt> finished = [];
@@ -242,7 +242,7 @@ public sealed class ConfirmationPromptManager
 
     // Under the lock
     private ConfirmationPromptResult Cancel(
-        string id,
+        Guid id,
         DateTime now,
         List<ConfirmationPromptDao.ConfirmationPrompt> finished)
     {
@@ -296,7 +296,7 @@ public sealed class ConfirmationPromptManager
         List<ConfirmationPromptDao.ConfirmationPrompt> finished)
     {
         long accountId = notification.SenderAccountId;
-        if (!_shown.TryGetValue(accountId, out string? id))
+        if (!_shown.TryGetValue(accountId, out Guid id))
         {
             return;
         }
@@ -350,7 +350,7 @@ public sealed class ConfirmationPromptManager
         finished.Add(prompt);
         log.Info($"Confirmation prompt {prompt.Id} for {Who(prompt.AccountId)} {state.ToString().ToLowerInvariant()}");
 
-        if (_shown.GetValueOrDefault(prompt.AccountId) == prompt.Id)
+        if (_shown.TryGetValue(prompt.AccountId, out Guid shown) && shown == prompt.Id)
         {
             Release(prompt.AccountId, tell, now);
         }

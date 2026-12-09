@@ -294,7 +294,7 @@ public class ConfirmationPromptManagerTest : EvosTest
 
         Assert.Equal(ConfirmationPromptError.NotPending, _manager.Cancel(answered.Id).Error);
         Assert.Equal(ConfirmationPromptError.NotPending, _manager.Cancel(cancelled.Id).Error);
-        Assert.Equal(ConfirmationPromptError.NotFound, _manager.Cancel("does-not-exist").Error);
+        Assert.Equal(ConfirmationPromptError.NotFound, _manager.Cancel(Guid.NewGuid()).Error);
         Assert.Equal(ConfirmationPromptState.Confirmed, StateOf(answered));
     }
 
@@ -485,7 +485,7 @@ public class ConfirmationPromptManagerTest : EvosTest
 
         _chat.WhisperToBot(Player, Bot, "maybe");
         _manager.Cancel(cancelled.Id);
-        _manager.Cancel("no such prompt");
+        _manager.Cancel(Guid.NewGuid());
         Wait(TimeSpan.FromMinutes(1));
 
         Assert.Empty(raised);
@@ -502,7 +502,7 @@ public class ConfirmationPromptManagerTest : EvosTest
         ConfirmationPromptDao.ConfirmationPrompt expired = Create("Third?", TimeSpan.FromMinutes(1));
         List<bool> managerFree = [];
         _manager.PromptFinished += _ =>
-            managerFree.Add(Task.Run(() => _manager.Cancel("no such prompt")).Wait(TimeSpan.FromSeconds(10)));
+            managerFree.Add(Task.Run(() => _manager.Cancel(Guid.NewGuid())).Wait(TimeSpan.FromSeconds(10)));
 
         _chat.WhisperToBot(Player, Bot, "yes");
         _manager.Cancel(cancelled.Id);
@@ -526,6 +526,6 @@ public class ConfirmationPromptManagerTest : EvosTest
         Assert.True(result.Succeeded);
         Assert.Equal(ConfirmationPromptState.Cancelled, StateOf(prompt));
         Assert.Single(raised);
-        Assert.Contains(logs.Mentioning(prompt.Id), e => e.ExceptionObject?.Message == "handler failed");
+        Assert.Contains(logs.Mentioning(prompt.Id.ToString()), e => e.ExceptionObject?.Message == "handler failed");
     }
 }
