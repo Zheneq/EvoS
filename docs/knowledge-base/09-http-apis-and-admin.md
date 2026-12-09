@@ -56,6 +56,21 @@ Endpoints are defined as static minimal-API style controller classes:
   confirmation saying which service created the event and may be running it), a map picked
   from the sub type's pool for a start, and the event replaced by the answer to each action, or
   the list reloaded after a refusal.
+- `ConfirmationPromptController` — the `Confirm` bot's prompts (doc 06, "Confirmation
+  prompts"), under `/api/admin/prompt`: list (GET; the pending ones and the ones finished
+  in the last day, newest first), one (GET `/{id}`), what a new one may have and has by
+  default (GET `/settings`: the longest text, and the default, shortest and longest
+  lifetime in minutes), create (POST: the player's `accountId`, `text`, and
+  `lifetimeMinutes` or none for the default) and cancel (POST `/{id}/cancel`). Each but
+  `/settings` answers with the prompt: its player and creator with their handles, the
+  text, its state by name, when it was created, expires and finished. Refusals are a 400
+  for a wrong request or an unknown player, a 404 for no such prompt (or one finished more
+  than a day ago) and a 409 for one finished already, with the kind in `error`
+  (`ConfirmationPromptError`). The admin page's Prompts (`pages/PromptsPage.tsx`,
+  `/prompts`) uses it: a form for a new prompt (a `PlayerPicker`, the question with its
+  length, the lifetime as a number of minutes, hours or days, set to the default), which
+  keeps the player and the lifetime for the next one; the prompts read every 10 seconds,
+  with their state, a pending prompt's player marked offline, and Cancel, confirmed first.
 - `ServiceTokenController` — the service API's tokens (below), under
   `/api/admin/service/token`: list (GET; with every scope there is and the longest
   lifetime, for the form, and each token's webhook URL), create (POST: name, optional
@@ -86,7 +101,8 @@ their interfaces, the DAOs, `TimeProvider`. A handler takes them as parameters, 
 not (`StatusController.GetStatus(IServerPool, IGameRegistry, ISessionRegistry, ...)`,
 `UserApiServer.PlayerInfo(handle, AccountDao, ISessionRegistry)`), and a test calls it
 with services of its own (`StatusControllerTest`, `GameTypeBlockControllerTest`,
-`MatchEventControllerTest`, `ServiceTokenControllerTest`, `ServiceApiLobbyControllerTest`).
+`MatchEventControllerTest`, `ConfirmationPromptControllerTest`, `ServiceTokenControllerTest`,
+`ServiceApiLobbyControllerTest`).
 `GameServerKeyController` takes the key
 manager that way but still reads one DAO through `DB.Get()`; `AdminController`,
 `MatchController` and `ModerationController` still use the statics.
@@ -230,7 +246,7 @@ receive them; the OpenAPI document's description lists them. Besides `ping`:
 
 Create-React-App TypeScript app (MUI v7, axios, react-auth-kit). Pages under
 `src/components/pages` (dashboard, users, penalties, registration codes, server keys,
-match events, service tokens, shutdown control...); API client in `src/lib`. Static game imagery under `public/img`.
+match events, confirmation prompts, service tokens, shutdown control...); API client in `src/lib`. Static game imagery under `public/img`.
 Deployed separately; talks to the Admin API.
 
 ## Metrics

@@ -53,10 +53,11 @@ The source code for both client and server is available in a sibling repo `hc`.
      `BindStaticInstances` then points the managers' transitional static `Instance`s at the
      container's singletons.
    - Eagerly instantiates singletons: `ChatManager`, `DiscordManager`, `StatsApi`, `AdminManager`.
-   - Background work: three hosted services the app starts in `RunAsync` and cancels in
+   - Background work: hosted services the app starts in `RunAsync` and cancels in
      `StopAsync` (`LobbyServices.AddLobbyBackgroundServices`, only the host registers them):
      `GroupRequestExpiryService` (5 s), `MatchmakingService` (20 s, the matchmaking tick),
-     `ServerStatisticsService` (30 min, the audience gauge). They derive from
+     `ServerStatisticsService` (30 min, the audience gauge), `WebhookDeliveryService` (1 s,
+     doc 09) and `ConfirmationPromptService` (5 s, doc 06). They derive from
      `PeriodicService` (`Utils/`): one run at start, then one per period on an injected
      `TimeProvider`; a run that throws is logged and the next one happens on time; tests
      call `RunOnceAsync()`. `FriendsTask` is still a `PeriodicRunner` started by hand with

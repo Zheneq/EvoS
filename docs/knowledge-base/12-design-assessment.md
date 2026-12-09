@@ -22,7 +22,7 @@ remaining steps (section E).
 | 4 – Split `Game` | 4a: the draft is a `DraftController` behind `IDraftHost` | 4b (next, E) – 4d |
 | 5 – Hygiene | `PatchAccountData` writes only on change | Everything else; the sub type catalog is pulled forward (E) |
 | 6 – Scenario tests | Not started | Everything; after 3f |
-| `tournaments` (decision 8) | A separate branch, frozen on master's `506d750` and ported to master by parts (`docs/tournaments-branch-review.md`). On master: the admin controls for blocks (P1), the lobby-ready signal (P2), match events run from the admin panel (P3a; doc 05, "Match events"), the service API with its tokens and read-only routes (P4; doc 09, "Service API"), webhooks to the tokens' receivers (P5) and match events in the service API with their webhooks (P3c), with the plumbing they use (`MatchParameters`, `Game.OnGameFinished`, `GameTypeAvailabilityManager`, `ISessionRegistry.OnSessionReady`). `OnSessionStarted` has no listener on master | Port the rest by parts; play an event's match with a real client |
+| `tournaments` (decision 8) | A separate branch, frozen on master's `506d750` and ported to master by parts (`docs/tournaments-branch-review.md`). On master: the admin controls for blocks (P1), the lobby-ready signal (P2), match events run from the admin panel (P3a; doc 05, "Match events"), the service API with its tokens and read-only routes (P4; doc 09, "Service API"), webhooks to the tokens' receivers (P5), match events in the service API with their webhooks (P3c) and confirmation prompts from the admin panel (P6a; doc 06, "Confirmation prompts"), with the plumbing they use (`MatchParameters`, `Game.OnGameFinished`, `GameTypeAvailabilityManager`, `ISessionRegistry.OnSessionReady`). `OnSessionStarted` has no listener on master | Port the rest by parts; play an event's match with a real client |
 
 New features mostly come with tests, and the tests show where the seams are still
 missing: character selection, penalty and game-end tests subclass `PvpGame(null)` to reach
@@ -60,7 +60,7 @@ method groups such as `.Select(GroupManager.GetGroup)` count, nested types such 
 Not converted at all: `CustomGameManager`, `FriendManager`, `PracticeManager`,
 `TutorialManager`, `CrashReportManager`, `UsernameRequestManager`, `AdminMessageManager`
 (static classes); `ChatManager`, `DiscordManager`, `AdminManager`, `StatsApi` (`Get()`
-singletons); `DB.Get()`, used throughout; `EvosConfiguration`, `LobbyConfiguration` and
+singletons; the container hands `ChatManager.Get()` out as `IBotChat`, its chat bots' side); `DB.Get()`, used throughout; `EvosConfiguration`, `LobbyConfiguration` and
 `GameData` (static-lazy).
 
 Converted classes are not free of statics either:
@@ -69,7 +69,8 @@ Converted classes are not free of statics either:
   `GameLifecycleModule` → `CustomGameManager`, `FriendModule` → `FriendManager`,
   `TelemetryModule` → `CrashReportManager`.
 - Configuration is read statically inside `QueuePenaltyManager`, `ServerManager`,
-  `MatchmakingQueue`, `GroupManager` and `QueuePriorityManager`.
+  `MatchmakingQueue`, `GroupManager`, `QueuePriorityManager` and
+  `ConfirmationPromptManager`.
 
 The half-converted state costs more than either end state: a forwarded manager method is
 declared four times (interface, static forwarder, explicit implementation, `*Core`), and
@@ -474,6 +475,25 @@ See doc 05, "Match events".
   set before `s_StringWriteBuffer` and throw. Fix: a buffer per call (or per thread) and
   `BitConverter.SingleToInt32Bits`.
 
+#### Chat bots
+
+See doc 06, "Chat".
+
+- **A whisper typed to a bot's name does not reach the bot.** `ChatManager` hands a whisper
+  to a bot only when its recipient starts with the bot's sprite (`BotHandlePrefix`, or the
+  character the client renders it as), as a reply to the bot's whisper does. A player who
+  cannot reply and types `/w Confirm yes` (or `Maps`) is told no such player was found, or
+  reaches a player of that user name (below); the bot never gets the answer. Fix: send a
+  whisper to a bot's name to the bot, with the prefix or without, before looking for a
+  player.
+- **An account may have a bot's name from before it was reserved.**
+  `LoginManager.IsAllowedUsername` is checked when an account is registered (directly, with
+  a registration code or through Discord), not at login. While such a player is online, a
+  whisper typed to the bot's name (above) reaches them, with an answer meant for the bot.
+  Whether any account is named `confirm` or `maps` is not checked. Fix: the routing above,
+  which leaves no whisper to a bot's name to a player; rename any such account. Delete
+  clashing accounts if any.
+
 #### Service API and webhooks
 
 See doc 09, "Service API".
@@ -539,6 +559,7 @@ Only features with a follow-up left.
 | Queue penalties (leave time, pardons) | `QueuePenaltyManager` (an instance), state on `Game.PenalizedPlayers` | Well tested through `TestGame`; state lives in the wrong class | Stage 4c |
 | Admin panel | `AdminController` | Works; one large static class | Split by area when controllers move to DI (3e) |
 | Match events | `MatchEventManager` and `MatchEventWebhooks` (container singletons), `MatchEventController`, `ServiceApiEventController`, the admin page's Events | Good; in memory only, as blocks are (decided); the manager raises the ends of matches and events, and the service API's webhooks listen | Check reconnecting into an event's game (P3b); persisting events and blocks later (`docs/tournaments-branch-review.md`) |
+| Confirmation prompts | `ConfirmationPromptManager` (a container singleton) with `ConfirmationPromptService`, `ConfirmationPromptController`, the admin page's Prompts; whispers through `IBotChat` | Good; stored, a finished prompt deleted a day later | The service API's routes and the answer webhook (P6b, `docs/tournaments-branch-review.md`); `ChatManager` into the container (3c item 7) |
 | Service API | `ServiceApiServer`, `ServiceTokenManager` and `WebhookSender` (container singletons), the admin page's Service Tokens | Good; each feature maps its own routes under a scope of its own and sends its webhooks through the sender to the URLs admins set; pending webhooks in memory, as events are (decided) | The features' routes and webhooks: prompts, map drafts, the tournament (`docs/tournaments-branch-review.md`) |
 | Spectators | Custom games only (`Team.Spectator` slots) | Piecemeal: the end of the game, the draft and leaving a started custom game leave them out, rejoining does not (B9) | PvP spectators (e.g. tournament casters) need the changes doc 04, "Spectators", lists |
 

@@ -89,9 +89,62 @@ the invitee being online.
   global/whisper/group/game chat, blocked-account filtering, dev/mentor handle prefixes,
   chat history persistence (`ChatHistoryDao`), muted checks; raises `OnGlobalChatMessage`,
   `OnChatMessage` and `OnBroadcastMessage`, which `DiscordManager` mirrors.
-- Whisper interception hooks (`RegisterWhisperHandler`) allow admin bots to capture replies.
+- Chat bots: a whisper to a handle with `BotHandlePrefix` (a sprite tag) in front goes to no
+  player but back to its sender, and to the callback the bot registered for that sender
+  (`RegisterWhisperHandler`), if any, on the sender's connection. `SendSystemWhisper`
+  whispers to a player as the bot. `IBotChat` is this side of `ChatManager`, which the
+  container hands out as `ChatManager.Get()`, so that a bot in the container can be tested
+  with a recording fake (doc 11). A reply to a bot's whisper carries the prefix (the client
+  sends the character it renders the tag as, which counts too); a whisper typed to a bot's
+  name without it is looked up as a player's and never reaches the bot (B9). The reserved
+  usernames (`LoginManager`) include the bots' names, `confirm` and `maps`: a player who
+  cannot reply types the bot's name, and no player may get that whisper. They are checked
+  at registration only, so an account named so before keeps its name (B9).
 - `MapPickBanSession`: map pick/ban voting session driven through chat commands.
+- `ConfirmationPromptManager`: the `Confirm` bot (below).
 - `AdminMessageManager`: pending admin messages delivered on login.
+
+## Confirmation prompts (`Confirm` bot)
+
+`ConfirmationPromptManager` (`LobbyServer/Chat/`, a container singleton) puts yes/no
+questions to players for admins: the admin API's `ConfirmationPromptController` and the
+admin page's Prompts (`/prompts`, doc 09). The `Confirm` bot whispers a prompt to its player,
+who answers by whispering back `yes` or `1`, `no` or `0` (any case, trimmed); anything else
+is answered with "Sorry, I didn't understand" and the question again. Prompts are stored
+(`ConfirmationPromptDao`, doc 07), so a pending one lasts across restarts.
+
+A prompt's states (`ConfirmationPromptState`): `Pending` until it is finished, as
+`Confirmed` or `Declined` by the player's answer, `Cancelled` by an admin, or `Expired`
+when its lifetime is over. Each change is one conditional write from Pending, made under the
+manager's one lock with what it does to the player, so an answer, a cancellation and an
+expiry cannot both take effect.
+
+- Creating one takes the player's account id, the text (trimmed, at most 500 characters)
+  and a lifetime from 1 minute to 7 days, 1 day if none is given; refused as
+  `InvalidRequest` for no text, a text too long or a lifetime out of range, and as
+  `UnknownPlayer` for an account that does not exist. The creating admin's account id is
+  kept (`CreatedByAccountId`).
+- A player is shown one prompt at a time, their oldest pending one that has not run out:
+  when it is created if they are online and are shown none, and again at each login
+  (`ISessionRegistry.OnSessionReady`) until it is finished. Which prompt each player is
+  shown is kept in memory, after they log out too: the manager does not handle
+  `OnSessionEnded`, which is raised under the session registry's lock. A login drops it
+  and shows the oldest pending prompt again.
+- When the prompt shown finishes, the bot tells the player ("Confirmed.", "Declined.", "The
+  request was cancelled.", "This request has expired."), if they are online, and shows their
+  next prompt `ConfirmationPromptNextDelay` (5 s, `lobby.yaml`) later, so that whoever
+  reads the answer can cancel the prompts it made moot first. A prompt that was not shown
+  finishes without a word to the player.
+- `ConfirmationPromptService` (a `PeriodicService`) calls `ProcessDue` every 5 seconds:
+  it expires the pending prompts whose time is up and shows the players whose wait is over
+  their next prompt, so either can be up to 5 seconds late. An answer to a prompt whose time
+  is up expires it instead.
+- `Cancel` finishes a pending prompt (`NotFound` for no such prompt, `NotPending` for one
+  finished already).
+- A finished prompt is listed (`GetPrompts`, pending and finished ones, newest first) and
+  read (`GetPrompt`) for a day after it finished (`ConfirmationPromptDao.FinishedLifetime`)
+  and is gone after that: Mongo deletes it (a TTL index), and the manager treats one the
+  in-memory DAO still has as gone.
 
 ## Discord (`LobbyServer2/LobbyServer/Discord/`)
 

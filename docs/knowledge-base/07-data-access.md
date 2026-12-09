@@ -33,6 +33,14 @@ in the same order and directions, under any name, a direction `1.0` from the she
 from before `MatchEntry.SubType`. A rolled-back build creates its index again, and the
 next start drops it again. `MongoDaoIndexTest`.
 
+A TTL index (`CreateIndexOptions.ExpireAfter`) has Mongo delete a document some time after
+the date in a field; a document with no date there is kept. Mongo looks for such documents
+every 60 seconds, so one can outlive its time by a minute or more.
+`ConfirmationPromptMongoDao` deletes a prompt a day after it finished that way. Its time is
+one of the index's options, so changing it in the code conflicts with the index there and
+fails the start: drop the index first (`DropIndexIfExists`). The in-memory DAOs delete
+nothing; a manager whose data has such a lifetime checks it itself.
+
 `match_history` entries keep the sub type each player played the match as
 (`MatchEntry.SubType`: the one they queued for, `MatchPlayerData.GetSubType`, set by `Game`),
 which `FindBySubType` looks up and its index leads with. An unrated game (`SkipEloUpdate`) is
@@ -71,6 +79,7 @@ until they are converted (doc 12, B1).
 | `MatchHistoryDao` | Per-player match history entries |
 | `GameServerKeyDao` | Game-server public-key approval records |
 | `ServiceTokenDao` | The service API's tokens (`service_tokens`; doc 09, "Service API"): scopes (stored by name), lifetime, secret, who created and revoked them, and the webhook's URL and salt (`WebhookUrl`, `WebhookSalt`; a document without them has no webhook). Revoking, renewing and setting the webhook are each one conditional write: revoking only a token not revoked, renewing only one that still has the secret the caller authenticated with, setting or clearing the webhook only of a token not revoked. The in-memory DAO stores and hands out copies, as the database does |
+| `ConfirmationPromptDao` | The `Confirm` bot's prompts (`confirmation_prompts`; doc 06, "Confirmation prompts"): the player, the text, the state (stored by name), the creating admin's account id, when it was created, expires and finished. Finishing a prompt is one conditional write, from Pending only. Lookups: a player's pending prompts and the pending ones whose time is up, oldest first; the pending ones and the ones finished since a time, newest first. Mongo deletes a prompt a day after it finished (`FinishedLifetime`, a TTL index on `FinishedAt`). The in-memory DAO stores and hands out copies, as the database does |
 | `RegistrationCodeDao` | Invite codes |
 | `AdminMessageDao`, `ChatHistoryDao`, `UserFeedbackDao`, `ClientErrorDao`, `ClientErrorReportDao`, `UserMetadataDao`, `MiscDao` | Moderation, telemetry, misc key-value (Trust War scores etc.) |
 
