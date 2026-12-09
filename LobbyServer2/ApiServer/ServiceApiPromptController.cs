@@ -60,12 +60,13 @@ public static class ServiceApiPromptController
             .WithSummary("Ask a player a yes/no question")
             .WithDescription(
                 "Creates a `Pending` prompt, which is the calling token's: on this API only the token sees and " +
-                "cancels it. The lobby's `Confirm` chat bot whispers its `text` to the player (`accountId`), who " +
-                "answers by whispering back `yes` or `1` to confirm, or `no` or `0` to decline; anything else is " +
-                "asked again. A player is shown one prompt at a time, their oldest pending one, whoever created it: " +
-                "at once if they are online and are shown no other, else when they log in, or a few seconds after " +
-                "the one they were shown is finished. It is shown again at each login until it is finished. The " +
-                "player is told when the prompt they are shown is cancelled or expires.\n\n" +
+                "cancels it, and only the token gets its webhook, `prompt.finished` (in this API's description), " +
+                "when it is finished, whichever way. The lobby's `Confirm` chat bot whispers its `text` to the " +
+                "player (`accountId`), who answers by whispering back `yes` or `1` to confirm, or `no` or `0` to " +
+                "decline; anything else is asked again. A player is shown one prompt at a time, their oldest pending " +
+                "one, whoever created it: at once if they are online and are shown no other, else when they log in, " +
+                "or a few seconds after the one they were shown is finished. It is shown again at each login until " +
+                "it is finished. The player is told when the prompt they are shown is cancelled or expires.\n\n" +
                 $"`text` is trimmed, and {ConfirmationPromptManager.MaxTextLength} characters at most. " +
                 "`lifetimeMinutes` is how long the prompt waits for an answer, from " +
                 $"{(int)ConfirmationPromptManager.MinLifetime.TotalMinutes} to " +
@@ -83,7 +84,8 @@ public static class ServiceApiPromptController
             .WithSummary("Cancel a prompt")
             .WithDescription(
                 "From `Pending` to `Cancelled`, which is final. If the player is shown the prompt, they are told, " +
-                "and shown their next one a few seconds later.\n\n" +
+                "and shown their next one a few seconds later. The token gets a `prompt.finished` webhook, as it " +
+                "does when an admin cancels the prompt.\n\n" +
                 $"Refused with {NotFoundAsGet}, and 409 (`NotPending`) for a prompt that is finished already: " +
                 $"answered, cancelled or expired. {Scope}")
             .Produces<PromptModel>()

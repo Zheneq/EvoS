@@ -458,6 +458,27 @@ public class ServiceApiServerTest : EvosTest, IAsyncLifetime
         Assert.Equal("Cancelled", sent.GetProperty("state").GetString());
     }
 
+    // The whole way, from the lobby's own container: a prompt's end reaches its token's receiver, and no other
+    [Fact]
+    public async Task PromptCancelled_TheOwnersReceiverGetsIt()
+    {
+        (string jwt, _, _) = NewTokenWithWebhook("owner", ServiceScope.Prompts);
+        NewTokenWithWebhook("other", ServiceScope.Prompts);
+        JsonElement prompt = JsonDocument.Parse(await (await CreatePrompt(jwt)).Content.ReadAsStringAsync()).RootElement;
+        string id = prompt.GetProperty("id").GetString()!;
+
+        Assert.Equal(HttpStatusCode.OK, (await Post($"/api/service/prompt/{id}/cancel", jwt)).StatusCode);
+        await Webhooks.DeliverDueAsync();
+
+        ReceivedWebhook received = Assert.Single(_received);
+        Assert.Equal("owner", received.Receiver);
+        JsonElement body = JsonDocument.Parse(received.Body).RootElement;
+        Assert.Equal(ConfirmationPromptWebhooks.FinishedType, body.GetProperty("type").GetString());
+        JsonElement sent = body.GetProperty("data").GetProperty("prompt");
+        Assert.Equal(id, sent.GetProperty("id").GetString());
+        Assert.Equal("Cancelled", sent.GetProperty("state").GetString());
+    }
+
     [Fact]
     public async Task Ping_AgainWhilePending_TheSamePing()
     {

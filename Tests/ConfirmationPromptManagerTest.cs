@@ -395,4 +395,137 @@ public class ConfirmationPromptManagerTest : EvosTest
         Assert.Equal(ConfirmationPromptError.NotFound, _manager.Cancel(answered.Id).Error);
         Assert.NotNull(_manager.GetPrompt(pending.Id));
     }
+
+    // ---- Telling of the ends ----
+
+    // Records what the manager raises, in order
+    private List<ConfirmationPromptDao.ConfirmationPrompt> RecordFinished()
+    {
+        List<ConfirmationPromptDao.ConfirmationPrompt> raised = [];
+        _manager.PromptFinished += raised.Add;
+        return raised;
+    }
+
+    // The prompt as it finished, then
+    private void AssertFinished(
+        ConfirmationPromptDao.ConfirmationPrompt raised,
+        ConfirmationPromptDao.ConfirmationPrompt prompt,
+        ConfirmationPromptState state)
+    {
+        Assert.Equal(prompt.Id, raised.Id);
+        Assert.Equal(state, raised.State);
+        Assert.Equal(Now, raised.FinishedAt);
+        Assert.Equal(state, StateOf(prompt));
+    }
+
+    [Theory]
+    [InlineData("yes", ConfirmationPromptState.Confirmed)]
+    [InlineData("no", ConfirmationPromptState.Declined)]
+    public void Answer_PromptFinished(string answer, ConfirmationPromptState state)
+    {
+        LogIn();
+        ConfirmationPromptDao.ConfirmationPrompt prompt = Create();
+        List<ConfirmationPromptDao.ConfirmationPrompt> raised = RecordFinished();
+        _time.Advance(TimeSpan.FromMinutes(1));
+
+        _chat.WhisperToBot(Player, Bot, answer);
+
+        AssertFinished(Assert.Single(raised), prompt, state);
+    }
+
+    [Fact]
+    public void Cancel_PromptFinished()
+    {
+        ConfirmationPromptDao.ConfirmationPrompt prompt = Create();
+        List<ConfirmationPromptDao.ConfirmationPrompt> raised = RecordFinished();
+        _time.Advance(TimeSpan.FromMinutes(1));
+
+        _manager.Cancel(prompt.Id);
+
+        AssertFinished(Assert.Single(raised), prompt, ConfirmationPromptState.Cancelled);
+    }
+
+    // Each prompt the sweep expires, oldest first
+    [Fact]
+    public void Expiry_PromptFinishedForEach()
+    {
+        ConfirmationPromptDao.ConfirmationPrompt first = Create("First?", TimeSpan.FromMinutes(1));
+        _time.Advance(TimeSpan.FromSeconds(1));
+        ConfirmationPromptDao.ConfirmationPrompt second = Create("Second?", TimeSpan.FromMinutes(1));
+        List<ConfirmationPromptDao.ConfirmationPrompt> raised = RecordFinished();
+
+        Wait(TimeSpan.FromMinutes(2));
+
+        Assert.Equal(2, raised.Count);
+        AssertFinished(raised[0], first, ConfirmationPromptState.Expired);
+        AssertFinished(raised[1], second, ConfirmationPromptState.Expired);
+    }
+
+    [Fact]
+    public void AnswerAfterTheExpiry_PromptFinishedExpired()
+    {
+        LogIn();
+        ConfirmationPromptDao.ConfirmationPrompt prompt = Create(lifetime: TimeSpan.FromMinutes(1));
+        List<ConfirmationPromptDao.ConfirmationPrompt> raised = RecordFinished();
+        _time.Advance(TimeSpan.FromMinutes(1));
+
+        _chat.WhisperToBot(Player, Bot, "yes");
+
+        AssertFinished(Assert.Single(raised), prompt, ConfirmationPromptState.Expired);
+    }
+
+    [Fact]
+    public void NothingFinished_NothingRaised()
+    {
+        LogIn();
+        ConfirmationPromptDao.ConfirmationPrompt shown = Create("First?");
+        ConfirmationPromptDao.ConfirmationPrompt cancelled = Create("Second?");
+        _manager.Cancel(cancelled.Id);
+        List<ConfirmationPromptDao.ConfirmationPrompt> raised = RecordFinished();
+
+        _chat.WhisperToBot(Player, Bot, "maybe");
+        _manager.Cancel(cancelled.Id);
+        _manager.Cancel("no such prompt");
+        Wait(TimeSpan.FromMinutes(1));
+
+        Assert.Empty(raised);
+        Assert.Equal(ConfirmationPromptState.Pending, StateOf(shown));
+    }
+
+    // A handler may call out, the manager included, from another thread
+    [Fact]
+    public void Raised_OutsideTheLock()
+    {
+        LogIn();
+        ConfirmationPromptDao.ConfirmationPrompt answered = Create("First?");
+        ConfirmationPromptDao.ConfirmationPrompt cancelled = Create("Second?");
+        ConfirmationPromptDao.ConfirmationPrompt expired = Create("Third?", TimeSpan.FromMinutes(1));
+        List<bool> managerFree = [];
+        _manager.PromptFinished += _ =>
+            managerFree.Add(Task.Run(() => _manager.Cancel("no such prompt")).Wait(TimeSpan.FromSeconds(10)));
+
+        _chat.WhisperToBot(Player, Bot, "yes");
+        _manager.Cancel(cancelled.Id);
+        Wait(TimeSpan.FromMinutes(1));
+
+        Assert.Equal([true, true, true], managerFree);
+        Assert.Equal(ConfirmationPromptState.Confirmed, StateOf(answered));
+        Assert.Equal(ConfirmationPromptState.Expired, StateOf(expired));
+    }
+
+    [Fact]
+    public void HandlerFails_LoggedAndTheChangeStands()
+    {
+        ConfirmationPromptDao.ConfirmationPrompt prompt = Create();
+        _manager.PromptFinished += _ => throw new InvalidOperationException("handler failed");
+        List<ConfirmationPromptDao.ConfirmationPrompt> raised = RecordFinished();
+        using LogCapture logs = new();
+
+        ConfirmationPromptResult result = _manager.Cancel(prompt.Id);
+
+        Assert.True(result.Succeeded);
+        Assert.Equal(ConfirmationPromptState.Cancelled, StateOf(prompt));
+        Assert.Single(raised);
+        Assert.Contains(logs.Mentioning(prompt.Id), e => e.ExceptionObject?.Message == "handler failed");
+    }
 }

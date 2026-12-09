@@ -44,7 +44,8 @@ public sealed record ConfirmationPromptResult(
 /// declines it. A prompt that is cancelled or expires is finished too, and the player is told if it was the one shown.
 /// Their next prompt is shown <see cref="NextDelay"/> after that. The prompts are stored, so a pending one lasts
 /// across restarts; which one each player is shown is kept in memory. A finished prompt is kept for
-/// <see cref="ConfirmationPromptDao.FinishedLifetime"/>.
+/// <see cref="ConfirmationPromptDao.FinishedLifetime"/>. It tells of each finished prompt (<see cref="PromptFinished"/>)
+/// for the service API's webhooks.
 /// </summary>
 public sealed class ConfirmationPromptManager
 {
@@ -98,6 +99,12 @@ public sealed class ConfirmationPromptManager
     /// cancel the prompts it made moot.
     /// </summary>
     public TimeSpan NextDelay { get; }
+
+    /// <summary>
+    /// A prompt was finished, whichever way: confirmed, declined, cancelled or expired. The argument is the prompt as it
+    /// finished. Raised once the manager's lock is released, so that a handler may call out.
+    /// </summary>
+    public event Action<ConfirmationPromptDao.ConfirmationPrompt> PromptFinished = delegate { };
 
     private DateTime UtcNow => _time.GetUtcNow().UtcDateTime;
 
@@ -198,25 +205,14 @@ public sealed class ConfirmationPromptManager
     public ConfirmationPromptResult Cancel(string id)
     {
         DateTime now = UtcNow;
+        List<ConfirmationPromptDao.ConfirmationPrompt> finished = [];
+        ConfirmationPromptResult result;
         lock (_lock)
         {
-            ConfirmationPromptDao.ConfirmationPrompt? prompt = _prompts.Find(id);
-            if (prompt is null || IsGone(prompt, now))
-            {
-                return ConfirmationPromptResult.Fail(ConfirmationPromptError.NotFound, $"No prompt {id}");
-            }
-            if (prompt.State != ConfirmationPromptState.Pending)
-            {
-                return ConfirmationPromptResult.Fail(
-                    ConfirmationPromptError.NotPending,
-                    $"The prompt is {prompt.State.ToString().ToLowerInvariant()} already");
-            }
-
-            return Finish(prompt, ConfirmationPromptState.Cancelled, now, "The request was cancelled.")
-                ? ConfirmationPromptResult.Of(prompt)
-                : ConfirmationPromptResult.Fail(
-                    ConfirmationPromptError.NotPending, "The prompt is not pending any more");
+            result = Cancel(id, now, finished);
         }
+        RaisePromptFinished(finished);
+        return result;
     }
 
     /// <summary>
@@ -226,11 +222,12 @@ public sealed class ConfirmationPromptManager
     public void ProcessDue()
     {
         DateTime now = UtcNow;
+        List<ConfirmationPromptDao.ConfirmationPrompt> finished = [];
         lock (_lock)
         {
             foreach (ConfirmationPromptDao.ConfirmationPrompt prompt in _prompts.FindExpired(now))
             {
-                Finish(prompt, ConfirmationPromptState.Expired, now, "This request has expired.");
+                Finish(prompt, ConfirmationPromptState.Expired, now, "This request has expired.", finished);
             }
 
             List<long> waited = _waiting.Where(w => w.Value <= now).Select(w => w.Key).ToList();
@@ -240,6 +237,31 @@ public sealed class ConfirmationPromptManager
                 ShowNext(accountId, now);
             }
         }
+        RaisePromptFinished(finished);
+    }
+
+    // Under the lock
+    private ConfirmationPromptResult Cancel(
+        string id,
+        DateTime now,
+        List<ConfirmationPromptDao.ConfirmationPrompt> finished)
+    {
+        ConfirmationPromptDao.ConfirmationPrompt? prompt = _prompts.Find(id);
+        if (prompt is null || IsGone(prompt, now))
+        {
+            return ConfirmationPromptResult.Fail(ConfirmationPromptError.NotFound, $"No prompt {id}");
+        }
+        if (prompt.State != ConfirmationPromptState.Pending)
+        {
+            return ConfirmationPromptResult.Fail(
+                ConfirmationPromptError.NotPending,
+                $"The prompt is {prompt.State.ToString().ToLowerInvariant()} already");
+        }
+
+        return Finish(prompt, ConfirmationPromptState.Cancelled, now, "The request was cancelled.", finished)
+            ? ConfirmationPromptResult.Of(prompt)
+            : ConfirmationPromptResult.Fail(
+                ConfirmationPromptError.NotPending, "The prompt is not pending any more");
     }
 
     // A new session: the prompt shown to the player's last one is shown to it, unless they are waiting for their next
@@ -258,51 +280,65 @@ public sealed class ConfirmationPromptManager
     // A whisper to the bot from a player shown a prompt, on their connection
     private void OnAnswer(ChatNotification notification)
     {
-        long accountId = notification.SenderAccountId;
         DateTime now = UtcNow;
+        List<ConfirmationPromptDao.ConfirmationPrompt> finished = [];
         lock (_lock)
         {
-            if (!_shown.TryGetValue(accountId, out string? id))
-            {
-                return;
-            }
-            ConfirmationPromptDao.ConfirmationPrompt? prompt = _prompts.Find(id);
-            if (prompt is null || prompt.State != ConfirmationPromptState.Pending)
-            {
-                // Finished by something else than this manager
-                Release(accountId, null, now);
-                return;
-            }
-            // Before the next ProcessDue
-            if (prompt.ExpiresAt <= now)
-            {
-                Finish(prompt, ConfirmationPromptState.Expired, now, "This request has expired.");
-                return;
-            }
-
-            bool? confirmed = ParseAnswer(notification.Text);
-            if (confirmed is null)
-            {
-                _chat.SendSystemWhisper(BotHandle, accountId,
-                    $"Sorry, I didn't understand \"{notification.Text?.Trim()}\".\n\n{PromptText(prompt)}");
-                return;
-            }
-            Finish(
-                prompt,
-                confirmed.Value ? ConfirmationPromptState.Confirmed : ConfirmationPromptState.Declined,
-                now,
-                confirmed.Value ? "Confirmed." : "Declined.");
+            Answer(notification, now, finished);
         }
+        RaisePromptFinished(finished);
+    }
+
+    // Under the lock
+    private void Answer(
+        ChatNotification notification,
+        DateTime now,
+        List<ConfirmationPromptDao.ConfirmationPrompt> finished)
+    {
+        long accountId = notification.SenderAccountId;
+        if (!_shown.TryGetValue(accountId, out string? id))
+        {
+            return;
+        }
+        ConfirmationPromptDao.ConfirmationPrompt? prompt = _prompts.Find(id);
+        if (prompt is null || prompt.State != ConfirmationPromptState.Pending)
+        {
+            // Finished by something else than this manager
+            Release(accountId, null, now);
+            return;
+        }
+        // Before the next ProcessDue
+        if (prompt.ExpiresAt <= now)
+        {
+            Finish(prompt, ConfirmationPromptState.Expired, now, "This request has expired.", finished);
+            return;
+        }
+
+        bool? confirmed = ParseAnswer(notification.Text);
+        if (confirmed is null)
+        {
+            _chat.SendSystemWhisper(BotHandle, accountId,
+                $"Sorry, I didn't understand \"{notification.Text?.Trim()}\".\n\n{PromptText(prompt)}");
+            return;
+        }
+        Finish(
+            prompt,
+            confirmed.Value ? ConfirmationPromptState.Confirmed : ConfirmationPromptState.Declined,
+            now,
+            confirmed.Value ? "Confirmed." : "Declined.",
+            finished);
     }
 
     // Under the lock. Finishes a pending prompt, and if it was the one shown, tells the player, if they are online, and
-    // has them wait for their next. Changes the prompt given to the finished one. False if it was not pending any more,
-    // which only a change from outside this manager makes it.
+    // has them wait for their next. Changes the prompt given to the finished one, and adds it to the finished, for
+    // RaisePromptFinished once the lock is released. False if it was not pending any more, which only a change from
+    // outside this manager makes it.
     private bool Finish(
         ConfirmationPromptDao.ConfirmationPrompt prompt,
         ConfirmationPromptState state,
         DateTime now,
-        string tell)
+        string tell,
+        List<ConfirmationPromptDao.ConfirmationPrompt> finished)
     {
         if (!_prompts.Finish(prompt.Id, state, now))
         {
@@ -311,6 +347,7 @@ public sealed class ConfirmationPromptManager
         }
         prompt.State = state;
         prompt.FinishedAt = now;
+        finished.Add(prompt);
         log.Info($"Confirmation prompt {prompt.Id} for {Who(prompt.AccountId)} {state.ToString().ToLowerInvariant()}");
 
         if (_shown.GetValueOrDefault(prompt.AccountId) == prompt.Id)
@@ -318,6 +355,15 @@ public sealed class ConfirmationPromptManager
             Release(prompt.AccountId, tell, now);
         }
         return true;
+    }
+
+    // Outside the lock; a handler's failure is logged and stops nothing
+    private void RaisePromptFinished(List<ConfirmationPromptDao.ConfirmationPrompt> finished)
+    {
+        foreach (ConfirmationPromptDao.ConfirmationPrompt prompt in finished)
+        {
+            PromptFinished.InvokeEach(prompt, $"Error in a handler of the end of confirmation prompt {prompt.Id}");
+        }
     }
 
     // Under the lock. The player's prompt is not shown any more: tells them so, if they are online, and has them wait

@@ -75,10 +75,13 @@ public static class ServiceApiWebhookController
           `matchIndex` of the match in its `matches`. `timestamp`: when the match ended.
         - `{{{MatchEventWebhooks.FinishedType}}}`: one of the token's events was completed or cancelled, by the token or
           by an admin. `data`: the `event`. `timestamp`: when it finished.
+        - `{{{ConfirmationPromptWebhooks.FinishedType}}}`: one of the token's prompts was finished, whichever way: the
+          player confirmed or declined it, it was cancelled, by the token or by an admin, or it expired. `data`: the
+          `prompt`, as `GET /api/service/prompt/{id}` shows it, its `state` final. `timestamp`: when it finished.
 
-        A token gets the webhooks of the events it created only; an event an admin created sends none. An event's
-        webhook shows the event as it was when what it tells of happened, and may come after one of a later change:
-        `Completed` and `Cancelled` are final.
+        A token gets the webhooks of the events and prompts it created only; one an admin created sends none. An
+        event's webhook shows the event as it was when what it tells of happened, and may come after one of a later
+        change: `Completed` and `Cancelled` are final.
         """.ReplaceLineEndings("\n");
 
     public static void MapRoutes(IEndpointRouteBuilder app)
