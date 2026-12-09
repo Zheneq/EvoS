@@ -58,13 +58,34 @@ public interface ConfirmationPromptDao
         [BsonRepresentation(BsonType.String)]
         public required ConfirmationPromptState State;
         public required DateTime CreatedAt;
+        // The admin who created it; null for a service's
         public long? CreatedByAccountId;
+        // The service token it was created with on the service API; null for an admin's
+        public PromptOwner Owner;
         public required DateTime ExpiresAt;
         public DateTime? FinishedAt;
 
         internal ConfirmationPrompt Copy()
         {
-            return (ConfirmationPrompt)MemberwiseClone();
+            ConfirmationPrompt copy = (ConfirmationPrompt)MemberwiseClone();
+            copy.Owner = Owner?.Copy();
+            return copy;
+        }
+    }
+
+    /// <summary>
+    /// The service token a prompt was created with, as it was then. The prompt is the token's: on the service API only
+    /// the token sees and cancels it.
+    /// </summary>
+    [BsonNoId]
+    public class PromptOwner
+    {
+        public required string Id;
+        public required string Name;
+
+        internal PromptOwner Copy()
+        {
+            return (PromptOwner)MemberwiseClone();
         }
     }
 }

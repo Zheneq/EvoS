@@ -100,12 +100,28 @@ public class ConfirmationPromptControllerTest : EvosTest
         Assert.Equal(Now, prompt.createdAt);
         Assert.Equal(AdminId, prompt.createdByAccountId);
         Assert.Equal($"admin#{AdminId}", prompt.createdByHandle);
+        Assert.Null(prompt.owner);
         Assert.Equal(Now.AddDays(1), prompt.expiresAt);
         Assert.Null(prompt.finishedAt);
 
         PromptModel listed = Assert.Single(List().prompts);
         Assert.Equivalent(prompt, listed, strict: true);
         Assert.Equivalent(prompt, Answered<PromptModel>(Get(prompt.id)), strict: true);
+    }
+
+    // An admin sees a service's prompt with its token, and cancels it as any other
+    [Fact]
+    public void ServicesPrompt_ShownWithItsToken()
+    {
+        string id = _prompts.Create(Player, Question, null,
+            new ConfirmationPromptDao.PromptOwner { Id = "token id", Name = "site" }).Prompt!.Id;
+
+        PromptModel listed = Assert.Single(List().prompts);
+        Assert.Null(listed.createdByAccountId);
+        Assert.Null(listed.createdByHandle);
+        Assert.Equal(("token id", "site"), (listed.owner!.id, listed.owner.name));
+        Assert.Equivalent(listed, Answered<PromptModel>(Get(id)), strict: true);
+        Assert.Equal(ConfirmationPromptState.Cancelled, Answered<PromptModel>(Cancel(id)).state);
     }
 
     [Fact]

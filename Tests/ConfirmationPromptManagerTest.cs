@@ -82,12 +82,30 @@ public class ConfirmationPromptManagerTest : EvosTest
         Assert.Equal(ConfirmationPromptState.Pending, prompt.State);
         Assert.Equal(Now, prompt.CreatedAt);
         Assert.Equal(Admin, prompt.CreatedByAccountId);
+        Assert.Null(prompt.Owner);
         Assert.Equal(Now + ConfirmationPromptManager.DefaultLifetime, prompt.ExpiresAt);
         Assert.Null(prompt.FinishedAt);
         Assert.Equal(ConfirmationPromptState.Pending, StateOf(prompt));
         Assert.Single(_chat.Whispers);
         Assert.Equal(Bot, _chat.Whispers[0].Bot);
         AssertShows(Question, Whispers()[0]);
+        Assert.True(_chat.Listens(Bot, Player));
+    }
+
+    // Shown as an admin's is, and stored with the token
+    [Fact]
+    public void Create_ByAService_TheTokensPrompt()
+    {
+        LogIn();
+
+        ConfirmationPromptResult result = _manager.Create(Player, Question, null,
+            new ConfirmationPromptDao.PromptOwner { Id = "token id", Name = "site" });
+
+        Assert.True(result.Succeeded, result.Message);
+        ConfirmationPromptDao.ConfirmationPrompt stored = _prompts.Find(result.Prompt!.Id);
+        Assert.Null(stored.CreatedByAccountId);
+        Assert.Equal(("token id", "site"), (stored.Owner.Id, stored.Owner.Name));
+        AssertShows(Question, Assert.Single(Whispers()));
         Assert.True(_chat.Listens(Bot, Player));
     }
 

@@ -37,6 +37,15 @@ public class ConfirmationPromptDaoTest(ITestOutputHelper output) : EvosTest(outp
         ExpiresAt = Start.AddMinutes(minutes + 5),
     };
 
+    // Created at Start by the service token "site"
+    private static ConfirmationPromptDao.ConfirmationPrompt ServicesPrompt(long accountId)
+    {
+        ConfirmationPromptDao.ConfirmationPrompt prompt = Prompt(accountId, 0);
+        prompt.CreatedByAccountId = null;
+        prompt.Owner = new ConfirmationPromptDao.PromptOwner { Id = "token id", Name = "site" };
+        return prompt;
+    }
+
     private static string NewId() => "prompt-" + Guid.NewGuid();
 
     // The test's own prompts among those found, in the order found
@@ -61,9 +70,24 @@ public class ConfirmationPromptDaoTest(ITestOutputHelper output) : EvosTest(outp
         Assert.Equal(ConfirmationPromptState.Pending, found.State);
         Assert.Equal(Start, found.CreatedAt);
         Assert.Equal(42, found.CreatedByAccountId);
+        Assert.Null(found.Owner);
         Assert.Equal(Start.AddMinutes(5), found.ExpiresAt);
         Assert.Null(found.FinishedAt);
         Assert.Null(dao.Find("does-not-exist"));
+    }
+
+    [Theory]
+    [MemberData(nameof(Daos))]
+    public void InsertAndFind_AServicesPrompt(string kind)
+    {
+        ConfirmationPromptDao dao = MakeDao(kind);
+        ConfirmationPromptDao.ConfirmationPrompt prompt = ServicesPrompt(TestIds.Next());
+        dao.Insert(prompt);
+
+        ConfirmationPromptDao.ConfirmationPrompt found = dao.Find(prompt.Id);
+
+        Assert.Null(found.CreatedByAccountId);
+        Assert.Equal(("token id", "site"), (found.Owner.Id, found.Owner.Name));
     }
 
     // Changing a prompt that was found, or one after inserting it, changes nothing stored
@@ -72,15 +96,35 @@ public class ConfirmationPromptDaoTest(ITestOutputHelper output) : EvosTest(outp
     public void StoresCopies(string kind)
     {
         ConfirmationPromptDao dao = MakeDao(kind);
-        ConfirmationPromptDao.ConfirmationPrompt prompt = Prompt(TestIds.Next(), 0);
+        ConfirmationPromptDao.ConfirmationPrompt prompt = ServicesPrompt(TestIds.Next());
         dao.Insert(prompt);
         prompt.Text = "changed after inserting";
-        dao.Find(prompt.Id).State = ConfirmationPromptState.Confirmed;
+        prompt.Owner.Name = "changed after inserting";
+        ConfirmationPromptDao.ConfirmationPrompt changed = dao.Find(prompt.Id);
+        changed.State = ConfirmationPromptState.Confirmed;
+        changed.Owner.Name = "changed after finding";
 
         ConfirmationPromptDao.ConfirmationPrompt found = dao.Find(prompt.Id);
 
         Assert.Equal("Play for team A?", found.Text);
         Assert.Equal(ConfirmationPromptState.Pending, found.State);
+        Assert.Equal("site", found.Owner.Name);
+    }
+
+    // The owner's fields by their names: its Id is not a document id
+    [Fact]
+    public void OwnerIsStoredWithItsIdAndName()
+    {
+        ConfirmationPromptMongoDao dao = new ConfirmationPromptMongoDao();
+        ConfirmationPromptDao.ConfirmationPrompt prompt = ServicesPrompt(TestIds.Next());
+        dao.Insert(prompt);
+
+        BsonDocument stored = EvoS.Framework.DataAccess.Mongo.MongoDB.GetDatabase()
+            .GetCollection<BsonDocument>(Collection)
+            .Find(new BsonDocument("_id", prompt.Id))
+            .Single();
+
+        Assert.Equal(new BsonDocument { { "Id", "token id" }, { "Name", "site" } }, stored["Owner"].AsBsonDocument);
     }
 
     // By name, so that adding a state or reordering them does not change what a stored prompt is

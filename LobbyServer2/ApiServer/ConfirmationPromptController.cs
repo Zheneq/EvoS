@@ -18,7 +18,8 @@ namespace CentralServer.ApiServer;
 /// state: pending until the player answers it, it is cancelled or it expires. A finished prompt is listed for a day,
 /// then gone. The manager's refusals are answered 400 for a wrong request or an unknown player, 404 for no such prompt
 /// and 409 for one finished already, with the manager's message and the kind of refusal
-/// (<see cref="ConfirmationPromptError"/>).
+/// (<see cref="ConfirmationPromptError"/>). A prompt a service created on the service API
+/// (<see cref="ServiceApiPromptController"/>) shows its token (<c>owner</c>); admins see and cancel every prompt.
 /// </summary>
 public static class ConfirmationPromptController
 {
@@ -31,6 +32,12 @@ public static class ConfirmationPromptController
         public int? lifetimeMinutes { get; set; }
     }
 
+    public class PromptServiceTokenModel
+    {
+        public string id { get; set; } = "";
+        public string name { get; set; } = "";
+    }
+
     public class PromptModel
     {
         public string id { get; set; } = "";
@@ -40,8 +47,11 @@ public static class ConfirmationPromptController
         [JsonConverter(typeof(JsonStringEnumConverter))]
         public ConfirmationPromptState state { get; set; }
         public DateTime createdAt { get; set; }
+        // The admin who created it; null for a service's
         public long? createdByAccountId { get; set; }
         public string? createdByHandle { get; set; }
+        // The service token it was created with; null for an admin's
+        public PromptServiceTokenModel? owner { get; set; }
         public DateTime expiresAt { get; set; }
         public DateTime? finishedAt { get; set; }
     }
@@ -156,7 +166,12 @@ public static class ConfirmationPromptController
 
     private static IResult Refused(ConfirmationPromptError kind, string? message)
     {
-        PromptErrorModel body = new() { message = message, error = kind.ToString() };
+        return Refused(kind, new PromptErrorModel { message = message, error = kind.ToString() });
+    }
+
+    // With the body of the API answering: the admin API's or the service API's
+    internal static IResult Refused<TBody>(ConfirmationPromptError kind, TBody body)
+    {
         return kind switch
         {
             ConfirmationPromptError.InvalidRequest or ConfirmationPromptError.UnknownPlayer => Results.BadRequest(body),
@@ -167,7 +182,7 @@ public static class ConfirmationPromptController
         };
     }
 
-    private static PromptModel ToModel(ConfirmationPromptDao.ConfirmationPrompt prompt, AccountDao accounts)
+    internal static PromptModel ToModel(ConfirmationPromptDao.ConfirmationPrompt prompt, AccountDao accounts)
     {
         return new PromptModel
         {
@@ -179,6 +194,7 @@ public static class ConfirmationPromptController
             createdAt = prompt.CreatedAt,
             createdByAccountId = prompt.CreatedByAccountId,
             createdByHandle = prompt.CreatedByAccountId is { } createdBy ? accounts.GetAccount(createdBy)?.Handle : null,
+            owner = prompt.Owner is { } token ? new PromptServiceTokenModel { id = token.Id, name = token.Name } : null,
             expiresAt = prompt.ExpiresAt,
             finishedAt = prompt.FinishedAt,
         };

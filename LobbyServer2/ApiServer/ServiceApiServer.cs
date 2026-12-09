@@ -96,6 +96,7 @@ public class ServiceApiServer() : ApiServer(
         ServiceApiTokenController.MapRoutes(app);
         ServiceApiLobbyController.MapRoutes(app);
         ServiceApiEventController.MapRoutes(app);
+        ServiceApiPromptController.MapRoutes(app);
         ServiceApiWebhookController.MapRoutes(app);
 
         app.UseAuthorization();

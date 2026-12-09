@@ -292,6 +292,58 @@ public class ServiceApiServerTest : EvosTest, IAsyncLifetime
         Assert.Equal("A team has a player that is null", error.message);
     }
 
+    [Fact]
+    public async Task PromptRoutes_TakeThePromptsScope()
+    {
+        string prompts = NewToken(scopes: [ServiceScope.Prompts]);
+        string players = NewToken(scopes: [ServiceScope.Players]);
+        string unknown = $"/api/service/prompt/{Guid.NewGuid()}";
+
+        Assert.Equal(HttpStatusCode.OK, (await Get("/api/service/prompt", prompts)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await Get("/api/service/prompt", players)).StatusCode);
+        (HttpMethod, string)[] routes = [(HttpMethod.Get, unknown), (HttpMethod.Post, $"{unknown}/cancel")];
+        foreach ((HttpMethod method, string path) in routes)
+        {
+            HttpResponseMessage response = await Send(method, path, prompts);
+            Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+            Assert.Equal("NotFound", (await response.Content.ReadFromJsonAsync<ServiceApiErrorModel>())!.error);
+            Assert.Equal(HttpStatusCode.Forbidden, (await Send(method, path, players)).StatusCode);
+        }
+        Assert.Equal(HttpStatusCode.BadRequest, (await Post("/api/service/prompt", prompts, new { })).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await Post("/api/service/prompt", players, new { })).StatusCode);
+    }
+
+    // A prompt for a new player, created by the token over HTTP: its answer
+    private async Task<HttpResponseMessage> CreatePrompt(string jwt)
+    {
+        long accountId = TestIds.Next();
+        _lobby.GetRequiredService<AccountDao>()
+            .CreateAccount(TestAccountHelper.MakeAccount(accountId, $"prompted{accountId}", 1500, 0, ""));
+
+        return await Post("/api/service/prompt", jwt, new { accountId, text = "Over the wire?" });
+    }
+
+    // Over the wire: the prompt is the creating token's, and no other token's
+    [Fact]
+    public async Task CreatePrompt_TheCallingTokensOnly()
+    {
+        string jwt = Tokens.Create("site", null, [ServiceScope.Prompts], false, 7, null, AdminId).Jwt!;
+        string other = Tokens.Create("other", null, [ServiceScope.Prompts], false, 7, null, AdminId).Jwt!;
+
+        HttpResponseMessage created = await CreatePrompt(jwt);
+
+        Assert.Equal(HttpStatusCode.OK, created.StatusCode);
+        JsonElement prompt = JsonDocument.Parse(await created.Content.ReadAsStringAsync()).RootElement;
+        Assert.Equal("Pending", prompt.GetProperty("state").GetString());
+        Assert.Equal("site", prompt.GetProperty("owner").GetProperty("name").GetString());
+        string id = prompt.GetProperty("id").GetString()!;
+        // The id in capitals is the same prompt's
+        Assert.Equal(HttpStatusCode.OK, (await Get($"/api/service/prompt/{id.ToUpperInvariant()}", jwt)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await Get($"/api/service/prompt/{id}", other)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await Post($"/api/service/prompt/{id}/cancel", other)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await Post($"/api/service/prompt/{id}/cancel", jwt)).StatusCode);
+    }
+
     // A route that says nothing still takes a token
     [Fact]
     public async Task UnmarkedRoute_AnyToken()

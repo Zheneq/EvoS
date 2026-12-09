@@ -37,8 +37,9 @@ public sealed record ConfirmationPromptResult(
 }
 
 /// <summary>
-/// Confirmation prompts: yes/no questions an admin puts to a player, which the <c>Confirm</c> chat bot whispers to
-/// them. A player is shown one prompt at a time, their oldest pending one: when it is created if they are online, and
+/// Confirmation prompts: yes/no questions an admin or a service puts to a player, which the <c>Confirm</c> chat bot
+/// whispers to them. A service's prompt is its token's (<see cref="ConfirmationPromptDao.ConfirmationPrompt.Owner"/>).
+/// A player is shown one prompt at a time, their oldest pending one: when it is created if they are online, and
 /// again at each login until it is finished. They answer by whispering back yes or no (or 1 or 0), which confirms or
 /// declines it. A prompt that is cancelled or expires is finished too, and the player is told if it was the one shown.
 /// Their next prompt is shown <see cref="NextDelay"/> after that. The prompts are stored, so a pending one lasts
@@ -64,8 +65,8 @@ public sealed class ConfirmationPromptManager
     private readonly TimeProvider _time;
 
     // Every change to a prompt is made under it, along with what it does to the player, so that an answer, a
-    // cancellation and an expiry cannot cross. Prompts change only on an admin's request, a player's whisper, a login
-    // or the expiry, so one lock does.
+    // cancellation and an expiry cannot cross. Prompts change only on an admin's or a service's request, a player's
+    // whisper, a login or the expiry, so one lock does.
     private readonly Lock _lock = new();
     // The prompt each player is shown, which their whispers to the bot answer. Kept when they log out, until it is
     // finished or they log in again.
@@ -126,6 +127,30 @@ public sealed class ConfirmationPromptManager
     /// <see cref="DefaultLifetime"/>.</param>
     public ConfirmationPromptResult Create(long accountId, string? text, TimeSpan? lifetime, long adminAccountId)
     {
+        return Create(accountId, text, lifetime, adminAccountId, null);
+    }
+
+    /// <summary>
+    /// <see cref="Create(long, string?, TimeSpan?, long)"/> for a service: the prompt is the token's
+    /// (<see cref="ConfirmationPromptDao.ConfirmationPrompt.Owner"/>).
+    /// </summary>
+    public ConfirmationPromptResult Create(
+        long accountId,
+        string? text,
+        TimeSpan? lifetime,
+        ConfirmationPromptDao.PromptOwner owner)
+    {
+        return Create(accountId, text, lifetime, null, owner);
+    }
+
+    // By an admin or a service, one of them
+    private ConfirmationPromptResult Create(
+        long accountId,
+        string? text,
+        TimeSpan? lifetime,
+        long? adminAccountId,
+        ConfirmationPromptDao.PromptOwner? owner)
+    {
         text = text?.Trim();
         if (string.IsNullOrEmpty(text))
         {
@@ -154,10 +179,12 @@ public sealed class ConfirmationPromptManager
             State = ConfirmationPromptState.Pending,
             CreatedAt = now,
             CreatedByAccountId = adminAccountId,
+            Owner = owner,
             ExpiresAt = now + life,
         };
         _prompts.Insert(prompt);
-        log.Info($"Confirmation prompt {prompt.Id} for {Who(accountId)} created by {adminAccountId}, "
+        string creator = owner is null ? $"{adminAccountId}" : $"service token {owner.Id} '{owner.Name}'";
+        log.Info($"Confirmation prompt {prompt.Id} for {Who(accountId)} created by {creator}, "
                  + $"expires at {prompt.ExpiresAt:u}");
 
         lock (_lock)
