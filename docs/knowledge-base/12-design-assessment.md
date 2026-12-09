@@ -22,7 +22,7 @@ remaining steps (section E).
 | 4 – Split `Game` | 4a: the draft is a `DraftController` behind `IDraftHost` | 4b (next, E) – 4d |
 | 5 – Hygiene | `PatchAccountData` writes only on change | Everything else; the sub type catalog is pulled forward (E) |
 | 6 – Scenario tests | Not started | Everything; after 3f |
-| `tournaments` (decision 8) | A separate branch, frozen on master's `506d750` and ported to master by parts (`docs/tournaments-branch-review.md`). On master: the admin controls for blocks (P1), the lobby-ready signal (P2), match events run from the admin panel (P3a; doc 05, "Match events"), the service API with its tokens and read-only routes (P4; doc 09, "Service API"), webhooks to the tokens' receivers (P5), match events in the service API with their webhooks (P3c) and confirmation prompts from the admin panel (P6a; doc 06, "Confirmation prompts"), with the plumbing they use (`MatchParameters`, `Game.OnGameFinished`, `GameTypeAvailabilityManager`, `ISessionRegistry.OnSessionReady`). `OnSessionStarted` has no listener on master | Port the rest by parts; play an event's match with a real client |
+| `tournaments` (decision 8) | A separate branch, frozen on master's `506d750` and ported to master by parts (`docs/tournaments-branch-review.md`). On master: the admin controls for blocks (P1), the lobby-ready signal (P2), match events run from the admin panel (P3a; doc 05, "Match events"), the service API with its tokens and read-only routes (P4; doc 09, "Service API"), webhooks to the tokens' receivers (P5), match events in the service API with their webhooks (P3c), confirmation prompts from the admin panel (P6a; doc 06, "Confirmation prompts") and in the service API with their webhook (P6b), with the plumbing they use (`MatchParameters`, `Game.OnGameFinished`, `GameTypeAvailabilityManager`, `ISessionRegistry.OnSessionReady`). `OnSessionStarted` has no listener on master | Port the rest by parts; play an event's match with a real client |
 
 New features mostly come with tests, and the tests show where the seams are still
 missing: character selection, penalty and game-end tests subclass `PvpGame(null)` to reach
@@ -526,6 +526,25 @@ See doc 09, "Service API".
   gives those properties their items' schema, or a version of the library with the fix;
   then drop that paragraph of the description.
 
+#### Discord
+
+- **What the lobby sends to Discord is not fitted to Discord's limits** (minor each time: an
+  error in the log, and the message missing from its channel). Discord refuses a message
+  whose content is over 2000 characters, and an embed whose title is over 256, description
+  over 4096, footer over 2048, field value over 1024, or all of whose text is over 6000.
+  Discord.Net throws on some as the message is built (`EmbedBuilder.Title`'s setter), the API
+  refuses the rest; either way the send's `catch` logs it and the message is lost.
+  `DiscordManager` cuts only descriptions and footers (`description`, `footer`), each to its
+  own limit and not the embed to its total; titles, contents and fields go out as they are.
+  It shows already: the chat audit's embed title is the message's text
+  (`SendChatMessageAudit`), so a `Confirm` prompt over about 200 characters (500 are allowed,
+  and the reply hint adds 57) is never audited, nor the bot's re-ask, which quotes the
+  player's answer before the prompt. Also unbounded: lobby chat and broadcasts sent as content
+  (`SendGlobalChatMessage`, `SendBroadcastToLobbyChannel`), admin log messages
+  (`SendAdminLogMessage`), the Discord bot's replies (`DiscordBotWrapper`). Fix: one place
+  every outgoing message goes through that fits it to the limits (each part, then the embed
+  to its total; split or cut content), instead of each send fitting its own parts.
+
 ## C. What already points the right way (build on these)
 
 - The module pattern: per-connection `ILobbyModule`s composed in the connection
@@ -559,8 +578,8 @@ Only features with a follow-up left.
 | Queue penalties (leave time, pardons) | `QueuePenaltyManager` (an instance), state on `Game.PenalizedPlayers` | Well tested through `TestGame`; state lives in the wrong class | Stage 4c |
 | Admin panel | `AdminController` | Works; one large static class | Split by area when controllers move to DI (3e) |
 | Match events | `MatchEventManager` and `MatchEventWebhooks` (container singletons), `MatchEventController`, `ServiceApiEventController`, the admin page's Events | Good; in memory only, as blocks are (decided); the manager raises the ends of matches and events, and the service API's webhooks listen | Check reconnecting into an event's game (P3b); persisting events and blocks later (`docs/tournaments-branch-review.md`) |
-| Confirmation prompts | `ConfirmationPromptManager` (a container singleton) with `ConfirmationPromptService`, `ConfirmationPromptController`, the admin page's Prompts; whispers through `IBotChat` | Good; stored, a finished prompt deleted a day later | The service API's routes and the answer webhook (P6b, `docs/tournaments-branch-review.md`); `ChatManager` into the container (3c item 7) |
-| Service API | `ServiceApiServer`, `ServiceTokenManager` and `WebhookSender` (container singletons), the admin page's Service Tokens | Good; each feature maps its own routes under a scope of its own and sends its webhooks through the sender to the URLs admins set; pending webhooks in memory, as events are (decided) | The features' routes and webhooks: prompts, map drafts, the tournament (`docs/tournaments-branch-review.md`) |
+| Confirmation prompts | `ConfirmationPromptManager` and `ConfirmationPromptWebhooks` (container singletons) with `ConfirmationPromptService`, `ConfirmationPromptController`, `ServiceApiPromptController`, the admin page's Prompts; whispers through `IBotChat` | Good; stored, a finished prompt deleted a day later; the manager raises each finish, and the service API's webhook listens | `ChatManager` into the container (3c item 7) |
+| Service API | `ServiceApiServer`, `ServiceTokenManager` and `WebhookSender` (container singletons), the admin page's Service Tokens | Good; each feature maps its own routes under a scope of its own and sends its webhooks through the sender to the URLs admins set; pending webhooks in memory, as events are (decided) | The features' routes and webhooks: map drafts, the tournament (`docs/tournaments-branch-review.md`) |
 | Spectators | Custom games only (`Team.Spectator` slots) | Piecemeal: the end of the game, the draft and leaving a started custom game leave them out, rejoining does not (B9) | PvP spectators (e.g. tournament casters) need the changes doc 04, "Spectators", lists |
 
 ## E. Roadmap

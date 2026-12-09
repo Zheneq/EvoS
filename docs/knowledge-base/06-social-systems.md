@@ -107,23 +107,29 @@ the invitee being online.
 ## Confirmation prompts (`Confirm` bot)
 
 `ConfirmationPromptManager` (`LobbyServer/Chat/`, a container singleton) puts yes/no
-questions to players for admins: the admin API's `ConfirmationPromptController` and the
-admin page's Prompts (`/prompts`, doc 09). The `Confirm` bot whispers a prompt to its player,
+questions to players for admins, through the admin API's `ConfirmationPromptController` and
+the admin page's Prompts (`/prompts`), and for services, through the service API's
+`ServiceApiPromptController` (doc 09). The `Confirm` bot whispers a prompt to its player,
 who answers by whispering back `yes` or `1`, `no` or `0` (any case, trimmed); anything else
 is answered with "Sorry, I didn't understand" and the question again. Prompts are stored
 (`ConfirmationPromptDao`, doc 07), so a pending one lasts across restarts.
 
 A prompt's states (`ConfirmationPromptState`): `Pending` until it is finished, as
-`Confirmed` or `Declined` by the player's answer, `Cancelled` by an admin, or `Expired`
-when its lifetime is over. Each change is one conditional write from Pending, made under the
-manager's one lock with what it does to the player, so an answer, a cancellation and an
-expiry cannot both take effect.
+`Confirmed` or `Declined` by the player's answer, `Cancelled` by an admin or the service
+that created it, or `Expired` when its lifetime is over. Each change is one conditional
+write from Pending, made under the manager's one lock with what it does to the player, so an
+answer, a cancellation and an expiry cannot both take effect.
 
 - Creating one takes the player's account id, the text (trimmed, at most 500 characters)
   and a lifetime from 1 minute to 7 days, 1 day if none is given; refused as
   `InvalidRequest` for no text, a text too long or a lifetime out of range, and as
-  `UnknownPlayer` for an account that does not exist. The creating admin's account id is
-  kept (`CreatedByAccountId`).
+  `UnknownPlayer` for an account that does not exist. The creator is kept: the admin's
+  account id (`CreatedByAccountId`), or the service token's id and name (`Owner`, fixed for
+  the prompt's life). A service's prompt is its token's: on the service API only that token
+  sees it, cancels it and gets its webhook. Admins see and cancel every prompt, and the admin
+  page names a service's prompt's token. An admin's prompt has no owner and sends no
+  webhook. A player's prompts are shown in the order they were created, whoever created
+  them.
 - A player is shown one prompt at a time, their oldest pending one that has not run out:
   when it is created if they are online and are shown none, and again at each login
   (`ISessionRegistry.OnSessionReady`) until it is finished. Which prompt each player is
@@ -145,6 +151,12 @@ expiry cannot both take effect.
   read (`GetPrompt`) for a day after it finished (`ConfirmationPromptDao.FinishedLifetime`)
   and is gone after that: Mongo deletes it (a TTL index), and the manager treats one the
   in-memory DAO still has as gone.
+- The manager raises `PromptFinished` for each prompt finished, whichever way, with the
+  prompt as it finished; the sweep raises it for each prompt it expires, oldest first. It is
+  raised after the lock is released, so a handler may call the manager; a handler that
+  throws is logged, and the change stands. A refused cancellation or an answer not
+  understood raises nothing. `ConfirmationPromptWebhooks` (doc 09, "Service API") sends it
+  to the prompt's owner as a webhook.
 
 ## Discord (`LobbyServer2/LobbyServer/Discord/`)
 

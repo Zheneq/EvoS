@@ -62,15 +62,19 @@ Endpoints are defined as static minimal-API style controller classes:
   default (GET `/settings`: the longest text, and the default, shortest and longest
   lifetime in minutes), create (POST: the player's `accountId`, `text`, and
   `lifetimeMinutes` or none for the default) and cancel (POST `/{id}/cancel`). Each but
-  `/settings` answers with the prompt: its player and creator with their handles, the
-  text, its state by name, when it was created, expires and finished. Refusals are a 400
-  for a wrong request or an unknown player, a 404 for no such prompt (or one finished more
-  than a day ago) and a 409 for one finished already, with the kind in `error`
-  (`ConfirmationPromptError`). The admin page's Prompts (`pages/PromptsPage.tsx`,
+  `/settings` answers with the prompt: its player and creator with their handles (or, for a
+  service's prompt, its token's id and name, `owner`), the text, its state by name, when it
+  was created, expires and finished. Admins see and cancel every prompt, the services'
+  included. Refusals are a 400 for a wrong request or an unknown player, a 404 for no such
+  prompt (or one finished more than a day ago) and a 409 for one finished already, with the
+  kind in `error` (`ConfirmationPromptError`). The admin page's Prompts (`pages/PromptsPage.tsx`,
   `/prompts`) uses it: a form for a new prompt (a `PlayerPicker`, the question with its
   length, the lifetime as a number of minutes, hours or days, set to the default), which
   keeps the player and the lifetime for the next one; the prompts read every 10 seconds,
-  with their state, a pending prompt's player marked offline, and Cancel, confirmed first.
+  with their state, a pending prompt's player marked offline, a service's prompt with its
+  token's name (a link to the Service Tokens page, the token's id on hover), and Cancel,
+  confirmed first (the confirmation saying which service created the prompt and may be
+  waiting for the answer).
 - `ServiceTokenController` — the service API's tokens (below), under
   `/api/admin/service/token`: list (GET; with every scope there is and the longest
   lifetime, for the form, and each token's webhook URL), create (POST: name, optional
@@ -142,11 +146,12 @@ creation and fixed for the token's life. `ServiceApiAuthenticationHandler` (sche
 `RequireScope`; a route that says nothing takes any valid token (the fallback policy), so a
 forgotten scope does not open a route to anyone. No valid token is a 401 (`WWW-Authenticate:
 Bearer`), a token without the route's scope a 403. A feature that adds routes adds its scope.
-`Events` brings `Players` with it on the admin page only: its form ticks and locks `Players`
-while `Events` is ticked (`IMPLIED_SCOPES`), as a token with `Events` looks players up anyway
-(an event's answers show its players' handles, and creating one tells which account ids
-exist). The backend does not enforce it: `ServiceTokenManager.Create` takes any known scopes,
-so a token created over the admin API with `Events` alone has no `Players` routes.
+`Events` and `Prompts` bring `Players` with them on the admin page only: its form ticks and
+locks `Players` while either is ticked (`IMPLIED_SCOPES`), as a token with either looks
+players up anyway (their answers show the players' handles, and creating an event or a
+prompt tells which account ids exist). The backend does not enforce it:
+`ServiceTokenManager.Create` takes any known scopes, so a token created over the admin API
+with `Events` or `Prompts` alone has no `Players` routes.
 
 **Routes.** Each feature's controller maps its own (`MapRoutes`) with its OpenAPI summary and
 description; a refusal's body is a `ServiceApiErrorModel` (`message`, and the kind in `error`).
@@ -171,6 +176,17 @@ description; a refusal's body is a `ServiceApiErrorModel` (`message`, and the ki
   life, so the controller checks it on the event's status before the manager acts. The
   manager's refusals are the admin API's 400, 404 and 409 with a `ServiceApiErrorModel`. Each
   change is logged with the token's id and name.
+- `ServiceApiPromptController` (`Prompts`): confirmation prompts (doc 06, "Confirmation
+  prompts") under `/api/service/prompt`, the admin API's routes with its models and answers
+  (`ConfirmationPromptController`, above) but `/settings`, whose limits the create route's
+  description gives: the token's prompts (GET; pending and finished in the last day, newest
+  first), one (GET `/{id}`), create (POST) and cancel (POST `/{id}/cancel`). As with events,
+  a prompt the token creates is its own (`owner`), the token sees and cancels only its own
+  (an admin's or another token's prompt is a 404 `NotFound`, and is left alone), and the
+  controller checks the owner, fixed for the prompt's life, before the manager acts. The
+  list is the manager's, filtered in the controller. The manager's refusals are the admin
+  API's 400, 404 and 409 with a `ServiceApiErrorModel`. Each creation and cancellation is
+  logged with the token's id and name.
 - `ServiceApiWebhookController`, any token: a ping to the caller's receiver (POST
   `/api/service/webhook/ping`, below).
 
@@ -241,6 +257,13 @@ receive them; the OpenAPI document's description lists them. Besides `ping`:
   owner without a webhook or no longer active (logged at Debug). As they may come in any
   order, an event's `Completed` or `Cancelled`, which are final, tell a receiver that a
   webhook of an earlier state is stale.
+- `prompt.finished` (`ConfirmationPromptWebhooks`, a container singleton that listens to
+  `ConfirmationPromptManager`'s `PromptFinished`, doc 06, "Confirmation prompts"): a prompt
+  was finished, whichever way (confirmed, declined, cancelled by the token or an admin, or
+  expired), with `data` the prompt as `GET /api/service/prompt/{id}` shows it (`prompt`), its
+  state final. The `timestamp` is when it finished. It goes to the prompt's owner only, as
+  the events' do; an admin's prompt sends none. One webhook per prompt, so their order does
+  not matter. A lost one is made up for by reading the prompt, for a day after it finished.
 
 ## Admin web UI (`evos.admin/`)
 
