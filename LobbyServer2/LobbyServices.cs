@@ -42,6 +42,7 @@ public static class LobbyServices
         services.AddSingleton<IBotChat>(_ => ChatManager.Get()); // TODO ChatManager in the container
         services.AddSingleton<ConfirmationPromptManager>();
         services.AddSingleton<ConfirmationPromptWebhooks>();
+        services.AddSingleton<MapPickBanManager>();
         services.AddSingleton<LobbyShutdown>(); // TODO do not use concrete implementation
         services.AddSingleton<ILobbyShutdown>(provider => provider.GetRequiredService<LobbyShutdown>());
         services.AddSingleton<GameServerKeyManager>();
@@ -90,6 +91,7 @@ public static class LobbyServices
         services.AddHostedService<ServerStatisticsService>();
         services.AddHostedService<WebhookDeliveryService>();
         services.AddHostedService<ConfirmationPromptService>();
+        services.AddHostedService<MapPickBanService>();
         return services;
     }
 

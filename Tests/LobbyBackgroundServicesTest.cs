@@ -1,6 +1,7 @@
 using CentralServer;
 using CentralServer.ApiServer;
 using CentralServer.LobbyServer.Chat;
+using CentralServer.LobbyServer.Group;
 using CentralServer.LobbyServer.Matchmaking;
 using EvoS.Framework.DataAccess;
 using EvoS.Framework.DataAccess.Daos;
@@ -89,5 +90,28 @@ public class LobbyBackgroundServicesTest(ITestOutputHelper output) : EvosTest(ou
         await new ConfirmationPromptService(prompts, _time).RunOnceAsync();
 
         Assert.Equal(ConfirmationPromptState.Expired, prompts.GetPrompt(id)!.State);
+    }
+
+    [Fact]
+    public async Task MapPickBanService_ChoosesTheOverdueMaps()
+    {
+        AccountDao accounts = DB.CreateInMemory().AccountDao;
+        FakeSessionRegistry sessions = new();
+        RecordingClientNotifier notifier = new();
+        long[] captains = [TestIds.Next(), TestIds.Next()];
+        foreach (long accountId in captains)
+        {
+            accounts.CreateAccount(TestAccountHelper.MakeAccount(accountId, $"maps{accountId}", 1500, 0, "elo"));
+            sessions.StartSession(accountId);
+        }
+        MapPickBanManager pickBans = new(
+            accounts, sessions, new GroupManager(sessions, notifier, accounts, _time), notifier,
+            new RecordingBotChat(), _time);
+        Guid id = pickBans.Start(captains[0], captains[1], 3, null, null, 1).Session!.Id;
+        _time.Advance(MapPickBanManager.DefaultStepTime);
+
+        await new MapPickBanService(pickBans, _time).RunOnceAsync();
+
+        Assert.True(Assert.Single(pickBans.GetSession(id)!.Choices).Random);
     }
 }

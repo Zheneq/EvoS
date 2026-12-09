@@ -25,7 +25,6 @@ public class StaticStateRatchetTest
 
     private static readonly string[] Allowed =
     [
-        "CentralServer.ApiServer.AdminController.DefaultMapPool",
         "CentralServer.ApiServer.AdminController.OnAdminClearQueuePenalty",
         "CentralServer.ApiServer.AdminController.OnAdminPauseQueue",
         "CentralServer.ApiServer.AdminController.OnAdminScheduleShutdown",
