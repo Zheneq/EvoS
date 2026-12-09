@@ -1125,7 +1125,8 @@ export function setServiceTokenWebhook(
 
 // Confirmation prompts (ConfirmationPromptController): yes/no questions the Confirm chat bot whispers to a player. A
 // refusal is 400 for a wrong request or an unknown player, 404 for no such prompt and 409 for one finished already,
-// with the reason in `message` and its kind in `error`.
+// with the reason in `message` and its kind in `error`. An admin sees and cancels every prompt, the ones services
+// created on the service API included (`owner`).
 
 export enum ConfirmationPromptState {
     Pending = 'Pending',
@@ -1135,6 +1136,11 @@ export enum ConfirmationPromptState {
     Expired = 'Expired',
 }
 
+export interface PromptServiceToken {
+    id: string;
+    name: string;
+}
+
 export interface ConfirmationPrompt {
     id: string;
     accountId: number;
@@ -1142,8 +1148,9 @@ export interface ConfirmationPrompt {
     text: string;
     state: ConfirmationPromptState;
     createdAt: string;
-    createdByAccountId?: number;
+    createdByAccountId?: number; // the admin who created it; none for a service's
     createdByHandle?: string;
+    owner?: PromptServiceToken; // the service token it was created with; none for an admin's
     expiresAt: string;
     finishedAt?: string;
 }

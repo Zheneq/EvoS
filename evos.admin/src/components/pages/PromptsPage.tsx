@@ -77,7 +77,13 @@ function AccountLink({accountId, handle}: { accountId?: number, handle?: string 
         : <Link component={RouterLink} to={`/account/${accountId}`}>{handle ?? accountId}</Link>;
 }
 
-// Confirmation prompts: yes/no questions the Confirm chat bot whispers to a player (ConfirmationPromptController)
+// What the admin is told before cancelling a prompt a service created, which the service may be waiting on
+function ownerNote(prompt: ConfirmationPrompt): string {
+    return prompt.owner ? ` The service ${prompt.owner.name} created it and may be waiting for the answer.` : '';
+}
+
+// Confirmation prompts: yes/no questions the Confirm chat bot whispers to a player (ConfirmationPromptController), the
+// ones services created on the service API included
 export default function PromptsPage() {
     const [prompts, setPrompts] = useState<ConfirmationPrompt[]>();
     const [settings, setSettings] = useState<ConfirmationPromptSettings>();
@@ -168,7 +174,8 @@ export default function PromptsPage() {
             {error && <ErrorDialog error={error} onDismiss={() => setError(undefined)}/>}
             <BaseDialog
                 title={cancelling && `Cancel the prompt to ${cancelling.handle ?? cancelling.accountId}?`}
-                content="If it is the one they are shown, they are told it was cancelled, and shown their next one."
+                content={'If it is the one they are shown, they are told it was cancelled, and shown their next one.'
+                    + (cancelling ? ownerNote(cancelling) : '')}
                 dismissText="Keep it"
                 acceptText="Cancel it"
                 onAccept={() => {
@@ -202,7 +209,8 @@ export default function PromptsPage() {
                         Yes/no questions the Confirm bot whispers to a player in the game. A player is shown one prompt
                         at a time, their oldest pending one, and again at each login until it is finished. They answer
                         by whispering back yes or no. A prompt is pending until they answer, it is cancelled or it
-                        expires; a finished one is listed for a day.
+                        expires; a finished one is listed for a day. Services put prompts to players too, on the
+                        service API: those are listed here as well, with the service that created them.
                     </Typography>
                 </Box>
                 <Button variant="outlined" size="small" startIcon={<RefreshRoundedIcon/>} onClick={load}>
@@ -334,6 +342,16 @@ export default function PromptsPage() {
                                                         <Typography variant="caption" color="text.secondary">
                                                             by <AccountLink accountId={prompt.createdByAccountId}
                                                                             handle={prompt.createdByHandle}/>
+                                                        </Typography>
+                                                    )}
+                                                    {prompt.owner && (
+                                                        <Typography variant="caption" color="text.secondary">
+                                                            by the service{' '}
+                                                            <Tooltip title={`Service token ${prompt.owner.id}`}>
+                                                                <Link component={RouterLink} to="/service-tokens">
+                                                                    {prompt.owner.name}
+                                                                </Link>
+                                                            </Tooltip>
                                                         </Typography>
                                                     )}
                                                 </TableCell>
