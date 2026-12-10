@@ -74,7 +74,6 @@ public class AdminApiServer : ApiServer
         app.MapGet("/api/admin/player/adminMessage", AdminController.GetAdminMessages).RequireAuthorization("api_admin");
         app.MapPost("/api/admin/player/generateTempPassword", AdminController.GenerateTempPassword).RequireAuthorization("api_admin");
         app.MapPost("/api/admin/player/registrationCode", AdminController.IssueRegistrationCode).RequireAuthorization("api_admin");
-        app.MapPost("/api/admin/player/mapPickBan", AdminController.StartMapPickBan).RequireAuthorization("api_admin");
         app.MapGet("/api/admin/player/registrationCode", AdminController.GetRegistrationCodes).RequireAuthorization("api_admin");
         app.MapGet("/api/admin/player/usernameRequests", AdminController.GetUsernameRequests).RequireAuthorization("api_admin");
         app.MapPost("/api/admin/player/usernameRequest/confirm", AdminController.ConfirmUsernameRequest).RequireAuthorization("api_admin");
@@ -97,6 +96,11 @@ public class AdminApiServer : ApiServer
         app.MapGet("/api/admin/prompt/{id:guid}", ConfirmationPromptController.GetPrompt).RequireAuthorization("api_admin");
         app.MapPost("/api/admin/prompt", ConfirmationPromptController.CreatePrompt).RequireAuthorization("api_admin");
         app.MapPost("/api/admin/prompt/{id:guid}/cancel", ConfirmationPromptController.CancelPrompt).RequireAuthorization("api_admin");
+        app.MapGet("/api/admin/mapPickBan", MapPickBanController.GetSessions).RequireAuthorization("api_admin");
+        app.MapGet("/api/admin/mapPickBan/settings", MapPickBanController.GetSettings).RequireAuthorization("api_admin");
+        app.MapGet("/api/admin/mapPickBan/{id:guid}", MapPickBanController.GetSession).RequireAuthorization("api_admin");
+        app.MapPost("/api/admin/mapPickBan", MapPickBanController.StartSession).RequireAuthorization("api_admin");
+        app.MapPost("/api/admin/mapPickBan/{id:guid}/abort", MapPickBanController.AbortSession).RequireAuthorization("api_admin");
         app.MapGet("/api/admin/gameServer/keys", GameServerKeyController.GetKeys).RequireAuthorization("api_readonly");
         app.MapPost("/api/admin/gameServer/keys/{fingerprint}", GameServerKeyController.SetKeyStatus).RequireAuthorization("api_admin");
         app.MapGet("/api/admin/service/token", ServiceTokenController.GetTokens).RequireAuthorization("api_admin");

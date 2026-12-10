@@ -689,34 +689,6 @@ namespace CentralServer.ApiServer
             }
         }
 
-        public class MapPickBanModel
-        {
-            public long captainAAccountId { get; set; }
-            public long captainBAccountId { get; set; }
-            public int pickCount { get; set; }
-        }
-
-        public static IResult StartMapPickBan(
-            [FromBody] MapPickBanModel data,
-            ClaimsPrincipal user,
-            MapPickBanManager pickBans)
-        {
-            if (!ValidateAdmin(user, out IResult error, out long adminAccountId, out string adminHandle))
-            {
-                return error;
-            }
-
-            log.Info($"API MAP PICK/BAN by {adminHandle} ({adminAccountId}): " +
-                $"captainA={LobbyServerUtils.GetHandle(data.captainAAccountId)} ({data.captainAAccountId}) " +
-                $"captainB={LobbyServerUtils.GetHandle(data.captainBAccountId)} ({data.captainBAccountId}) " +
-                $"pickCount={data.pickCount}");
-            MapPickBanResult result = pickBans.Start(
-                data.captainAAccountId, data.captainBAccountId, data.pickCount, null, null, adminAccountId);
-            return result.Succeeded
-                ? Results.Ok()
-                : Results.BadRequest(new ApiServer.ErrorResponseModel { message = result.Message });
-        }
-
         public static bool ValidateAdmin(
             ClaimsPrincipal user,
             out IResult error,

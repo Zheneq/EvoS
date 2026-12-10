@@ -777,7 +777,7 @@ export interface MatchHistoryResponse {
 
 export function startMapPickBan(abort: AbortController, authHeader: string, captainAAccountId: number, captainBAccountId: number, pickCount: number) {
     return axios.post(
-        baseUrl + "/api/admin/player/mapPickBan",
+        baseUrl + "/api/admin/mapPickBan",
         { captainAAccountId, captainBAccountId, pickCount },
         { headers: { 'Authorization': authHeader }, signal: abort.signal });
 }
