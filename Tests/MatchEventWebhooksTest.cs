@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text.Json;
 using CentralServer.ApiServer;
 using CentralServer.BridgeServer;
+using CentralServer.LobbyServer;
 using CentralServer.LobbyServer.Event;
 using CentralServer.LobbyServer.Gamemode;
 using CentralServer.LobbyServer.Group;
@@ -87,16 +88,16 @@ public class MatchEventWebhooksTest : EvosTest
         _ = new MatchEventWebhooks(_events, _sender);
     }
 
-    private EventServiceToken NewToken(string? webhookUrl = Url)
+    private ServiceTokenOwner NewToken(string? webhookUrl = Url)
     {
         ServiceTokenResult created = _tokens.Create("site", null, [ServiceScope.Events], false, 7, webhookUrl, AdminId);
-        return new EventServiceToken(created.Token!.Id, created.Token.Name);
+        return new ServiceTokenOwner(created.Token!.Id, created.Token.Name);
     }
 
     private static List<EventPlayerRequest> Team(params long[] accountIds) =>
         accountIds.Select(id => new EventPlayerRequest(id, [])).ToList();
 
-    private MatchEventStatus CreateActive(EventServiceToken? owner)
+    private MatchEventStatus CreateActive(ServiceTokenOwner? owner)
     {
         MatchEventStatus ev = _events.CreateEvent("hooked", Deathmatch, Team(A), Team(B), owner).Status!;
         Assert.True(_events.ActivateEvent(ev.Id).Succeeded);
@@ -104,7 +105,7 @@ public class MatchEventWebhooksTest : EvosTest
     }
 
     // The event's match being played, every player online
-    private (MatchEventStatus Event, EventGame Game) StartMatch(EventServiceToken? owner)
+    private (MatchEventStatus Event, EventGame Game) StartMatch(ServiceTokenOwner? owner)
     {
         foreach (long accountId in A.Concat(B))
         {
@@ -128,7 +129,7 @@ public class MatchEventWebhooksTest : EvosTest
     [Fact]
     public async Task MatchEnded_ToTheOwner_WithTheEventAndWhichMatch()
     {
-        EventServiceToken owner = NewToken();
+        ServiceTokenOwner owner = NewToken();
         (MatchEventStatus ev, EventGame game) = StartMatch(owner);
         _time.Advance(TimeSpan.FromMinutes(20));
 
@@ -203,7 +204,7 @@ public class MatchEventWebhooksTest : EvosTest
     public async Task OnlyTheOwner()
     {
         NewToken("https://other.example.com/hook");
-        EventServiceToken owner = NewToken();
+        ServiceTokenOwner owner = NewToken();
         MatchEventStatus ev = _events.CreateEvent("hooked", AllFourCharacters, Team(A[0]), Team(B[0]), owner).Status!;
 
         _events.CancelEvent(ev.Id);
@@ -227,8 +228,8 @@ public class MatchEventWebhooksTest : EvosTest
     [Fact]
     public async Task OwnerWithoutAWebhookOrRevoked_NothingSent()
     {
-        EventServiceToken noWebhook = NewToken(webhookUrl: null);
-        EventServiceToken revoked = NewToken();
+        ServiceTokenOwner noWebhook = NewToken(webhookUrl: null);
+        ServiceTokenOwner revoked = NewToken();
         _tokens.Revoke(revoked.Id, AdminId);
         MatchEventStatus first = _events.CreateEvent("first", AllFourCharacters, Team(A[0]), Team(B[0]), noWebhook).Status!;
         MatchEventStatus second = _events.CreateEvent("second", AllFourCharacters, Team(A[1]), Team(B[1]), revoked).Status!;

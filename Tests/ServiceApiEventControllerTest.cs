@@ -2,6 +2,7 @@ using System.Security.Claims;
 using System.Text.Json;
 using CentralServer.ApiServer;
 using CentralServer.BridgeServer;
+using CentralServer.LobbyServer;
 using CentralServer.LobbyServer.Event;
 using CentralServer.LobbyServer.Gamemode;
 using CentralServer.LobbyServer.Group;
@@ -136,7 +137,7 @@ public class ServiceApiEventControllerTest : EvosTest
 
         Assert.Equal("Pending", ev.state);
         Assert.Equal(("site id", "site"), (ev.owner!.id, ev.owner.name));
-        Assert.Equal(new EventServiceToken("site id", "site"), _events.GetStatus(ev.id)!.Owner);
+        Assert.Equal(new ServiceTokenOwner("site id", "site"), _events.GetStatus(ev.id)!.Owner);
         Assert.Equal([ev.id], Answered<EventsResponse>(ListEvents(Site, _events)).events.Select(e => e.id));
         Assert.Equal(ev.id, Answered<EventModel>(GetEvent(ev.id, Site, _events)).id);
     }

@@ -19,7 +19,9 @@ namespace CentralServer.ApiServer;
 /// its bans and picks so far, whose turn it is and until when, and once it is completed, the maps of the match. A
 /// finished session is listed for a day, then gone. The manager's refusals are answered 400 for a wrong request or an
 /// unknown player, 404 for no such session and 409 for an offline or busy captain or a finished session, with the
-/// manager's message and the kind of refusal (<see cref="MapPickBanError"/>).
+/// manager's message and the kind of refusal (<see cref="MapPickBanError"/>). A session a service started on the
+/// service API (<see cref="ServiceApiMapPickBanController"/>) shows its token (<c>owner</c>); admins see and abort
+/// every session.
 /// </summary>
 public static class MapPickBanController
 {
@@ -60,6 +62,7 @@ public static class MapPickBanController
         public int stepTimeSeconds { get; set; }
         public long? startedByAccountId { get; set; }
         public string? startedByHandle { get; set; }
+        public ServiceTokenOwnerModel? owner { get; set; }
         public DateTime startedAt { get; set; }
         [JsonConverter(typeof(JsonStringEnumConverter))]
         public MapPickBanState state { get; set; }
@@ -121,7 +124,12 @@ public static class MapPickBanController
         {
             return error;
         }
-        return Results.Ok(new MapPickBanSettingsResponse
+        return Results.Ok(Settings());
+    }
+
+    internal static MapPickBanSettingsResponse Settings()
+    {
+        return new MapPickBanSettingsResponse
         {
             pickCounts = [1, 3, 5],
             poolSize = MapPickBanManager.PoolSize,
@@ -130,7 +138,7 @@ public static class MapPickBanController
             defaultStepTimeSeconds = (int)MapPickBanManager.DefaultStepTime.TotalSeconds,
             minStepTimeSeconds = (int)MapPickBanManager.MinStepTime.TotalSeconds,
             maxStepTimeSeconds = (int)MapPickBanManager.MaxStepTime.TotalSeconds,
-        });
+        };
     }
 
     public static IResult GetSession(Guid id, ClaimsPrincipal user, MapPickBanManager pickBans, AccountDao accounts)
@@ -224,6 +232,7 @@ public static class MapPickBanController
             startedByHandle = session.StartedByAccountId is { } startedBy
                 ? accounts.GetAccount(startedBy)?.Handle
                 : null,
+            owner = session.Owner is { } token ? new ServiceTokenOwnerModel { id = token.Id, name = token.Name } : null,
             startedAt = session.StartedAt,
             state = session.State,
             choices = session.Choices

@@ -1,3 +1,4 @@
+using CentralServer.LobbyServer;
 using CentralServer.LobbyServer.Chat;
 using CentralServer.LobbyServer.Group;
 using EvoS.Framework.DataAccess;
@@ -143,6 +144,7 @@ public class MapPickBanManagerTest : EvosTest
         Assert.Equal(Pool, Names(session.Pool));
         Assert.Equal(MapPickBanManager.DefaultStepTime, session.StepTime);
         Assert.Equal(Admin, session.StartedByAccountId);
+        Assert.Null(session.Owner);
         Assert.Equal(Now, session.StartedAt);
         Assert.Equal(MapPickBanState.InProgress, session.State);
         Assert.Empty(session.Choices);
@@ -260,6 +262,25 @@ public class MapPickBanManagerTest : EvosTest
         Assert.Empty(Whispers(C));
         Start(captainA: C, captainB: Outsider);
         Assert.Equal(2, _manager.GetSessions().Count);
+    }
+
+    // Run as an admin's is, and kept with the token
+    [Fact]
+    public void Start_ByAService_TheTokensSession()
+    {
+        LogIn(A, B, C);
+        ServiceTokenOwner token = new("token id", "site");
+
+        MapPickBanResult result = _manager.Start(A, B, 3, null, null, token);
+
+        Assert.True(result.Succeeded, result.Message);
+        Assert.Null(result.Session!.StartedByAccountId);
+        Assert.Equal(token, result.Session.Owner);
+        Assert.Equal(token, Session(result.Session).Owner);
+        Assert.Equal([Prompt(MapPickBanAction.Ban, Pool, "2 minutes")], Whispers(A));
+        Assert.True(_chat.Listens(Bot, B));
+        // A captain is in one session at a time, whoever started it
+        Assert.Equal(MapPickBanError.CaptainBusy, StartError(captainA: C, captainB: B));
     }
 
     [Fact]

@@ -12,6 +12,7 @@ public enum ServiceScope
     Players,     // player lookups by handle or account id
     Events,      // match events: creating and running the ones you've created
     Prompts,     // confirmation prompts: asking players yes/no questions, and following the ones you've asked
+    MapPickBan,  // map pick/ban sessions: starting them for two captains, and following the ones you've started
 }
 
 public enum ServiceTokenStatus

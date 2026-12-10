@@ -313,6 +313,30 @@ public class ServiceApiServerTest : EvosTest, IAsyncLifetime
         Assert.Equal(HttpStatusCode.Forbidden, (await Post("/api/service/prompt", players, new { })).StatusCode);
     }
 
+    [Fact]
+    public async Task MapPickBanRoutes_TakeTheMapPickBanScope()
+    {
+        string pickBans = NewToken(scopes: [ServiceScope.MapPickBan]);
+        string players = NewToken(scopes: [ServiceScope.Players]);
+        string unknown = $"/api/service/mapPickBan/{Guid.NewGuid()}";
+
+        foreach (string path in new[] { "/api/service/mapPickBan", "/api/service/mapPickBan/settings" })
+        {
+            Assert.Equal(HttpStatusCode.OK, (await Get(path, pickBans)).StatusCode);
+            Assert.Equal(HttpStatusCode.Forbidden, (await Get(path, players)).StatusCode);
+        }
+        (HttpMethod, string)[] routes = [(HttpMethod.Get, unknown), (HttpMethod.Post, $"{unknown}/abort")];
+        foreach ((HttpMethod method, string path) in routes)
+        {
+            HttpResponseMessage response = await Send(method, path, pickBans);
+            Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+            Assert.Equal("NotFound", (await response.Content.ReadFromJsonAsync<ServiceApiErrorModel>())!.error);
+            Assert.Equal(HttpStatusCode.Forbidden, (await Send(method, path, players)).StatusCode);
+        }
+        Assert.Equal(HttpStatusCode.BadRequest, (await Post("/api/service/mapPickBan", pickBans, new { })).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await Post("/api/service/mapPickBan", players, new { })).StatusCode);
+    }
+
     // A prompt for a new player, created by the token over HTTP: its answer
     private async Task<HttpResponseMessage> CreatePrompt(string jwt)
     {

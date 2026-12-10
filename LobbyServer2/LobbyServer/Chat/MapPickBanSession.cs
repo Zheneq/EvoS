@@ -34,7 +34,8 @@ public sealed record MapPickBanChoice(
 
 /// <summary>A map pick/ban session as it was when it was read.</summary>
 /// <param name="StepTime">How long a captain has for each ban or pick</param>
-/// <param name="StartedByAccountId">The admin who started it</param>
+/// <param name="StartedByAccountId">The admin who started it; null for a service's</param>
+/// <param name="Owner">The service token it was started with; null for an admin's</param>
 /// <param name="Choices">The bans and picks made so far, in order</param>
 /// <param name="TotalSteps">How many bans and picks it has: six</param>
 /// <param name="CurrentCaptainAccountId">Who bans or picks now; null once it is finished</param>
@@ -49,6 +50,7 @@ public sealed record MapPickBanStatus(
     IReadOnlyList<MapOption> Pool,
     TimeSpan StepTime,
     long? StartedByAccountId,
+    ServiceTokenOwner? Owner,
     DateTime StartedAt,
     MapPickBanState State,
     IReadOnlyList<MapPickBanChoice> Choices,
@@ -84,6 +86,7 @@ internal sealed class MapPickBanSession
         IReadOnlyList<MapOption> pool,
         TimeSpan stepTime,
         long? startedByAccountId,
+        ServiceTokenOwner? owner,
         DateTime now)
     {
         _captains = [captainA, captainB];
@@ -94,6 +97,7 @@ internal sealed class MapPickBanSession
         Pool = pool.ToList();
         StepTime = stepTime;
         StartedByAccountId = startedByAccountId;
+        Owner = owner;
         StartedAt = now;
         StepDeadline = now + stepTime;
     }
@@ -103,6 +107,7 @@ internal sealed class MapPickBanSession
     public IReadOnlyList<MapOption> Pool { get; }
     public TimeSpan StepTime { get; }
     public long? StartedByAccountId { get; }
+    public ServiceTokenOwner? Owner { get; }
     public DateTime StartedAt { get; }
     public MapPickBanState State { get; private set; } = MapPickBanState.InProgress;
     public DateTime? FinishedAt { get; private set; }
@@ -182,6 +187,7 @@ internal sealed class MapPickBanSession
             Pool,
             StepTime,
             StartedByAccountId,
+            Owner,
             StartedAt,
             State,
             _choices.ToList(),

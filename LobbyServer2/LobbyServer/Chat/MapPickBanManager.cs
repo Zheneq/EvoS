@@ -35,12 +35,14 @@ public sealed record MapPickBanResult(MapPickBanStatus? Session, MapPickBanError
 }
 
 /// <summary>
-/// Map pick/ban sessions, which an admin starts for two captains and the <c>Maps</c> chat bot runs: it whispers to the
-/// captain whose turn it is to ban or pick a map, who answers by whispering back, and tells both captains' groups of
-/// each choice and of the result (<see cref="MapPickBanSession"/>). A captain is in one session at a time. A captain
-/// who does not answer within the session's step time has a map chosen for them at random, so that a session always
-/// ends; <see cref="MapPickBanService"/> checks every few seconds. A captain who logs in during a session is asked
-/// again, if it is their turn. Sessions are kept in memory, and a finished one for <see cref="FinishedLifetime"/>.
+/// Map pick/ban sessions, which an admin or a service starts for two captains and the <c>Maps</c> chat bot runs: it
+/// whispers to the captain whose turn it is to ban or pick a map, who answers by whispering back, and tells both
+/// captains' groups of each choice and of the result (<see cref="MapPickBanSession"/>). A captain is in one session at
+/// a time. A captain who does not answer within the session's step time has a map chosen for them at random, so that a
+/// session always ends; <see cref="MapPickBanService"/> checks every few seconds. A captain who logs in during a
+/// session is asked again, if it is their turn. A service's session is its token's
+/// (<see cref="MapPickBanStatus.Owner"/>); the manager runs any. Sessions are kept in memory, and a finished one for
+/// <see cref="FinishedLifetime"/>.
 /// </summary>
 public sealed class MapPickBanManager
 {
@@ -131,6 +133,32 @@ public sealed class MapPickBanManager
         TimeSpan? stepTime,
         long adminAccountId)
     {
+        return Start(captainA, captainB, pickCount, maps, stepTime, adminAccountId, null);
+    }
+
+    /// <summary>
+    /// Starts a session for a service, whose it is (<see cref="MapPickBanStatus.Owner"/>), as an admin's starts.
+    /// </summary>
+    public MapPickBanResult Start(
+        long captainA,
+        long captainB,
+        int pickCount,
+        IReadOnlyList<string?>? maps,
+        TimeSpan? stepTime,
+        ServiceTokenOwner owner)
+    {
+        return Start(captainA, captainB, pickCount, maps, stepTime, null, owner);
+    }
+
+    private MapPickBanResult Start(
+        long captainA,
+        long captainB,
+        int pickCount,
+        IReadOnlyList<string?>? maps,
+        TimeSpan? stepTime,
+        long? adminAccountId,
+        ServiceTokenOwner? owner)
+    {
         if (pickCount is not (1 or 3 or 5))
         {
             return Invalid("A session picks 1, 3 or 5 maps");
@@ -187,14 +215,15 @@ public sealed class MapPickBanManager
             }
 
             MapPickBanSession session = new(
-                captainA, handleA, captainB, handleB, pickCount, pool, step, adminAccountId, now);
+                captainA, handleA, captainB, handleB, pickCount, pool, step, adminAccountId, owner, now);
             _all[session.Id] = session;
             foreach (long captain in session.Captains)
             {
                 _byCaptain[captain] = session;
                 _chat.RegisterWhisperHandler(captain, BotHandle, OnWhisper);
             }
-            log.Info($"Map pick/ban session {session.Id} started by {adminAccountId}: "
+            log.Info($"Map pick/ban session {session.Id} started by "
+                     + (owner is null ? $"{adminAccountId}" : $"service token {owner.Id} '{owner.Name}'") + ": "
                      + $"captainA={Who(session, captainA)} captainB={Who(session, captainB)} "
                      + $"pickCount={pickCount} stepTime={step} maps=[{string.Join(", ", names)}]");
             Announce(session, session.StartText());

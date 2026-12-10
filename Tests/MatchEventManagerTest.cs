@@ -1,4 +1,5 @@
 using CentralServer.BridgeServer;
+using CentralServer.LobbyServer;
 using CentralServer.LobbyServer.Event;
 using CentralServer.LobbyServer.Gamemode;
 using CentralServer.LobbyServer.Group;
@@ -232,7 +233,7 @@ public class MatchEventManagerTest : EvosTest
     public void Create_ByAServiceToken_TheTokensForGood()
     {
         StartSessions(A.Concat(B));
-        EventServiceToken token = new("token id", "tournament site");
+        ServiceTokenOwner token = new("token id", "tournament site");
 
         MatchEventResult result = _manager.CreateEvent("service event", Deathmatch, Team(A), Team(B), token);
 

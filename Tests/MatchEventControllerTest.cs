@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using CentralServer.BridgeServer;
+using CentralServer.LobbyServer;
 using CentralServer.LobbyServer.Event;
 using CentralServer.LobbyServer.Gamemode;
 using CentralServer.LobbyServer.Group;
@@ -161,7 +162,7 @@ public class MatchEventControllerTest : EvosTest
         Guid id = _events.CreateEvent("service event", Deathmatch,
             A.Select(a => new EventPlayerRequest(a, [])).ToList(),
             B.Select(b => new EventPlayerRequest(b, [])).ToList(),
-            new EventServiceToken("token id", "tournament site")).Status!.Id;
+            new ServiceTokenOwner("token id", "tournament site")).Status!.Id;
 
         EventModel listed = Assert.Single(Answered<EventsResponse>(ListEvents(Admin, _events)).events);
         Assert.Equal(id, listed.id);

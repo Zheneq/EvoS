@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Linq;
 using System.Security.Claims;
+using CentralServer.LobbyServer;
 using CentralServer.LobbyServer.Event;
 using EvoS.Framework.DataAccess.Daos;
 using log4net;
@@ -159,7 +160,7 @@ public static class ServiceApiEventController
 
     public static IResult ListEvents(ClaimsPrincipal user, MatchEventManager events)
     {
-        if (!TryGetToken(user, out EventServiceToken? token))
+        if (!TryGetToken(user, out ServiceTokenOwner? token))
         {
             return Results.Unauthorized();
         }
@@ -176,7 +177,7 @@ public static class ServiceApiEventController
 
     public static IResult GetEvent(Guid id, ClaimsPrincipal user, MatchEventManager events)
     {
-        if (!TryGetToken(user, out EventServiceToken? token))
+        if (!TryGetToken(user, out ServiceTokenOwner? token))
         {
             return Results.Unauthorized();
         }
@@ -188,7 +189,7 @@ public static class ServiceApiEventController
 
     public static IResult CreateEvent([FromBody] CreateEventRequest data, ClaimsPrincipal user, MatchEventManager events)
     {
-        if (!TryGetToken(user, out EventServiceToken? token))
+        if (!TryGetToken(user, out ServiceTokenOwner? token))
         {
             return Results.Unauthorized();
         }
@@ -241,7 +242,7 @@ public static class ServiceApiEventController
         string action,
         Func<MatchEventResult> act)
     {
-        if (!TryGetToken(user, out EventServiceToken? token))
+        if (!TryGetToken(user, out ServiceTokenOwner? token))
         {
             return Results.Unauthorized();
         }
@@ -253,14 +254,14 @@ public static class ServiceApiEventController
         return Answer(result);
     }
 
-    private static bool TryGetToken(ClaimsPrincipal user, [NotNullWhen(true)] out EventServiceToken? token)
+    private static bool TryGetToken(ClaimsPrincipal user, [NotNullWhen(true)] out ServiceTokenOwner? token)
     {
         string? id = user.FindFirstValue(ClaimTypes.NameIdentifier);
-        token = id is null ? null : new EventServiceToken(id, user.FindFirstValue(ClaimTypes.Name) ?? "");
+        token = id is null ? null : new ServiceTokenOwner(id, user.FindFirstValue(ClaimTypes.Name) ?? "");
         return token is not null;
     }
 
-    private static bool IsOwn(MatchEventStatus status, EventServiceToken token) => status.Owner?.Id == token.Id;
+    private static bool IsOwn(MatchEventStatus status, ServiceTokenOwner token) => status.Owner?.Id == token.Id;
 
     private static MatchEventResult NotFound(Guid id) => MatchEventResult.Fail(MatchEventError.NotFound, $"No event {id}");
 
@@ -275,5 +276,5 @@ public static class ServiceApiEventController
     private static IResult Refusal(MatchEventError kind, string? message) =>
         Refused(kind, new ServiceApiErrorModel { message = message, error = kind.ToString() });
 
-    private static string Describe(EventServiceToken token) => $"service token {token.Id} '{token.Name}'";
+    private static string Describe(ServiceTokenOwner token) => $"service token {token.Id} '{token.Name}'";
 }

@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using System.Text.Json;
+using CentralServer.LobbyServer;
 using CentralServer.LobbyServer.Chat;
 using CentralServer.LobbyServer.Group;
 using EvoS.Framework.DataAccess;
@@ -111,6 +112,7 @@ public class MapPickBanControllerTest : EvosTest
         Assert.Equal("Flyway Freighter", session.pool[0].displayName);
         Assert.Equal(120, session.stepTimeSeconds);
         Assert.Equal((AdminId, $"admin#{AdminId}"), (session.startedByAccountId, session.startedByHandle));
+        Assert.Null(session.owner);
         Assert.Equal(Now, session.startedAt);
         Assert.Equal(MapPickBanState.InProgress, session.state);
         Assert.Empty(session.choices);
@@ -124,6 +126,20 @@ public class MapPickBanControllerTest : EvosTest
         Assert.Equivalent(session, Assert.Single(List().sessions), strict: true);
         Assert.Equivalent(session, Answered<MapPickBanModel>(Get(session.id)), strict: true);
         Assert.True(_chat.Listens(Bot, A));
+    }
+
+    // An admin sees a service's session with its token, and aborts it as any other
+    [Fact]
+    public void ServicesSession_ShownWithItsToken()
+    {
+        Guid id = _pickBans.Start(A, B, 3, null, null, new ServiceTokenOwner("token id", "site")).Session!.Id;
+
+        MapPickBanModel listed = Assert.Single(List().sessions);
+        Assert.Null(listed.startedByAccountId);
+        Assert.Null(listed.startedByHandle);
+        Assert.Equal(("token id", "site"), (listed.owner!.id, listed.owner.name));
+        Assert.Equivalent(listed, Answered<MapPickBanModel>(Get(id)), strict: true);
+        Assert.Equal(MapPickBanState.Aborted, Answered<MapPickBanModel>(Abort(id)).state);
     }
 
     [Fact]

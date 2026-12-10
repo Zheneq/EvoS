@@ -115,7 +115,7 @@ public sealed class MatchEventManager
         string subType,
         IReadOnlyList<EventPlayerRequest> teamA,
         IReadOnlyList<EventPlayerRequest> teamB,
-        EventServiceToken? owner = null)
+        ServiceTokenOwner? owner = null)
     {
         if (string.IsNullOrWhiteSpace(name))
         {
