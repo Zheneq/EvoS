@@ -196,8 +196,13 @@ function ResultCell({session}: { session: MapPickBanSession }) {
     );
 }
 
+// What the admin is told before aborting a session a service started, which the service may be waiting on
+function ownerNote(session: MapPickBanSession): string {
+    return session.owner ? ` The service ${session.owner.name} started it and may be waiting for the maps.` : '';
+}
+
 // Map pick/ban sessions: two captains ban and pick the maps of their match by whispering the Maps chat bot
-// (MapPickBanController)
+// (MapPickBanController), the ones services started on the service API included
 export default function MapPickBanPage() {
     const [sessions, setSessions] = useState<MapPickBanSession[]>();
     const [settings, setSettings] = useState<MapPickBanSettings>();
@@ -322,7 +327,7 @@ export default function MapPickBanPage() {
                 title={aborting && `Abort the pick/ban of ${handleOf(aborting, aborting.captainAAccountId)} `
                     + `and ${handleOf(aborting, aborting.captainBAccountId)}?`}
                 content={'The bot tells both teams it was aborted. Its bans and picks give no maps, and the captains '
-                    + 'are free for another session.'}
+                    + 'are free for another session.' + (aborting ? ownerNote(aborting) : '')}
                 dismissText="Keep it"
                 acceptText="Abort it"
                 onAccept={() => {
@@ -358,7 +363,8 @@ export default function MapPickBanPage() {
                         captain has a time limit for each turn; a turn not taken in time is taken at random. The bot
                         tells both teams each ban and pick, and the maps of the match at the end. Both captains must
                         be online to start, and in no other session; a captain who logs out is asked again at login. A
-                        finished session is listed for a day.
+                        finished session is listed for a day. Services start sessions too, on the service API: those
+                        are listed here as well, with the service that started them.
                     </Typography>
                 </Box>
                 <Button variant="outlined" size="small" startIcon={<RefreshRoundedIcon/>} onClick={load}>
@@ -530,6 +536,16 @@ export default function MapPickBanPage() {
                                                         <Typography variant="caption" color="text.secondary">
                                                             by <AccountLink accountId={session.startedByAccountId}
                                                                             handle={session.startedByHandle}/>
+                                                        </Typography>
+                                                    )}
+                                                    {session.owner && (
+                                                        <Typography variant="caption" color="text.secondary">
+                                                            by the service{' '}
+                                                            <Tooltip title={`Service token ${session.owner.id}`}>
+                                                                <Link component={RouterLink} to="/service-tokens">
+                                                                    {session.owner.name}
+                                                                </Link>
+                                                            </Tooltip>
                                                         </Typography>
                                                     )}
                                                 </TableCell>

@@ -917,7 +917,7 @@ export interface EventMatch {
     teamBPoints: number;
 }
 
-// The service token something was created with on the service API: an event or a prompt
+// The service token something was created with on the service API: an event, a prompt or a map pick/ban session
 export interface ServiceTokenOwner {
     id: string;
     name: string;
@@ -1198,7 +1198,7 @@ export function cancelConfirmationPrompt(abort: AbortController, authHeader: str
 // maps from a pool until the maps of their match are set. A turn not taken in time is taken at random. Every action
 // answers with the session as it is after it. A refusal is 400 for a wrong request or an unknown player, 404 for no
 // such session and 409 for an offline or busy captain or a finished session, with the reason in `message` and its kind
-// in `error`.
+// in `error`. An admin sees and aborts every session, the ones services started on the service API included (`owner`).
 
 export enum MapPickBanState {
     InProgress = 'InProgress',
@@ -1230,6 +1230,7 @@ export interface MapPickBanSession {
     stepTimeSeconds: number;
     startedByAccountId?: number;
     startedByHandle?: string;
+    owner?: ServiceTokenOwner;
     startedAt: string;
     state: MapPickBanState;
     choices: MapPickBanChoice[]; // the bans and picks so far, in order
