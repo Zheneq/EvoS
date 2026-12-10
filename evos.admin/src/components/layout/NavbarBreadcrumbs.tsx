@@ -24,12 +24,12 @@ const routeNameMap: Record<string, string> = {
   'game-servers': 'Game Servers',
   'events': 'Events',
   'prompts': 'Prompts',
+  'pick-ban': 'Pick/Ban',
   'service-tokens': 'Service Tokens',
   'account': 'Account',
   'chat': 'Chat History',
   'matches': 'Match History',
   'feedback': 'Feedback & Reports',
-  'debug': 'Debug',
   'login': 'Login',
 };
 

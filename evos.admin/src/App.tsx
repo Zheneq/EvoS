@@ -12,11 +12,11 @@ import ChatHistoryPage from './components/pages/ChatHistoryPage';
 import MatchPage from './components/pages/MatchPage';
 import MatchHistoryPage from './components/pages/MatchHistoryPage';
 import ReportHistoryPage from './components/pages/ReportHistoryPage';
-import DebugPage from './components/pages/DebugPage';
 import GameServersPage from './components/pages/GameServersPage';
 import EventsPage from './components/pages/EventsPage';
 import ServiceTokensPage from './components/pages/ServiceTokensPage';
 import PromptsPage from './components/pages/PromptsPage';
+import MapPickBanPage from './components/pages/MapPickBanPage';
 import AppTheme from './theme/AppTheme';
 import { DashboardLayout } from './components/layout';
 
@@ -53,10 +53,10 @@ function App() {
             <Route path="/account/:accountId/matches/:matchId" element={page('Match Details', <MatchPage />)} />
             <Route path="/account/:accountId/matches" element={page('Match History', <MatchHistoryPage />)} />
             <Route path="/account/:accountId/feedback" element={page('Report History', <ReportHistoryPage />)} />
-            <Route path="/debug" element={page('Debug Tools', <DebugPage />)} />
             <Route path="/game-servers" element={page('Game Servers', <GameServersPage />)} />
             <Route path="/events" element={page('Events', <EventsPage />)} />
             <Route path="/prompts" element={page('Prompts', <PromptsPage />)} />
+            <Route path="/pick-ban" element={page('Pick/Ban', <MapPickBanPage />)} />
             <Route path="/service-tokens" element={page('Service Tokens', <ServiceTokensPage />)} />
           </Routes>
         </DashboardLayout>

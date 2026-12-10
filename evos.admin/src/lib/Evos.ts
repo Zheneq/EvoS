@@ -775,13 +775,6 @@ export interface MatchHistoryResponse {
     matches: MatchHistoryEntry[];
 }
 
-export function startMapPickBan(abort: AbortController, authHeader: string, captainAAccountId: number, captainBAccountId: number, pickCount: number) {
-    return axios.post(
-        baseUrl + "/api/admin/mapPickBan",
-        { captainAAccountId, captainBAccountId, pickCount },
-        { headers: { 'Authorization': authHeader }, signal: abort.signal });
-}
-
 export function getMatchHistory(
     abort: AbortController,
     authHeader: string,
@@ -946,7 +939,8 @@ export interface MatchEventsResponse {
     events: MatchEvent[];
 }
 
-export interface EventMap {
+// A map as the API answers it: its name in the game, which requests give, and the name players see
+export interface GameMap {
     name: string;
     displayName: string;
 }
@@ -958,7 +952,7 @@ export interface EventSubType {
     teamBCharacters: number;
     // How many characters a player can be given; none counts as one, the one they have selected
     charactersPerPlayer: number[];
-    maps: EventMap[];
+    maps: GameMap[];
 }
 
 export interface EventSubTypesResponse {
@@ -1200,6 +1194,107 @@ export function createConfirmationPrompt(
 export function cancelConfirmationPrompt(abort: AbortController, authHeader: string, id: string) {
     return axios.post<ConfirmationPrompt>(
         baseUrl + `/api/admin/prompt/${id}/cancel`,
+        {},
+        { headers: { 'Authorization': authHeader }, signal: abort.signal });
+}
+
+// Map pick/ban sessions (MapPickBanController): two captains take turns whispering the Maps chat bot to ban and pick
+// maps from a pool until the maps of their match are set. A turn not taken in time is taken at random. Every action
+// answers with the session as it is after it. A refusal is 400 for a wrong request or an unknown player, 404 for no
+// such session and 409 for an offline or busy captain or a finished session, with the reason in `message` and its kind
+// in `error`.
+
+export enum MapPickBanState {
+    InProgress = 'InProgress',
+    Completed = 'Completed',
+    Aborted = 'Aborted',
+}
+
+export enum MapPickBanAction {
+    Ban = 'Ban',
+    Pick = 'Pick',
+}
+
+export interface MapPickBanChoice {
+    action: MapPickBanAction;
+    captainAccountId: number;
+    map: GameMap;
+    random: boolean; // made for the captain once their time was up
+    at: string;
+}
+
+export interface MapPickBanSession {
+    id: string;
+    captainAAccountId: number; // bans first
+    captainAHandle?: string;
+    captainBAccountId: number;
+    captainBHandle?: string;
+    pickCount: number;
+    pool: GameMap[];
+    stepTimeSeconds: number;
+    startedByAccountId?: number;
+    startedByHandle?: string;
+    startedAt: string;
+    state: MapPickBanState;
+    choices: MapPickBanChoice[]; // the bans and picks so far, in order
+    totalSteps: number;
+    // Whose turn it is, to do what, and when it is taken at random; none once finished
+    currentCaptainAccountId?: number;
+    currentAction?: MapPickBanAction;
+    stepDeadline?: string;
+    result: GameMap[]; // the maps of the match, in order, once completed: the picks, then the map left
+    finishedAt?: string;
+}
+
+export interface MapPickBanSessionsResponse {
+    sessions: MapPickBanSession[];
+}
+
+// What a new session may have, and has unless the request says otherwise
+export interface MapPickBanSettings {
+    pickCounts: number[];
+    poolSize: number;
+    defaultPool: string[];
+    maps: GameMap[]; // the maps a pool may have
+    defaultStepTimeSeconds: number;
+    minStepTimeSeconds: number;
+    maxStepTimeSeconds: number;
+}
+
+export interface StartMapPickBanRequest {
+    captainAAccountId: number;
+    captainBAccountId: number;
+    pickCount: number;
+    maps?: string[]; // the pool's map names; the default pool if none
+    stepTimeSeconds?: number;
+}
+
+// The sessions in progress and the ones finished in the last day, newest first
+export function getMapPickBanSessions(abort: AbortController, authHeader: string) {
+    return axios.get<MapPickBanSessionsResponse>(
+        baseUrl + "/api/admin/mapPickBan",
+        { headers: { 'Authorization': authHeader }, signal: abort.signal });
+}
+
+export function getMapPickBanSettings(abort: AbortController, authHeader: string) {
+    return axios.get<MapPickBanSettings>(
+        baseUrl + "/api/admin/mapPickBan/settings",
+        { headers: { 'Authorization': authHeader }, signal: abort.signal });
+}
+
+// Both captains must be online and in no other session. The bot announces it to both captains' groups and asks
+// captain A for the first ban.
+export function startMapPickBan(abort: AbortController, authHeader: string, request: StartMapPickBanRequest) {
+    return axios.post<MapPickBanSession>(
+        baseUrl + "/api/admin/mapPickBan",
+        request,
+        { headers: { 'Authorization': authHeader }, signal: abort.signal });
+}
+
+// The bot tells both captains' groups
+export function abortMapPickBan(abort: AbortController, authHeader: string, id: string) {
+    return axios.post<MapPickBanSession>(
+        baseUrl + `/api/admin/mapPickBan/${id}/abort`,
         {},
         { headers: { 'Authorization': authHeader }, signal: abort.signal });
 }
