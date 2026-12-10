@@ -57,11 +57,11 @@ The source code for both client and server is available in a sibling repo `hc`.
      `StopAsync` (`LobbyServices.AddLobbyBackgroundServices`, only the host registers them):
      `GroupRequestExpiryService` (5 s), `MatchmakingService` (20 s, the matchmaking tick),
      `ServerStatisticsService` (30 min, the audience gauge), `WebhookDeliveryService` (1 s,
-     doc 09) and `ConfirmationPromptService` (5 s, doc 06). They derive from
-     `PeriodicService` (`Utils/`): one run at start, then one per period on an injected
-     `TimeProvider`; a run that throws is logged and the next one happens on time; tests
-     call `RunOnceAsync()`. `FriendsTask` is still a `PeriodicRunner` started by hand with
-     `Task.Run`.
+     doc 09), `ConfirmationPromptService` (5 s, doc 06) and `MapPickBanService` (5 s, doc
+     06). They derive from `PeriodicService` (`Utils/`): one run at start, then one per
+     period on an injected `TimeProvider`; a run that throws is logged and the next one
+     happens on time; tests call `RunOnceAsync()`. `FriendsTask` is still a
+     `PeriodicRunner` started by hand with `Task.Run`.
    - Starts `AdminApiServer`, `UserApiServer` and `ServiceApiServer` (separate Kestrel hosts;
      each stays off while its key is empty).
 4. DirectoryServer started on its own thread (its own Kestrel `WebHost`).

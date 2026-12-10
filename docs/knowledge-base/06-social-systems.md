@@ -100,7 +100,7 @@ the invitee being online.
   usernames (`LoginManager`) include the bots' names, `confirm` and `maps`: a player who
   cannot reply types the bot's name, and no player may get that whisper. They are checked
   at registration only, so an account named so before keeps its name (B9).
-- `MapPickBanSession`: map pick/ban voting session driven through chat commands.
+- `MapPickBanManager`: the `Maps` bot (below).
 - `ConfirmationPromptManager`: the `Confirm` bot (below).
 - `AdminMessageManager`: pending admin messages delivered on login.
 
@@ -157,6 +157,50 @@ answer, a cancellation and an expiry cannot both take effect.
   throws is logged, and the change stands. A refused cancellation or an answer not
   understood raises nothing. `ConfirmationPromptWebhooks` (doc 09, "Service API") sends it
   to the prompt's owner as a webhook.
+
+## Map pick/ban (`Maps` bot)
+
+`MapPickBanManager` (`LobbyServer/Chat/`, a container singleton) runs map drafts for
+admins, through the admin API's `MapPickBanController` and the admin page's Pick/Ban
+(`/pick-ban`, doc 09): two captains take turns banning and picking maps from a pool until
+the maps of their match are set. The `Maps` bot whispers the captain whose turn it is the
+maps left, numbered, and how long they have; they answer by whispering back a number, a
+map's display name or its name in the game (any case, trimmed). Anything else is answered
+with what was wrong and the maps again, with the time left. A captain who whispers out of
+turn is told whose turn it is. Sessions are kept in memory only, so a restart drops them.
+
+- Starting one takes the two captains' account ids, how many maps the match needs (1, 3 or
+  5), a pool of 7 different maps of `Maps.GetMapName` by their names in the game (the first
+  seven if none is given) and how long a captain has for each turn, from 30 seconds to 10
+  minutes (2 minutes if none is given). Refused as `InvalidRequest` for another count, pool
+  or time, or one captain twice, as `UnknownPlayer` for an account that does not exist, as `CaptainBusy`
+  for a captain in another session in progress, and as `CaptainOffline` for a captain not
+  online. The admin who started it is kept.
+- Six turns, captain A first, then alternating: for 1 map six bans; for 3, two bans, two
+  picks, two bans; for 5, two bans and four picks. The maps of the match are the picks in
+  order, then the map left.
+- Each step has a deadline, the step time from the end of the one before. A captain who does
+  not answer in time has a map chosen for them at random, so every session ends, completed
+  or aborted. `MapPickBanService` (a `PeriodicService`) calls `ProcessDue` every 5 seconds,
+  so a random choice can be up to 5 seconds late; an answer after the deadline makes the
+  random choice instead of the captain's.
+- Everyone in either captain's group, the captains included, is told by a system message
+  (`IClientNotifier.SendSystemMessage`) that the session started, each ban and pick (a
+  random one as "did not answer in time"), and the maps of the match at the end, each with
+  who picked it and whether at random. An offline captain's group is not told: an offline
+  player is in no group.
+- A captain who logs out during a session stays in it, and their time runs on. At login
+  (`ISessionRegistry.OnSessionReady`) they are asked again with the time left if it is their
+  turn, or told whose turn it is if not. An offline captain is not whispered to; their turn
+  is taken at random when the time is up.
+- `Abort` ends a session in progress with no maps and tells both groups (`NotFound` for no
+  such session, `NotInProgress` for one completed or aborted already).
+- A captain is in one session in progress at a time, and the bot takes their whispers only
+  while they are. A finished session is listed (`GetSessions`, newest first) and read
+  (`GetSession`) with its bans, picks and result for a day after it finished, then dropped.
+- Every change is made under the manager's one lock, with what it tells the players, so a
+  captain's answer, the random choice and an abort cannot cross. `MapPickBanSession` is one
+  session's state and texts, used under that lock.
 
 ## Discord (`LobbyServer2/LobbyServer/Discord/`)
 

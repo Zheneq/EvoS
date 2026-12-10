@@ -69,8 +69,9 @@ also outside the lock. The stock client counts itself logged in once it handles
 in order, so what a listener sends reaches a logged-in client. `OnPlayerReady` does nothing for a
 connection that no longer holds the session (a newer login took it over; that login raises its
 own). `MatchEventManager` listens to `OnSessionReady`, to put a player of an event back in their
-team's group (doc 05, "Match events"), and `ConfirmationPromptManager`, to show a player their
-prompt (doc 06, "Confirmation prompts"); nothing on master listens to `OnSessionStarted`. A listener of
+team's group (doc 05, "Match events"), `ConfirmationPromptManager`, to show a player their
+prompt (doc 06, "Confirmation prompts"), and `MapPickBanManager`, to ask a captain again for
+their ban or pick (doc 06, "Map pick/ban"); nothing on master listens to `OnSessionStarted`. A listener of
 `OnSessionEnded` that throws is logged and does not stop the teardown (the other listeners,
 `LastLogout`, closing a killed session's connection, the login that killed it): the session is
 gone by then. A listener of `OnSessionStarted` or `OnSessionReady` that throws is logged as

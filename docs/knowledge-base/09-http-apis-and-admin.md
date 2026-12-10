@@ -24,7 +24,7 @@ Endpoints are defined as static minimal-API style controller classes:
 - `AdminController` — pause queue, scheduled shutdown (`PendingShutdownType`), stop game (ends
   it with no result via `Game.AdminEndGame`), clear queue penalty, broadcast (fullscreen
   popup or chat-only), penalties (ban/mute), VIP, whispers, admin messages, registration
-  codes, username-change approvals, map pick/ban, per-user detail batch queries.
+  codes, username-change approvals, per-user detail batch queries.
 - `ModerationController` — reported chat history, user feedback browsing.
 - `MatchController` — match history/details/freelancer stats models (large response models).
 - `GameServerKeyController` — approve/decline/revoke game-server keys (doc 04).
@@ -38,7 +38,8 @@ Endpoints are defined as static minimal-API style controller classes:
   before a lift, and the list reloaded after every change, refused or not.
 - `MatchEventController` — match events (doc 05, "Match events"), all under `/api/admin/event`:
   list (GET), one (GET `/{id}`), the sub types an event can be played as with their team
-  sizes, character counts and active maps with display names (GET `/subTypes`), create
+  sizes, character counts and active maps (GET `/subTypes`; each map's `name` in the game and
+  `displayName`, `MapModel`, as in the map pick/ban routes), create
   (POST: name, sub type, the two teams, each player an account id and optional characters by
   their exact `CharacterType` names), and POST `/{id}/activate`, `/{id}/start` (an optional
   map, empty for one from the pool), `/{id}/complete`, `/{id}/cancel`. Each answers with the
@@ -75,6 +76,29 @@ Endpoints are defined as static minimal-API style controller classes:
   token's name (a link to the Service Tokens page, the token's id on hover), and Cancel,
   confirmed first (the confirmation saying which service created the prompt and may be
   waiting for the answer).
+- `MapPickBanController` — the `Maps` bot's sessions (doc 06, "Map pick/ban"), under
+  `/api/admin/mapPickBan`: list (GET; the ones in progress and the ones finished in the last
+  day, newest first), one (GET `/{id}`), what a new one may have and has by default (GET
+  `/settings`: the map counts, the pool size, the default pool, every map a pool may have,
+  and the default, shortest and longest time for a turn in seconds), start (POST:
+  `captainAAccountId`, `captainBAccountId`, `pickCount`, and `maps`, the pool's map names, and
+  `stepTimeSeconds`, each none for the default) and abort (POST `/{id}/abort`). Each but
+  `/settings` answers with the session: its captains and the admin who started it with their
+  handles, the map count, the pool, the time for a turn, its state by name, the bans and
+  picks so far in order (each with its captain, its map, whether it was made at random and
+  when), whose turn it is, to do what and until when (none once finished), the maps of the
+  match once completed, and when it started and finished. A map is its `name` in the game and
+  `displayName` (`MapModel`, as the events' sub types have). Refusals are a 400 for a wrong
+  request or an unknown player, a 404 for no such session (or one finished more than a day
+  ago) and a 409 for a captain offline or in another session or a session finished already,
+  with the kind in `error` (`MapPickBanError`). The admin page's Pick/Ban
+  (`pages/MapPickBanPage.tsx`, `/pick-ban`) uses it: a form for a new session (two
+  `PlayerPicker`s, marking a captain not online and one picked twice, the map count with
+  its order of turns, the pool as the maps to toggle, set to the default, and the seconds for
+  a turn), which keeps all but the captains for the next one; the sessions read every 5
+  seconds, with each captain's turn and its time left counting down, a captain of a session
+  in progress marked offline, the bans and picks (the random ones marked) with the maps left,
+  the maps of the match with who picked each, and Abort, confirmed first.
 - `ServiceTokenController` — the service API's tokens (below), under
   `/api/admin/service/token`: list (GET; with every scope there is and the longest
   lifetime, for the form, and each token's webhook URL), create (POST: name, optional
@@ -105,8 +129,8 @@ their interfaces, the DAOs, `TimeProvider`. A handler takes them as parameters, 
 not (`StatusController.GetStatus(IServerPool, IGameRegistry, ISessionRegistry, ...)`,
 `UserApiServer.PlayerInfo(handle, AccountDao, ISessionRegistry)`), and a test calls it
 with services of its own (`StatusControllerTest`, `GameTypeBlockControllerTest`,
-`MatchEventControllerTest`, `ConfirmationPromptControllerTest`, `ServiceTokenControllerTest`,
-`ServiceApiLobbyControllerTest`).
+`MatchEventControllerTest`, `ConfirmationPromptControllerTest`, `MapPickBanControllerTest`,
+`ServiceTokenControllerTest`, `ServiceApiLobbyControllerTest`).
 `GameServerKeyController` takes the key
 manager that way but still reads one DAO through `DB.Get()`; `AdminController`,
 `MatchController` and `ModerationController` still use the statics.
@@ -269,7 +293,7 @@ receive them; the OpenAPI document's description lists them. Besides `ping`:
 
 Create-React-App TypeScript app (MUI v7, axios, react-auth-kit). Pages under
 `src/components/pages` (dashboard, users, penalties, registration codes, server keys,
-match events, confirmation prompts, service tokens, shutdown control...); API client in `src/lib`. Static game imagery under `public/img`.
+match events, confirmation prompts, map pick/ban, service tokens, shutdown control...); API client in `src/lib`. Static game imagery under `public/img`.
 Deployed separately; talks to the Admin API.
 
 ## Metrics
