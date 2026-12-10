@@ -6,8 +6,8 @@ using System.Text;
 
 namespace CentralServer.LobbyServer.Chat;
 
-/// <summary>A map of a pick/ban session's pool: its id (the map's name in the game) and the name players see.</summary>
-public sealed record MapOption(string Id, string DisplayName);
+/// <summary>A map of a pick/ban session's pool: its name in the game and the name players see.</summary>
+public sealed record MapOption(string Name, string DisplayName);
 
 public enum MapPickBanAction
 {
@@ -133,7 +133,7 @@ internal sealed class MapPickBanSession
         Step step = CurrentStep ?? throw new InvalidOperationException($"Map pick/ban session {Id} is {State}");
         if (!_remaining.Remove(map))
         {
-            throw new ArgumentException($"{map.Id} is not left in map pick/ban session {Id}", nameof(map));
+            throw new ArgumentException($"{map.Name} is not left in map pick/ban session {Id}", nameof(map));
         }
         _choices.Add(new MapPickBanChoice(step.Action, _captains[step.CaptainIndex], map, random, now));
         if (_choices.Count == _steps.Count)
@@ -194,8 +194,8 @@ internal sealed class MapPickBanSession
     }
 
     /// <summary>
-    /// The map of the ones left that a captain's reply names: by its number in the list they were shown, its name or
-    /// its id, in any case. Null, with what to tell them, if it names none.
+    /// The map of the ones left that a captain's reply names: by its number in the list they were shown, the name they
+    /// see or its name in the game, in any case. Null, with what to tell them, if it names none.
     /// </summary>
     public MapOption? Parse(string? text, out string? error)
     {
@@ -215,7 +215,7 @@ internal sealed class MapPickBanSession
         MapOption? match = _remaining.FirstOrDefault(m =>
                                string.Equals(m.DisplayName, text, StringComparison.OrdinalIgnoreCase))
                            ?? _remaining.FirstOrDefault(m =>
-                               string.Equals(m.Id, text, StringComparison.OrdinalIgnoreCase));
+                               string.Equals(m.Name, text, StringComparison.OrdinalIgnoreCase));
         if (match is null)
         {
             error = "No map found. Use a number or the exact map name.";

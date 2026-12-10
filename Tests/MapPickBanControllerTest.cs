@@ -91,8 +91,8 @@ public class MapPickBanControllerTest : EvosTest
         Assert.Equal(7, settings.poolSize);
         Assert.Equal(MapPickBanManager.DefaultPool, settings.defaultPool);
         Assert.Equal(8, settings.maps.Count);
-        Assert.Contains(settings.maps, map => map.id == "Casino01_Deathmatch" && map.displayName == "Hexcelence");
-        Assert.All(settings.defaultPool, id => Assert.Contains(settings.maps, map => map.id == id));
+        Assert.Contains(settings.maps, map => map.name == "Casino01_Deathmatch" && map.displayName == "Hexcelence");
+        Assert.All(settings.defaultPool, name => Assert.Contains(settings.maps, map => map.name == name));
         Assert.Equal(120, settings.defaultStepTimeSeconds);
         Assert.Equal(30, settings.minStepTimeSeconds);
         Assert.Equal(600, settings.maxStepTimeSeconds);
@@ -107,7 +107,7 @@ public class MapPickBanControllerTest : EvosTest
         Assert.Equal((A, $"alpha#{A}"), (session.captainAAccountId, session.captainAHandle));
         Assert.Equal((B, $"bravo#{B}"), (session.captainBAccountId, session.captainBHandle));
         Assert.Equal(3, session.pickCount);
-        Assert.Equal(MapPickBanManager.DefaultPool, session.pool.Select(map => map.id));
+        Assert.Equal(MapPickBanManager.DefaultPool, session.pool.Select(map => map.name));
         Assert.Equal("Flyway Freighter", session.pool[0].displayName);
         Assert.Equal(120, session.stepTimeSeconds);
         Assert.Equal((AdminId, $"admin#{AdminId}"), (session.startedByAccountId, session.startedByHandle));
@@ -136,7 +136,7 @@ public class MapPickBanControllerTest : EvosTest
             captainAAccountId = A, captainBAccountId = B, pickCount = 1, maps = maps, stepTimeSeconds = 45,
         }));
 
-        Assert.Equal(maps, session.pool.Select(map => map.id));
+        Assert.Equal(maps, session.pool.Select(map => map.name));
         Assert.Equal(45, session.stepTimeSeconds);
         Assert.Equal(Now.AddSeconds(45), session.stepDeadline);
     }
@@ -196,14 +196,14 @@ public class MapPickBanControllerTest : EvosTest
                 MapPickBanAction.Ban, MapPickBanAction.Ban],
             session.choices.Select(choice => choice.action));
         Assert.Equal([A, B, A, B, A, B], session.choices.Select(choice => choice.captainAccountId));
-        Assert.Equal(("Casino01_Deathmatch", "Hexcelence"), (session.choices[1].map.id, session.choices[1].map.displayName));
+        Assert.Equal(("Casino01_Deathmatch", "Hexcelence"), (session.choices[1].map.name, session.choices[1].map.displayName));
         Assert.Equal([false, false, false, false, false, true], session.choices.Select(choice => choice.random));
         Assert.Equal(Now, session.choices[^1].at);
         Assert.Null(session.currentCaptainAccountId);
         Assert.Null(session.currentAction);
         Assert.Null(session.stepDeadline);
         Assert.Equal(3, session.result.Count);
-        Assert.Equal(session.choices[2].map.id, session.result[0].id);
+        Assert.Equal(session.choices[2].map.name, session.result[0].name);
         Assert.Equal(Now, session.finishedAt);
     }
 

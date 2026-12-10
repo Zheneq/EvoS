@@ -120,7 +120,7 @@ public sealed class MapPickBanManager
     /// Starts a session for two online captains who are in no other, and asks captain A for the first ban.
     /// </summary>
     /// <param name="pickCount">How many maps the match needs: 1, 3 or 5</param>
-    /// <param name="maps">The pool: seven map ids of <see cref="Maps.GetMapName"/>; null for <see cref="DefaultPool"/></param>
+    /// <param name="maps">The pool: seven map names of <see cref="Maps.GetMapName"/>; null for <see cref="DefaultPool"/></param>
     /// <param name="stepTime">How long a captain has for each ban or pick, from <see cref="MinStepTime"/> to
     /// <see cref="MaxStepTime"/>; null for <see cref="DefaultStepTime"/></param>
     public MapPickBanResult Start(
@@ -144,19 +144,19 @@ public sealed class MapPickBanManager
         {
             return Invalid("A captain has from 30 seconds to 10 minutes for each ban or pick");
         }
-        IReadOnlyList<string?> ids = maps ?? DefaultPool;
-        if (ids.Count != PoolSize || ids.Distinct().Count() != PoolSize)
+        IReadOnlyList<string?> names = maps ?? DefaultPool;
+        if (names.Count != PoolSize || names.Distinct().Count() != PoolSize)
         {
             return Invalid($"A pool is {PoolSize} different maps");
         }
         List<MapOption> pool = [];
-        foreach (string? id in ids)
+        foreach (string? name in names)
         {
-            if (id is null || !Maps.GetMapName.TryGetValue(id, out string? displayName))
+            if (name is null || !Maps.GetMapName.TryGetValue(name, out string? displayName))
             {
-                return Invalid($"No map {id}");
+                return Invalid($"No map {name}");
             }
-            pool.Add(new MapOption(id, displayName));
+            pool.Add(new MapOption(name, displayName));
         }
         string? handleA = _accounts.GetAccount(captainA)?.Handle;
         string? handleB = _accounts.GetAccount(captainB)?.Handle;
@@ -196,7 +196,7 @@ public sealed class MapPickBanManager
             }
             log.Info($"Map pick/ban session {session.Id} started by {adminAccountId}: "
                      + $"captainA={Who(session, captainA)} captainB={Who(session, captainB)} "
-                     + $"pickCount={pickCount} stepTime={step} maps=[{string.Join(", ", ids)}]");
+                     + $"pickCount={pickCount} stepTime={step} maps=[{string.Join(", ", names)}]");
             Announce(session, session.StartText());
             Prompt(session, now);
             return MapPickBanResult.Of(session.ToStatus());
@@ -320,7 +320,7 @@ public sealed class MapPickBanManager
         session.Choose(map, random, now);
         MapPickBanChoice choice = session.LastChoice;
         log.Info($"Map pick/ban session {session.Id}: {Who(session, choice.CaptainAccountId)} "
-                 + $"{choice.Action.ToString().ToLowerInvariant()}s {map.Id}{(random ? " at random" : "")}");
+                 + $"{choice.Action.ToString().ToLowerInvariant()}s {map.Name}{(random ? " at random" : "")}");
         Announce(session, MapPickBanSession.ChoiceText(choice, session.Handle(choice.CaptainAccountId)));
 
         if (session.State == MapPickBanState.Completed)

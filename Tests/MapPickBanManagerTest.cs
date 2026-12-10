@@ -139,7 +139,7 @@ public class MapPickBanManagerTest : EvosTest
         MapPickBanStatus session = Start();
 
         Assert.Equal((A, B, 3), (session.CaptainAAccountId, session.CaptainBAccountId, session.PickCount));
-        Assert.Equal(MapPickBanManager.DefaultPool, session.Pool.Select(m => m.Id));
+        Assert.Equal(MapPickBanManager.DefaultPool, session.Pool.Select(m => m.Name));
         Assert.Equal(Pool, Names(session.Pool));
         Assert.Equal(MapPickBanManager.DefaultStepTime, session.StepTime);
         Assert.Equal(Admin, session.StartedByAccountId);
@@ -176,7 +176,7 @@ public class MapPickBanManagerTest : EvosTest
 
         MapPickBanStatus session = Start(1, maps, TimeSpan.FromSeconds(90));
 
-        Assert.Equal(maps, session.Pool.Select(m => m.Id));
+        Assert.Equal(maps, session.Pool.Select(m => m.Name));
         Assert.Equal(TimeSpan.FromSeconds(90), session.StepTime);
         Assert.Equal(Now.AddSeconds(90), session.StepDeadline);
         Assert.Equal(

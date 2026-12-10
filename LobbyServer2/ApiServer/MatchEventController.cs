@@ -4,7 +4,6 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Security.Claims;
 using CentralServer.LobbyServer.Event;
-using EvoS.Framework.Network.Static;
 using log4net;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -93,12 +92,6 @@ public static class MatchEventController
         public List<EventModel> events { get; set; } = [];
     }
 
-    public class MapModel
-    {
-        public string name { get; set; } = "";
-        public string displayName { get; set; } = "";
-    }
-
     public class EventSubTypeModel
     {
         public string name { get; set; } = "";
@@ -162,9 +155,7 @@ public static class MatchEventController
                     teamACharacters = st.TeamACharacters,
                     teamBCharacters = st.TeamBCharacters,
                     charactersPerPlayer = st.CharactersPerPlayer.ToList(),
-                    maps = st.Maps
-                        .Select(map => new MapModel { name = map, displayName = Maps.GetMapName.GetValueOrDefault(map, map) })
-                        .ToList(),
+                    maps = st.Maps.Select(MapModel.Of).ToList(),
                 })
                 .ToList()
         };

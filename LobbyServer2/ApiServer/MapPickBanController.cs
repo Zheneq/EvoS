@@ -31,16 +31,10 @@ public static class MapPickBanController
         public long captainBAccountId { get; set; }
         // 1, 3 or 5
         public int pickCount { get; set; }
-        // Seven map ids; the default pool if none
+        // Seven map names; the default pool if none
         public List<string>? maps { get; set; }
         // How long a captain has for each ban or pick; the default if none
         public int? stepTimeSeconds { get; set; }
-    }
-
-    public class MapModel
-    {
-        public string id { get; set; } = "";
-        public string displayName { get; set; } = "";
     }
 
     public class MapPickBanChoiceModel
@@ -132,7 +126,7 @@ public static class MapPickBanController
             pickCounts = [1, 3, 5],
             poolSize = MapPickBanManager.PoolSize,
             defaultPool = MapPickBanManager.DefaultPool.ToList(),
-            maps = Maps.GetMapName.Select(map => new MapModel { id = map.Key, displayName = map.Value }).ToList(),
+            maps = Maps.GetMapName.Keys.Select(MapModel.Of).ToList(),
             defaultStepTimeSeconds = (int)MapPickBanManager.DefaultStepTime.TotalSeconds,
             minStepTimeSeconds = (int)MapPickBanManager.MinStepTime.TotalSeconds,
             maxStepTimeSeconds = (int)MapPickBanManager.MaxStepTime.TotalSeconds,
@@ -253,6 +247,6 @@ public static class MapPickBanController
 
     private static MapModel ToModel(MapOption map)
     {
-        return new MapModel { id = map.Id, displayName = map.DisplayName };
+        return new MapModel { name = map.Name, displayName = map.DisplayName };
     }
 }
