@@ -917,7 +917,8 @@ export interface EventMatch {
     teamBPoints: number;
 }
 
-export interface EventServiceToken {
+// The service token something was created with on the service API: an event or a prompt
+export interface ServiceTokenOwner {
     id: string;
     name: string;
 }
@@ -930,7 +931,7 @@ export interface MatchEvent {
     teamA: EventPlayer[];
     teamB: EventPlayer[];
     createdAt: string;
-    owner?: EventServiceToken;
+    owner?: ServiceTokenOwner; // the service token it was created with; none for an admin's
     finishedAt?: string;
     matches: EventMatch[];
 }
@@ -1130,11 +1131,6 @@ export enum ConfirmationPromptState {
     Expired = 'Expired',
 }
 
-export interface PromptServiceToken {
-    id: string;
-    name: string;
-}
-
 export interface ConfirmationPrompt {
     id: string;
     accountId: number;
@@ -1144,7 +1140,7 @@ export interface ConfirmationPrompt {
     createdAt: string;
     createdByAccountId?: number; // the admin who created it; none for a service's
     createdByHandle?: string;
-    owner?: PromptServiceToken; // the service token it was created with; none for an admin's
+    owner?: ServiceTokenOwner; // the service token it was created with; none for an admin's
     expiresAt: string;
     finishedAt?: string;
 }

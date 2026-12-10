@@ -32,12 +32,6 @@ public static class ConfirmationPromptController
         public int? lifetimeMinutes { get; set; }
     }
 
-    public class PromptServiceTokenModel
-    {
-        public string id { get; set; } = "";
-        public string name { get; set; } = "";
-    }
-
     public class PromptModel
     {
         public Guid id { get; set; }
@@ -51,7 +45,7 @@ public static class ConfirmationPromptController
         public long? createdByAccountId { get; set; }
         public string? createdByHandle { get; set; }
         // The service token it was created with; null for an admin's
-        public PromptServiceTokenModel? owner { get; set; }
+        public ServiceTokenOwnerModel? owner { get; set; }
         public DateTime expiresAt { get; set; }
         public DateTime? finishedAt { get; set; }
     }
@@ -194,7 +188,7 @@ public static class ConfirmationPromptController
             createdAt = prompt.CreatedAt,
             createdByAccountId = prompt.CreatedByAccountId,
             createdByHandle = prompt.CreatedByAccountId is { } createdBy ? accounts.GetAccount(createdBy)?.Handle : null,
-            owner = prompt.Owner is { } token ? new PromptServiceTokenModel { id = token.Id, name = token.Name } : null,
+            owner = prompt.Owner is { } token ? new ServiceTokenOwnerModel { id = token.Id, name = token.Name } : null,
             expiresAt = prompt.ExpiresAt,
             finishedAt = prompt.FinishedAt,
         };

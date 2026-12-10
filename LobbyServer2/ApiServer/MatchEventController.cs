@@ -67,12 +67,6 @@ public static class MatchEventController
         public int teamBPoints { get; set; }
     }
 
-    public class EventServiceTokenModel
-    {
-        public string id { get; set; } = "";
-        public string name { get; set; } = "";
-    }
-
     public class EventModel
     {
         public Guid id { get; set; }
@@ -82,7 +76,8 @@ public static class MatchEventController
         public List<EventPlayerModel> teamA { get; set; } = [];
         public List<EventPlayerModel> teamB { get; set; } = [];
         public DateTime createdAt { get; set; }
-        public EventServiceTokenModel? owner { get; set; }
+        // The service token it was created with; null for an admin's
+        public ServiceTokenOwnerModel? owner { get; set; }
         public DateTime? finishedAt { get; set; }
         public List<EventMatchModel> matches { get; set; } = [];
     }
@@ -294,7 +289,7 @@ public static class MatchEventController
             teamB = status.TeamB.Select(p => ToModel(p, status)).ToList(),
             createdAt = status.CreatedAt,
             owner = status.Owner is { } token
-                ? new EventServiceTokenModel { id = token.Id, name = token.Name }
+                ? new ServiceTokenOwnerModel { id = token.Id, name = token.Name }
                 : null,
             finishedAt = status.FinishedAt,
             matches = status.Matches.Select(ToModel).ToList(),
