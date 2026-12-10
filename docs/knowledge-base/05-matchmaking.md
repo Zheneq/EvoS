@@ -356,8 +356,15 @@ started and ended, and while it is played its game's status, turn and score. Onc
 has an outcome (`EventMatchOutcome`: a win, a tie, no result when the game server was lost or the
 game was ended with none, or called off before launch: a dodge, a player who left or went
 offline, a lost game server) and the score and turns from the game server's summary, or as last
-reported if there is none. Reconnecting into an event's game is the usual reconnect, not checked
-for an event's game yet.
+reported if there is none.
+
+A player who drops out of a launched match gets back in with the usual reconnect (doc 04,
+"Reconnection"), as from a queue game: the match is a `PvpGame` registered as a queue game is,
+the event's block does not stop a rejoin, and the client offers it for a PvP game at login and each
+time its play screen opens, so a player who declined it once can still take it. Logging in puts
+them back in their team's group as well (above). The manager adds nothing of its own to the
+reconnect. One who drops before launch calls the match off (`Cancelled`), so there is nothing to
+rejoin.
 
 The manager raises `MatchEnded` when a match is over, whichever way it ends, and `EventFinished`
 when an event is completed or cancelled; a cancel that ends a match raises both, in that order.

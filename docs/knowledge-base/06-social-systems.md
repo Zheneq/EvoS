@@ -162,20 +162,26 @@ answer, a cancellation and an expiry cannot both take effect.
 
 `MapPickBanManager` (`LobbyServer/Chat/`, a container singleton) runs map drafts for
 admins, through the admin API's `MapPickBanController` and the admin page's Pick/Ban
-(`/pick-ban`, doc 09): two captains take turns banning and picking maps from a pool until
-the maps of their match are set. The `Maps` bot whispers the captain whose turn it is the
-maps left, numbered, and how long they have; they answer by whispering back a number, a
-map's display name or its name in the game (any case, trimmed). Anything else is answered
-with what was wrong and the maps again, with the time left. A captain who whispers out of
-turn is told whose turn it is. Sessions are kept in memory only, so a restart drops them.
+(`/pick-ban`), and for services, through the service API's `ServiceApiMapPickBanController`
+(doc 09): two captains take turns banning and picking maps from a pool until the maps of
+their match are set. The `Maps` bot whispers the captain whose turn it is the maps left,
+numbered, and how long they have; they answer by whispering back a number, a map's display
+name or its name in the game (any case, trimmed). Anything else is answered with what was
+wrong and the maps again, with the time left. A captain who whispers out of turn is told
+whose turn it is. Sessions are kept in memory only, so a restart drops them.
 
 - Starting one takes the two captains' account ids, how many maps the match needs (1, 3 or
   5), a pool of 7 different maps of `Maps.GetMapName` by their names in the game (the first
   seven if none is given) and how long a captain has for each turn, from 30 seconds to 10
   minutes (2 minutes if none is given). Refused as `InvalidRequest` for another count, pool
   or time, or one captain twice, as `UnknownPlayer` for an account that does not exist, as `CaptainBusy`
-  for a captain in another session in progress, and as `CaptainOffline` for a captain not
-  online. The admin who started it is kept.
+  for a captain in another session in progress, whoever started it, and as
+  `CaptainOffline` for a captain not online. The creator is kept: the admin's account id
+  (`StartedByAccountId`), or the service token's id and name (`Owner`, fixed for the
+  session's life). A service's session is its token's: on the service API only that token
+  sees it, aborts it and gets its webhooks. Admins see and abort every session, and the
+  admin page names a service's session's token. An admin's session has no owner and sends
+  no webhook.
 - Six turns, captain A first, then alternating: for 1 map six bans; for 3, two bans, two
   picks, two bans; for 5, two bans and four picks. The maps of the match are the picks in
   order, then the map left.
@@ -201,6 +207,14 @@ turn is told whose turn it is. Sessions are kept in memory only, so a restart dr
 - Every change is made under the manager's one lock, with what it tells the players, so a
   captain's answer, the random choice and an abort cannot cross. `MapPickBanSession` is one
   session's state and texts, used under that lock.
+- The manager raises `ChoiceMade` for each ban or pick, the random ones included, with the
+  session as the choice left it (the choice its last one), and `SessionFinished` when a
+  session is completed or aborted, with the session as it finished; the last turn raises
+  both, the choice first, each with the session completed. They are raised after the lock
+  is released, in the order of the changes, so a handler may call the manager; a handler
+  that throws is logged, and the change stands. A refused start or abort, or a whisper out
+  of turn or naming no map left, raises nothing. `MapPickBanWebhooks` (doc 09, "Service
+  API") sends them to the session's owner as webhooks.
 
 ## Discord (`LobbyServer2/LobbyServer/Discord/`)
 

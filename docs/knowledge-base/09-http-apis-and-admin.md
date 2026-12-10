@@ -84,21 +84,24 @@ Endpoints are defined as static minimal-API style controller classes:
   `captainAAccountId`, `captainBAccountId`, `pickCount`, and `maps`, the pool's map names, and
   `stepTimeSeconds`, each none for the default) and abort (POST `/{id}/abort`). Each but
   `/settings` answers with the session: its captains and the admin who started it with their
-  handles, the map count, the pool, the time for a turn, its state by name, the bans and
-  picks so far in order (each with its captain, its map, whether it was made at random and
-  when), whose turn it is, to do what and until when (none once finished), the maps of the
-  match once completed, and when it started and finished. A map is its `name` in the game and
-  `displayName` (`MapModel`, as the events' sub types have). Refusals are a 400 for a wrong
-  request or an unknown player, a 404 for no such session (or one finished more than a day
-  ago) and a 409 for a captain offline or in another session or a session finished already,
-  with the kind in `error` (`MapPickBanError`). The admin page's Pick/Ban
-  (`pages/MapPickBanPage.tsx`, `/pick-ban`) uses it: a form for a new session (two
+  handles (or, for a service's session, its token's id and name, `owner`), the map count,
+  the pool, the time for a turn, its state by name, the bans and picks so far in order (each
+  with its captain, its map, whether it was made at random and when), whose turn it is, to do
+  what and until when (none once finished), the maps of the match once completed, and when it
+  started and finished. A map is its `name` in the game and `displayName` (`MapModel`, as the
+  events' sub types have). Admins see and abort every session, the services' included.
+  Refusals are a 400 for a wrong request or an unknown player, a 404 for no such session (or
+  one finished more than a day ago) and a 409 for a captain offline or in another session or
+  a session finished already, with the kind in `error` (`MapPickBanError`). The admin page's
+  Pick/Ban (`pages/MapPickBanPage.tsx`, `/pick-ban`) uses it: a form for a new session (two
   `PlayerPicker`s, marking a captain not online and one picked twice, the map count with
   its order of turns, the pool as the maps to toggle, set to the default, and the seconds for
   a turn), which keeps all but the captains for the next one; the sessions read every 5
   seconds, with each captain's turn and its time left counting down, a captain of a session
   in progress marked offline, the bans and picks (the random ones marked) with the maps left,
-  the maps of the match with who picked each, and Abort, confirmed first.
+  the maps of the match with who picked each, a service's session with its token's name (a
+  link to the Service Tokens page, the token's id on hover), and Abort, confirmed first (the
+  confirmation saying which service started the session and may be waiting for the maps).
 - `ServiceTokenController` — the service API's tokens (below), under
   `/api/admin/service/token`: list (GET; with every scope there is and the longest
   lifetime, for the form, and each token's webhook URL), create (POST: name, optional
@@ -112,8 +115,8 @@ Endpoints are defined as static minimal-API style controller classes:
   already, with the kind in `error` (`ServiceTokenError`). Its log lines say a webhook was
   set or cleared, never its URL. The admin page's Service Tokens
   (`pages/ServiceTokensPage.tsx`, `/service-tokens`) uses it: a form for a new token (which
-  locks `Players` on while `Events` is ticked; Scopes, below), the JWT and the webhook
-  secret in a dialog that only its Done button closes, and the tokens
+  locks `Players` on while `Events`, `Prompts` or `MapPickBan` is ticked; Scopes, below),
+  the JWT and the webhook secret in a dialog that only its Done button closes, and the tokens
   with their status, webhook URL, creator, expiry and renewals. An active token's row
   has Revoke, confirmed first, and Webhook: a dialog that sets, changes or clears the URL,
   says that the receiver needs the new secret, and then shows it once, closable only by
@@ -170,12 +173,12 @@ creation and fixed for the token's life. `ServiceApiAuthenticationHandler` (sche
 `RequireScope`; a route that says nothing takes any valid token (the fallback policy), so a
 forgotten scope does not open a route to anyone. No valid token is a 401 (`WWW-Authenticate:
 Bearer`), a token without the route's scope a 403. A feature that adds routes adds its scope.
-`Events` and `Prompts` bring `Players` with them on the admin page only: its form ticks and
-locks `Players` while either is ticked (`IMPLIED_SCOPES`), as a token with either looks
-players up anyway (their answers show the players' handles, and creating an event or a
-prompt tells which account ids exist). The backend does not enforce it:
-`ServiceTokenManager.Create` takes any known scopes, so a token created over the admin API
-with `Events` or `Prompts` alone has no `Players` routes.
+`Events`, `Prompts` and `MapPickBan` bring `Players` with them on the admin page only: its
+form ticks and locks `Players` while any of them is ticked (`IMPLIED_SCOPES`), as a token
+with one looks players up anyway (their answers show the players' handles, and creating an
+event, a prompt or a session tells which account ids exist). The backend does not enforce
+it: `ServiceTokenManager.Create` takes any known scopes, so a token created over the admin
+API with `Events`, `Prompts` or `MapPickBan` alone has no `Players` routes.
 
 **Routes.** Each feature's controller maps its own (`MapRoutes`) with its OpenAPI summary and
 description; a refusal's body is a `ServiceApiErrorModel` (`message`, and the kind in `error`).
@@ -211,6 +214,17 @@ description; a refusal's body is a `ServiceApiErrorModel` (`message`, and the ki
   list is the manager's, filtered in the controller. The manager's refusals are the admin
   API's 400, 404 and 409 with a `ServiceApiErrorModel`. Each creation and cancellation is
   logged with the token's id and name.
+- `ServiceApiMapPickBanController` (`MapPickBan`): map pick/ban sessions (doc 06, "Map
+  pick/ban") under `/api/service/mapPickBan`, the admin API's routes with its models and
+  answers (`MapPickBanController`, above): the token's sessions (GET; in progress and
+  finished in the last day, newest first), what a new one may have (GET `/settings`, the
+  maps' names included), one (GET `/{id}`), start (POST) and abort (POST `/{id}/abort`). As
+  with events and prompts, a session the token starts is its own (`owner`), the token sees
+  and aborts only its own (an admin's or another token's session is a 404 `NotFound`, and
+  is left alone), and the controller checks the owner, fixed for the session's life, before
+  the manager acts. A captain in another session in progress is refused (`CaptainBusy`),
+  whoever started it. The manager's refusals are the admin API's 400, 404 and 409 with a
+  `ServiceApiErrorModel`. Each start and abort is logged with the token's id and name.
 - `ServiceApiWebhookController`, any token: a ping to the caller's receiver (POST
   `/api/service/webhook/ping`, below).
 
@@ -288,6 +302,17 @@ receive them; the OpenAPI document's description lists them. Besides `ping`:
   state final. The `timestamp` is when it finished. It goes to the prompt's owner only, as
   the events' do; an admin's prompt sends none. One webhook per prompt, so their order does
   not matter. A lost one is made up for by reading the prompt, for a day after it finished.
+- `mapPickBan.choice` and `mapPickBan.finished` (`MapPickBanWebhooks`, a container singleton
+  that listens to `MapPickBanManager`'s `ChoiceMade` and `SessionFinished`, doc 06, "Map
+  pick/ban"): each ban or pick, the captain's or made at random, with `data` the session as
+  `GET /api/service/mapPickBan/{id}` shows it (`session`) and which of its choices was made
+  (`choiceIndex`); and the end of the session, completed or aborted (by the token or an
+  admin), with the session, the maps of the match in its `result` if it was completed. The
+  last turn sends both, each with the session completed. The `timestamp` is when the choice
+  was made or the session finished. They go to the session's owner only, as the events' do;
+  an admin's session sends none. A session's `Completed` or `Aborted`, which are final, tell
+  a receiver that a webhook of an earlier state is stale, and a lost one is made up for by
+  reading the session, for a day after it finished.
 
 ## Admin web UI (`evos.admin/`)
 
