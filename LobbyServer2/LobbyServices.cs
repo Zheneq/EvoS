@@ -43,6 +43,7 @@ public static class LobbyServices
         services.AddSingleton<ConfirmationPromptManager>();
         services.AddSingleton<ConfirmationPromptWebhooks>();
         services.AddSingleton<MapPickBanManager>();
+        services.AddSingleton<MapPickBanWebhooks>();
         services.AddSingleton<LobbyShutdown>(); // TODO do not use concrete implementation
         services.AddSingleton<ILobbyShutdown>(provider => provider.GetRequiredService<LobbyShutdown>());
         services.AddSingleton<GameServerKeyManager>();

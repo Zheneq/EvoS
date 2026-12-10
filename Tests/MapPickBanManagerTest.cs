@@ -620,4 +620,172 @@ public class MapPickBanManagerTest : EvosTest
 
         Assert.Equal([second.Id, first.Id], _manager.GetSessions().Select(s => s.Id));
     }
+
+    // ---- Telling of the choices and the ends ----
+
+    // Records what the manager raises, in order
+    private List<(string What, MapPickBanStatus Session)> RecordRaised()
+    {
+        List<(string, MapPickBanStatus)> raised = [];
+        _manager.ChoiceMade += session => raised.Add(("choice", session));
+        _manager.SessionFinished += session => raised.Add(("finished", session));
+        return raised;
+    }
+
+    // The session as the choice left it, the choice its last one
+    [Fact]
+    public void Answer_ChoiceMade()
+    {
+        LogIn(A, B);
+        MapPickBanStatus session = Start();
+        List<(string What, MapPickBanStatus Session)> raised = RecordRaised();
+        _time.Advance(TimeSpan.FromSeconds(10));
+
+        Say(A, "1");
+
+        (string what, MapPickBanStatus status) = Assert.Single(raised);
+        Assert.Equal("choice", what);
+        Assert.Equal(session.Id, status.Id);
+        Assert.Equal([(MapPickBanAction.Ban, A, "Flyway Freighter", false)], Steps(status));
+        Assert.Equal(Now, status.Choices[0].At);
+        Assert.Equal(MapPickBanState.InProgress, status.State);
+        Assert.Equal(B, status.CurrentCaptainAccountId);
+    }
+
+    // By the sweep, and by an answer that came too late
+    [Fact]
+    public void TimeUp_ChoiceMadeAtRandom()
+    {
+        LogIn(A, B);
+        Start();
+        List<(string What, MapPickBanStatus Session)> raised = RecordRaised();
+
+        Wait(TimeSpan.FromMinutes(2));
+        DateTime swept = Now;
+        _time.Advance(TimeSpan.FromMinutes(2));
+        Say(B, "1");
+
+        Assert.Equal(["choice", "choice"], raised.Select(r => r.What));
+        Assert.Equal([(MapPickBanAction.Ban, A, "Flyway Freighter", true)], Steps(raised[0].Session));
+        Assert.Equal(swept, raised[0].Session.Choices[^1].At);
+        Assert.Equal((MapPickBanAction.Ban, B, "Hexcelence", true), Steps(raised[1].Session)[^1]);
+        Assert.Equal(Now, raised[1].Session.Choices[^1].At);
+    }
+
+    [Fact]
+    public void TimeUp_ChoiceMadeForEachSession()
+    {
+        LogIn(A, B, C, Outsider);
+        MapPickBanStatus first = Start();
+        MapPickBanStatus second = Start(captainA: C, captainB: Outsider);
+        List<(string What, MapPickBanStatus Session)> raised = RecordRaised();
+
+        Wait(TimeSpan.FromMinutes(2));
+
+        Assert.All(raised, r => Assert.Equal("choice", r.What));
+        Assert.Equal(new[] { first.Id, second.Id }.Order(), raised.Select(r => r.Session.Id).Order());
+    }
+
+    // The last turn's choice, then the end, with the session completed in both
+    [Fact]
+    public void LastTurn_ChoiceMadeThenSessionFinished()
+    {
+        LogIn(A, B);
+        Start(1);
+        List<(string What, MapPickBanStatus Session)> raised = RecordRaised();
+        for (int i = 0; i < 5; i++)
+        {
+            Say(i % 2 == 0 ? A : B, "1");
+        }
+        Assert.All(raised, r => Assert.Equal(MapPickBanState.InProgress, r.Session.State));
+        _time.Advance(TimeSpan.FromSeconds(10));
+
+        Say(B, "1");
+
+        Assert.Equal(["choice", "choice", "choice", "choice", "choice", "choice", "finished"],
+            raised.Select(r => r.What));
+        Assert.All(raised[^2..], r =>
+        {
+            Assert.Equal(MapPickBanState.Completed, r.Session.State);
+            Assert.Equal(6, r.Session.Choices.Count);
+            Assert.Equal(Now, r.Session.FinishedAt);
+            Assert.Equal(["Cloudspire"], Names(r.Session.Result));
+        });
+    }
+
+    [Fact]
+    public void Abort_SessionFinished()
+    {
+        LogIn(A, B);
+        MapPickBanStatus session = Start();
+        Say(A, "1");
+        List<(string What, MapPickBanStatus Session)> raised = RecordRaised();
+        _time.Advance(TimeSpan.FromSeconds(10));
+
+        _manager.Abort(session.Id);
+
+        (string what, MapPickBanStatus status) = Assert.Single(raised);
+        Assert.Equal("finished", what);
+        Assert.Equal(session.Id, status.Id);
+        Assert.Equal(MapPickBanState.Aborted, status.State);
+        Assert.Equal(Now, status.FinishedAt);
+        Assert.Single(status.Choices);
+    }
+
+    [Fact]
+    public void NothingChosenOrFinished_NothingRaised()
+    {
+        LogIn(A, B, C, Outsider);
+        MapPickBanStatus session = Start();
+        MapPickBanStatus aborted = Start(captainA: C, captainB: Outsider);
+        _manager.Abort(aborted.Id);
+        List<(string What, MapPickBanStatus Session)> raised = RecordRaised();
+
+        Say(B, "1");
+        Say(A, "no such map");
+        _manager.Abort(aborted.Id);
+        _manager.Abort(Guid.NewGuid());
+        Wait(TimeSpan.FromMinutes(2) - TimeSpan.FromSeconds(1));
+        Start(captainA: C, captainB: Outsider);
+
+        Assert.Empty(raised);
+        Assert.Empty(Session(session).Choices);
+    }
+
+    // A handler may call out, the manager included, from another thread: after an answer, an abort and the sweep
+    [Fact]
+    public void Raised_OutsideTheLock()
+    {
+        LogIn(A, B, C, Outsider);
+        Start();
+        MapPickBanStatus aborted = Start(captainA: C, captainB: Outsider);
+        List<bool> managerFree = [];
+        void CallIn(MapPickBanStatus _) =>
+            managerFree.Add(Task.Run(() => _manager.GetSessions()).Wait(TimeSpan.FromSeconds(10)));
+        _manager.ChoiceMade += CallIn;
+        _manager.SessionFinished += CallIn;
+
+        Say(A, "1");
+        _manager.Abort(aborted.Id);
+        Wait(TimeSpan.FromMinutes(2));
+
+        Assert.Equal([true, true, true], managerFree);
+    }
+
+    [Fact]
+    public void HandlerFails_LoggedAndTheChangeStands()
+    {
+        LogIn(A, B);
+        MapPickBanStatus session = Start();
+        _manager.ChoiceMade += _ => throw new InvalidOperationException("handler failed");
+        List<(string What, MapPickBanStatus Session)> raised = RecordRaised();
+        using LogCapture logs = new();
+
+        Say(A, "1");
+
+        Assert.Single(raised);
+        Assert.Single(Session(session).Choices);
+        Assert.Equal([Prompt(MapPickBanAction.Ban, Pool[1..], "2 minutes")], Whispers(B));
+        Assert.Contains(logs.Mentioning(session.Id.ToString()), e => e.ExceptionObject?.Message == "handler failed");
+    }
 }

@@ -78,10 +78,18 @@ public static class ServiceApiWebhookController
         - `{{{ConfirmationPromptWebhooks.FinishedType}}}`: one of the token's prompts was finished, whichever way: the
           player confirmed or declined it, it was cancelled, by the token or by an admin, or it expired. `data`: the
           `prompt`, as `GET /api/service/prompt/{id}` shows it, its `state` final. `timestamp`: when it finished.
+        - `{{{MapPickBanWebhooks.ChoiceType}}}`: a captain of one of the token's map pick/ban sessions banned or
+          picked a map, or had one chosen at random as their time was up. `data`: the `session`, as
+          `GET /api/service/mapPickBan/{id}` shows it, and the `choiceIndex` of the ban or pick in its `choices`.
+          `timestamp`: when it was made.
+        - `{{{MapPickBanWebhooks.FinishedType}}}`: one of the token's map pick/ban sessions was completed, after its
+          last turn, which sends a `{{{MapPickBanWebhooks.ChoiceType}}}` too, or aborted, by the token or by an
+          admin. `data`: the `session`, with the maps of the match (`result`) if it was completed. `timestamp`: when
+          it finished.
 
-        A token gets the webhooks of the events and prompts it created only; one an admin created sends none. An
-        event's webhook shows the event as it was when what it tells of happened, and may come after one of a later
-        change: `Completed` and `Cancelled` are final.
+        A token gets the webhooks of the events, prompts and map pick/ban sessions it created only; one an admin
+        created sends none. An event's or a session's webhook shows it as it was when what the webhook tells of
+        happened, and may come after one of a later change: `Completed`, `Cancelled` and `Aborted` are final.
         """.ReplaceLineEndings("\n");
 
     public static void MapRoutes(IEndpointRouteBuilder app)

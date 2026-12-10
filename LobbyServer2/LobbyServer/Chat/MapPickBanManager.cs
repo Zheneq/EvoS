@@ -5,6 +5,7 @@ using System.Linq;
 using System.Threading;
 using CentralServer.LobbyServer.Group;
 using CentralServer.LobbyServer.Session;
+using EvoS.Framework;
 using EvoS.Framework.DataAccess.Daos;
 using EvoS.Framework.Network.NetworkMessages;
 using EvoS.Framework.Network.Static;
@@ -42,7 +43,8 @@ public sealed record MapPickBanResult(MapPickBanStatus? Session, MapPickBanError
 /// session always ends; <see cref="MapPickBanService"/> checks every few seconds. A captain who logs in during a
 /// session is asked again, if it is their turn. A service's session is its token's
 /// (<see cref="MapPickBanStatus.Owner"/>); the manager runs any. Sessions are kept in memory, and a finished one for
-/// <see cref="FinishedLifetime"/>.
+/// <see cref="FinishedLifetime"/>. Each ban or pick and the end of each session are raised (<see cref="ChoiceMade"/>,
+/// <see cref="SessionFinished"/>) for the service API's webhooks.
 /// </summary>
 public sealed class MapPickBanManager
 {
@@ -63,6 +65,20 @@ public sealed class MapPickBanManager
     private readonly IBotChat _chat;
     private readonly TimeProvider _time;
     private readonly Random _random;
+
+    /// <summary>
+    /// A captain banned or picked a map, or had one chosen at random. The argument is the session as the choice left
+    /// it, the choice its last one: completed, after the last turn. Raised once the manager's lock is released, so
+    /// that a handler may call out; so it may be raised after a later change of the session is: the times in the
+    /// status tell when each happened.
+    /// </summary>
+    public event Action<MapPickBanStatus> ChoiceMade = delegate { };
+
+    /// <summary>
+    /// A session was completed or aborted. The argument is the session as it finished. Raised as
+    /// <see cref="ChoiceMade"/> is, and after it for the last turn's choice.
+    /// </summary>
+    public event Action<MapPickBanStatus> SessionFinished = delegate { };
 
     // Every change to a session is made under it, along with what it tells the players, so that a captain's answer, the
     // random choice when their time is up and an abort cannot cross
@@ -235,6 +251,7 @@ public sealed class MapPickBanManager
     /// <summary>Ends a session in progress with no result, and tells both captains' groups.</summary>
     public MapPickBanResult Abort(Guid id)
     {
+        MapPickBanStatus status;
         lock (_lock)
         {
             DateTime now = UtcNow;
@@ -254,8 +271,10 @@ public sealed class MapPickBanManager
             Release(session);
             Announce(session, session.AbortText());
             log.Info($"Map pick/ban session {session.Id} aborted");
-            return MapPickBanResult.Of(session.ToStatus());
+            status = session.ToStatus();
         }
+        RaiseSessionFinished(status);
+        return MapPickBanResult.Of(status);
     }
 
     /// <summary>
@@ -264,6 +283,7 @@ public sealed class MapPickBanManager
     /// </summary>
     public void ProcessDue()
     {
+        List<Action> raise = [];
         lock (_lock)
         {
             DateTime now = UtcNow;
@@ -274,44 +294,50 @@ public sealed class MapPickBanManager
                 .ToList();
             foreach (MapPickBanSession session in due)
             {
-                ChooseAtRandom(session, now);
+                ChooseAtRandom(session, now, raise);
             }
         }
+        Raise(raise);
     }
 
     // A whisper to the bot from a captain, on their connection
     private void OnWhisper(ChatNotification notification)
     {
+        List<Action> raise = [];
         lock (_lock)
         {
-            DateTime now = UtcNow;
-            long captain = notification.SenderAccountId;
-            if (!_byCaptain.TryGetValue(captain, out MapPickBanSession? session))
+            if (_byCaptain.TryGetValue(notification.SenderAccountId, out MapPickBanSession? session))
             {
-                return;
+                OnAnswer(session, notification.SenderAccountId, notification.Text, UtcNow, raise);
             }
-            // Before the next ProcessDue: too late, and the choice made at random is announced to the captain
-            if (session.StepDeadline <= now)
-            {
-                ChooseAtRandom(session, now);
-                return;
-            }
-            if (session.CurrentCaptain != captain)
-            {
-                Whisper(captain, session.TurnText());
-                return;
-            }
-
-            MapOption? map = session.Parse(notification.Text, out string? error);
-            if (map is null)
-            {
-                log.Info($"Map pick/ban session {session.Id}: {Who(session, captain)} made an invalid choice "
-                         + $"'{notification.Text?.Trim()}'");
-                Whisper(captain, $"Invalid choice. {error}\n\n{session.PromptText(session.StepDeadline!.Value - now)}");
-                return;
-            }
-            Choose(session, map, false, now);
         }
+        Raise(raise);
+    }
+
+    // Under the lock. A captain's whisper to the bot during their session.
+    private void OnAnswer(MapPickBanSession session, long captain, string? text, DateTime now, List<Action> raise)
+    {
+        // Before the next ProcessDue: too late, and the choice made at random is announced to the captain
+        if (session.StepDeadline <= now)
+        {
+            ChooseAtRandom(session, now, raise);
+            return;
+        }
+        if (session.CurrentCaptain != captain)
+        {
+            Whisper(captain, session.TurnText());
+            return;
+        }
+
+        MapOption? map = session.Parse(text, out string? error);
+        if (map is null)
+        {
+            log.Info($"Map pick/ban session {session.Id}: {Who(session, captain)} made an invalid choice "
+                     + $"'{text?.Trim()}'");
+            Whisper(captain, $"Invalid choice. {error}\n\n{session.PromptText(session.StepDeadline!.Value - now)}");
+            return;
+        }
+        Choose(session, map, false, now, raise);
     }
 
     // A new session: a captain whose turn it is is asked again, and one who is waiting is told who for
@@ -337,14 +363,14 @@ public sealed class MapPickBanManager
     }
 
     // Under the lock
-    private void ChooseAtRandom(MapPickBanSession session, DateTime now)
+    private void ChooseAtRandom(MapPickBanSession session, DateTime now, List<Action> raise)
     {
-        Choose(session, session.Remaining[_random.Next(session.Remaining.Count)], true, now);
+        Choose(session, session.Remaining[_random.Next(session.Remaining.Count)], true, now, raise);
     }
 
     // Under the lock. The current captain bans or picks the map, which everyone is told; then the next captain is asked,
-    // or, after the last one, everyone is told the result.
-    private void Choose(MapPickBanSession session, MapOption map, bool random, DateTime now)
+    // or, after the last one, everyone is told the result. What it raises is added to raise.
+    private void Choose(MapPickBanSession session, MapOption map, bool random, DateTime now, List<Action> raise)
     {
         session.Choose(map, random, now);
         MapPickBanChoice choice = session.LastChoice;
@@ -352,7 +378,8 @@ public sealed class MapPickBanManager
                  + $"{choice.Action.ToString().ToLowerInvariant()}s {map.Name}{(random ? " at random" : "")}");
         Announce(session, MapPickBanSession.ChoiceText(choice, session.Handle(choice.CaptainAccountId)));
 
-        if (session.State == MapPickBanState.Completed)
+        bool completed = session.State == MapPickBanState.Completed;
+        if (completed)
         {
             Release(session);
             Announce(session, session.ResultText());
@@ -362,7 +389,29 @@ public sealed class MapPickBanManager
         {
             Prompt(session, now);
         }
+
+        MapPickBanStatus status = session.ToStatus();
+        raise.Add(() => RaiseChoiceMade(status));
+        if (completed)
+        {
+            raise.Add(() => RaiseSessionFinished(status));
+        }
     }
+
+    // Outside the lock, in the order the changes were made; a handler's failure is logged and stops nothing
+    private static void Raise(List<Action> raise)
+    {
+        foreach (Action raiseOne in raise)
+        {
+            raiseOne();
+        }
+    }
+
+    private void RaiseChoiceMade(MapPickBanStatus status) =>
+        ChoiceMade.InvokeEach(status, $"Error in a handler of a choice of map pick/ban session {status.Id}");
+
+    private void RaiseSessionFinished(MapPickBanStatus status) =>
+        SessionFinished.InvokeEach(status, $"Error in a handler of the end of map pick/ban session {status.Id}");
 
     // Under the lock. A finished session's captains are free, and the bot stops taking their whispers.
     private void Release(MapPickBanSession session)

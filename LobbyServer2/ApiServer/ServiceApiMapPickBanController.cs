@@ -75,12 +75,13 @@ public static class ServiceApiMapPickBanController
             .WithSummary("Start a map pick/ban session")
             .WithDescription(
                 "Starts a session for two captains, which is the calling token's: on this API only the token sees " +
-                "and aborts it. The lobby's `Maps` chat bot whispers the captain whose turn it is the maps left, " +
-                "and they answer by whispering back a number or a map's name. Captain A (`captainAAccountId`) bans " +
-                "first, then the captains take turns, six in all: for 1 map (`pickCount`), six bans; for 3, two " +
-                "bans, two picks and two bans; for 5, two bans and four picks. The maps of the match are the picks, " +
-                "then the map left. Everyone in either captain's group is told each ban and pick, and the maps of " +
-                "the match at the end.\n\n" +
+                "and aborts it, and only the token gets its webhooks (`mapPickBan.choice` for each ban and pick, and " +
+                "`mapPickBan.finished`, in this API's description). The lobby's `Maps` chat bot whispers the " +
+                "captain whose turn it is the maps left, and they answer by whispering back a number or a map's " +
+                "name. Captain A (`captainAAccountId`) bans first, then the captains take turns, six in all: for 1 " +
+                "map (`pickCount`), six bans; for 3, two bans, two picks and two bans; for 5, two bans and four " +
+                "picks. The maps of the match are the picks, then the map left. Everyone in either captain's group " +
+                "is told each ban and pick, and the maps of the match at the end.\n\n" +
                 "`maps` is the pool: " + MapPickBanManager.PoolSize + " different maps by their names in the game " +
                 "(`GET /api/service/mapPickBan/settings`), the default pool if left out. `stepTimeSeconds` is how " +
                 $"long a captain has for each turn, from {(int)MapPickBanManager.MinStepTime.TotalSeconds} to " +
@@ -102,7 +103,8 @@ public static class ServiceApiMapPickBanController
             .WithSummary("Abort a map pick/ban session")
             .WithDescription(
                 "From `InProgress` to `Aborted`, which is final: the session sets no maps. Both captains' groups " +
-                "are told, and the captains can be in another session.\n\n" +
+                "are told, and the captains can be in another session. The token gets a `mapPickBan.finished` " +
+                "webhook, as it does when an admin aborts the session.\n\n" +
                 $"Refused with {NotFoundAsGet}, and 409 (`NotInProgress`) for a session that is finished already: " +
                 $"completed or aborted. {Scope}")
             .Produces<MapPickBanModel>()
