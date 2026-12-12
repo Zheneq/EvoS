@@ -73,6 +73,24 @@ public class HttpWebhookTransportTest : IAsyncLifetime
             }
             _endlessAborted.TrySetResult();
         });
+        // A call's answer: the status, with a body
+        _receiver.MapPost("/answer/{code:int}", (int code) =>
+            Results.Text("""{"message":"Registration closed."}""", "application/json", null, code));
+        _receiver.MapPost("/empty", () => Results.Ok());
+        // Answers 200 at once with the start of a body, and the rest never comes
+        _receiver.MapPost("/slowBody", async context =>
+        {
+            try
+            {
+                await context.Response.StartAsync(context.RequestAborted);
+                await context.Response.Body.WriteAsync("""{"message":"""u8.ToArray(), context.RequestAborted);
+                await context.Response.Body.FlushAsync(context.RequestAborted);
+                await Task.Delay(TimeSpan.FromSeconds(30), context.RequestAborted);
+            }
+            catch (OperationCanceledException)
+            {
+            }
+        });
     }
 
     public async Task InitializeAsync()
@@ -90,6 +108,57 @@ public class HttpWebhookTransportTest : IAsyncLifetime
 
     private Task<WebhookAttemptResult> Send(Uri url) =>
         _transport.SendAsync(new WebhookRequest(url, "msg_1", 1700000000, "v1,c2lnbmF0dXJl", Body));
+
+    // As a call is sent: reading up to that much of the answer
+    private Task<WebhookAttemptResult> Call(
+        Uri url,
+        int maxAnswerBytes = 4096,
+        HttpWebhookTransport? transport = null) =>
+        (transport ?? _transport).SendAsync(
+            new WebhookRequest(url, "msg_1", 1700000000, "v1,c2lnbmF0dXJl", Body, maxAnswerBytes));
+
+    [Theory]
+    [InlineData(200)]
+    [InlineData(409)]
+    [InlineData(500)]
+    public async Task Call_ReadsTheAnswersBody(int status)
+    {
+        WebhookAttemptResult result = await Call(Url($"/answer/{status}"));
+
+        Assert.Equal(status, result.Status);
+        Assert.Equal("""{"message":"Registration closed."}""", Encoding.UTF8.GetString(result.Body!));
+    }
+
+    [Fact]
+    public async Task Call_NoBody_ReadsNone()
+    {
+        WebhookAttemptResult result = await Call(Url("/empty"));
+
+        Assert.Equal(200, result.Status);
+        Assert.Empty(result.Body!);
+    }
+
+    // The rest is left unread: the connection is closed
+    [Fact]
+    public async Task Call_ReadsTheAnswersBodyUpToTheBound()
+    {
+        WebhookAttemptResult result = await Call(Url("/endless"), maxAnswerBytes: 4096);
+
+        Assert.Equal(200, result.Status);
+        Assert.Equal(4096, result.Body!.Length);
+        await _endlessAborted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+    }
+
+    // The deadline covers the body too, which the client's timeout does not
+    [Fact]
+    public async Task Call_ABodyThatNeverComes_TimesOut()
+    {
+        using HttpWebhookTransport transport = new(TimeSpan.FromMilliseconds(300));
+
+        WebhookAttemptResult result = await Call(Url("/slowBody"), transport: transport);
+
+        Assert.Equal(WebhookAttemptResult.Failed("Timeout"), result);
+    }
 
     [Fact]
     public async Task Send_PostsTheBodyWithTheStandardWebhooksHeaders()

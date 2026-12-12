@@ -405,6 +405,263 @@ public class WebhookSenderTest : EvosTest
         });
     }
 
+    private Task<WebhookCallResult> Call(string tokenId) =>
+        _sender.CallAsync(tokenId, "test.call", new { TeamName = "Night Owls" });
+
+    // How the receiver answers calls: the status, and the body as it wrote it
+    private void AnswerCalls(int status, string body) =>
+        _transport.Answer = _ => Task.FromResult(WebhookAttemptResult.Answered(status, Encoding.UTF8.GetBytes(body)));
+
+    private static void AssertNotReached(WebhookCallResult result, string reason)
+    {
+        Assert.Equal(WebhookCallOutcome.NotReached, result.Outcome);
+        Assert.Null(result.Message);
+        Assert.Equal(reason, result.Reason);
+    }
+
+    [Fact]
+    public async Task Call_PostsTheEnvelopeSignedWithTheTokensKey_AndReadsTheAnswer()
+    {
+        (string tokenId, byte[] key) = NewToken();
+        AnswerCalls(200, "{}");
+
+        await Call(tokenId);
+
+        WebhookRequest request = Assert.Single(_transport.Requests);
+        Assert.Equal(Url, request.Url.AbsoluteUri);
+        Assert.Matches("^msg_[0-9a-f]{32}$", request.Id);
+        Assert.Equal(_time.GetUtcNow().ToUnixTimeSeconds(), request.Timestamp);
+        Assert.Equal(
+            """{"type":"test.call","timestamp":"2026-01-01T12:00:00Z","data":{"teamName":"Night Owls"}}""",
+            Encoding.UTF8.GetString(request.Body));
+        Assert.Equal(Signature(key, request), request.Signature);
+        Assert.Equal(WebhookSender.MaxCallAnswerBytes, request.MaxAnswerBytes);
+        // A webhook's answer is its status
+        Enqueue(tokenId);
+        await _sender.DeliverDueAsync();
+        Assert.Equal(0, _transport.Requests[1].MaxAnswerBytes);
+    }
+
+    [Theory]
+    [InlineData(200, "{}", null)]
+    [InlineData(201, """{"message":"Night Owls are registered."}""", "Night Owls are registered.")]
+    [InlineData(202, """  {"message":" padded\n", "rank": 3}  """, "padded")]
+    [InlineData(299, """{"message":"   "}""", null)]
+    [InlineData(200, """{"message":42}""", null)]
+    public async Task Call_2xxWithAJsonObject_Done(int status, string body, string? message)
+    {
+        (string tokenId, _) = NewToken();
+        AnswerCalls(status, body);
+
+        WebhookCallResult result = await Call(tokenId);
+
+        Assert.Equal(WebhookCallResult.Done(message), result);
+    }
+
+    [Fact]
+    public async Task Call_AnswerAfterAByteOrderMark_Read()
+    {
+        (string tokenId, _) = NewToken();
+        byte[] body = [0xEF, 0xBB, 0xBF, .."""{"message":"after a BOM"}"""u8];
+        _transport.Answer = _ => Task.FromResult(WebhookAttemptResult.Answered(200, body));
+
+        Assert.Equal(WebhookCallResult.Done("after a BOM"), await Call(tokenId));
+    }
+
+    // Most likely a receiver that did not handle the call, or acknowledged it before handling it
+    [Theory]
+    [InlineData(200, "")]
+    [InlineData(200, "OK")]
+    [InlineData(200, "[]")]
+    [InlineData(200, "\"done\"")]
+    [InlineData(200, "null")]
+    [InlineData(200, """{"message":"cut short""")]
+    [InlineData(204, "")]
+    public async Task Call_2xxWithoutAJsonObject_NotReached(int status, string body)
+    {
+        using LogCapture logs = new();
+        (string tokenId, _) = NewToken();
+        AnswerCalls(status, body);
+
+        WebhookCallResult result = await Call(tokenId);
+
+        AssertNotReached(result, $"HTTP {status} without a JSON object");
+        Assert.Contains(logs.Mentioning(_transport.Requests[0].Id), e => e.Level == Level.Warn);
+    }
+
+    [Theory]
+    [InlineData(400)]
+    [InlineData(403)]
+    [InlineData(409)]
+    [InlineData(422)]
+    public async Task Call_4xxWithAMessage_Refused(int status)
+    {
+        (string tokenId, _) = NewToken();
+        AnswerCalls(status, """{"message":" Registration for Spring Cup closed on Friday. "}""");
+
+        WebhookCallResult result = await Call(tokenId);
+
+        Assert.Equal(WebhookCallResult.Refused("Registration for Spring Cup closed on Friday."), result);
+    }
+
+    // Most likely the receiver refusing the request itself (a failed signature check, a wrong path), not what it asked
+    [Theory]
+    [InlineData(401, "")]
+    [InlineData(403, "Forbidden")]
+    [InlineData(404, "{}")]
+    [InlineData(400, """{"message":" "}""")]
+    [InlineData(409, """{"error":"taken"}""")]
+    [InlineData(422, """["taken"]""")]
+    public async Task Call_4xxWithoutAMessage_NotReached(int status, string body)
+    {
+        using LogCapture logs = new();
+        (string tokenId, _) = NewToken();
+        AnswerCalls(status, body);
+
+        WebhookCallResult result = await Call(tokenId);
+
+        AssertNotReached(result, $"HTTP {status} without a message");
+        Assert.Contains(logs.Mentioning(_transport.Requests[0].Id), e => e.Level == Level.Warn);
+    }
+
+    [Theory]
+    [InlineData(301)]
+    [InlineData(302)]
+    [InlineData(500)]
+    [InlineData(503)]
+    public async Task Call_AnyOtherStatus_NotReached_WhateverTheBody(int status)
+    {
+        using LogCapture logs = new();
+        (string tokenId, _) = NewToken();
+        AnswerCalls(status, """{"message":"Try again later."}""");
+
+        WebhookCallResult result = await Call(tokenId);
+
+        AssertNotReached(result, $"HTTP {status}");
+        Assert.Contains(logs.Mentioning(_transport.Requests[0].Id), e => e.Level == Level.Warn);
+    }
+
+    [Theory]
+    [InlineData("Timeout")]
+    [InlineData("ConnectionError")]
+    public async Task Call_NoAnswer_NotReached(string error)
+    {
+        using LogCapture logs = new();
+        (string tokenId, _) = NewToken();
+        _transport.Answer = _ => Task.FromResult(WebhookAttemptResult.Failed(error));
+
+        WebhookCallResult result = await Call(tokenId);
+
+        AssertNotReached(result, error);
+        // Not the receiver's doing, as far as anyone knows
+        Assert.DoesNotContain(logs.Mentioning(_transport.Requests[0].Id), e => e.Level == Level.Warn);
+    }
+
+    [Fact]
+    public async Task Call_TransportThrows_NotReached()
+    {
+        (string tokenId, _) = NewToken();
+        _transport.Answer = _ => throw new InvalidOperationException("no answer");
+
+        AssertNotReached(await Call(tokenId), nameof(InvalidOperationException));
+    }
+
+    [Fact]
+    public async Task Call_NoWebhook_NotReached_NothingSent()
+    {
+        (string noWebhook, _) = NewToken(webhookUrl: null);
+        (string revoked, _) = NewToken();
+        _tokens.Revoke(revoked, AdminId);
+        (string active, _) = NewToken();
+        WebhookSender serviceApiOff = new(new ServiceTokenManager(_dao, _time, ""), _transport, _time);
+
+        AssertNotReached(await Call(noWebhook), "no webhook");
+        AssertNotReached(await Call(revoked), "no webhook");
+        AssertNotReached(await Call("no such token"), "no webhook");
+        AssertNotReached(await serviceApiOff.CallAsync(active, "test.call", new { }), "no webhook");
+        Assert.Empty(_transport.Requests);
+    }
+
+    [Fact]
+    public async Task Call_ALongMessage_IsCut()
+    {
+        (string tokenId, _) = NewToken();
+        string message = new('a', WebhookSender.MaxCallMessageLength + 100);
+        AnswerCalls(409, $$"""{"message":"{{message}}"}""");
+        Assert.Equal(new string('a', WebhookSender.MaxCallMessageLength), (await Call(tokenId)).Message);
+
+        // Not between the halves of a character outside the BMP
+        string straddling = new string('a', WebhookSender.MaxCallMessageLength - 1) + "\U0001F989" + "aaa";
+        AnswerCalls(200, $$"""{"message":"{{straddling}}"}""");
+        Assert.Equal(new string('a', WebhookSender.MaxCallMessageLength - 1), (await Call(tokenId)).Message);
+    }
+
+    // Its caller waits for the answer, and may call again
+    [Fact]
+    public async Task Call_NotRetried()
+    {
+        (string tokenId, _) = NewToken();
+        AnswerCalls(500, "");
+
+        await Call(tokenId);
+        _time.Advance(TimeSpan.FromDays(1));
+        await _sender.DeliverDueAsync();
+
+        Assert.Single(_transport.Requests);
+    }
+
+    [Fact]
+    public async Task Call_NotHeldUpByTheTokensWebhooks()
+    {
+        (string tokenId, _) = NewToken();
+        for (int i = 0; i < WebhookSender.MaxInFlightPerToken + 1; i++)
+        {
+            Enqueue(tokenId);
+        }
+        TaskCompletionSource<WebhookAttemptResult> webhooks = new();
+        _transport.Answer = request => request.MaxAnswerBytes > 0
+            ? Task.FromResult(WebhookAttemptResult.Answered(200, "{}"u8.ToArray()))
+            : webhooks.Task;
+        Task delivering = _sender.DeliverDueAsync();
+
+        WebhookCallResult result = await Call(tokenId);
+
+        Assert.Equal(WebhookCallOutcome.Done, result.Outcome);
+        Assert.Equal(WebhookSender.MaxInFlightPerToken + 1, _transport.Requests.Count);
+        webhooks.SetResult(WebhookAttemptResult.Answered(200));
+        await delivering;
+    }
+
+    [Fact]
+    public async Task Call_Logs_TheReceiversHostOnly()
+    {
+        using LogCapture logs = new();
+        (string tokenId, _) = NewToken();
+        Queue<WebhookAttemptResult> answers = new(
+        [
+            WebhookAttemptResult.Answered(200, """{"message":"message-secret"}"""u8.ToArray()),
+            WebhookAttemptResult.Answered(409, """{"message":"message-secret"}"""u8.ToArray()),
+            WebhookAttemptResult.Answered(200, "OK"u8.ToArray()),
+            WebhookAttemptResult.Failed("Timeout"),
+        ]);
+        _transport.Answer = _ => Task.FromResult(answers.Dequeue());
+
+        for (int i = 0; i < 4; i++)
+        {
+            await _sender.CallAsync(tokenId, "test.call", new { Value = "payload-secret" });
+        }
+
+        Assert.Equal(4, _transport.Requests.Count);
+        Assert.All(_transport.Requests, request =>
+        {
+            string message = Assert.Single(logs.Mentioning(request.Id)).RenderedMessage;
+            Assert.Contains("hooks.example.com:8443", message);
+            Assert.DoesNotContain("evos", message);
+            Assert.DoesNotContain("secret", message);
+            Assert.DoesNotContain("v1,", message);
+        });
+    }
+
     private sealed class FakeTransport : IWebhookTransport
     {
         public readonly List<WebhookRequest> Requests = [];

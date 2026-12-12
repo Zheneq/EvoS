@@ -11,10 +11,33 @@ using log4net;
 
 namespace CentralServer.ApiServer;
 
+/// <summary>What a call's receiver made of it (<see cref="WebhookSender.CallAsync"/>).</summary>
+public enum WebhookCallOutcome
+{
+    Done,       // a 2xx with a JSON object body
+    Refused,    // a 4xx with a message
+    NotReached, // any other answer, none, or no webhook
+}
+
+/// <summary>What a call's receiver answered.</summary>
+/// <param name="Message">The receiver's message, trimmed and cut: maybe one when it is done, always one when it
+/// refused, none when it was not reached</param>
+/// <param name="Reason">Why it was not reached, for the log: the status and what the body lacked, or the error</param>
+public sealed record WebhookCallResult(WebhookCallOutcome Outcome, string? Message, string? Reason)
+{
+    public static WebhookCallResult Done(string? message) => new(WebhookCallOutcome.Done, message, null);
+
+    public static WebhookCallResult Refused(string message) => new(WebhookCallOutcome.Refused, message, null);
+
+    public static WebhookCallResult NotReached(string reason) => new(WebhookCallOutcome.NotReached, null, reason);
+}
+
 /// <summary>
 /// Sends service tokens' webhooks, each to the URL an admin set on its token, signed with the token's webhook key, as
 /// Standard Webhooks has it (<see cref="ServiceWebhooks"/>). A feature enqueues a webhook and goes on: attempts are made
 /// on <see cref="WebhookDeliveryService"/>'s ticks, never on the caller's thread, and a failure stops nothing else.
+/// A call (<see cref="CallAsync"/>) is the other kind: sent at once, once, and answered with what the receiver made of
+/// it, for a feature that waits for the answer.
 /// <para>
 /// An attempt without a 2xx answer, a redirect included, is retried after 10 s, 1 min, 5 min, 30 min and 2 h; then the
 /// webhook is dropped. Each attempt looks the token up, so a revoked or expired token, or one whose webhook was
@@ -37,6 +60,11 @@ public sealed class WebhookSender(ServiceTokenManager tokens, IWebhookTransport 
     internal const int MaxPendingPerToken = 1000;
     internal const int MaxInFlight = 8;
     internal const int MaxInFlightPerToken = 2;
+
+    /// <summary>How much of a call's answer is read: a JSON object longer than that counts as none.</summary>
+    internal const int MaxCallAnswerBytes = 4 * 1024;
+    /// <summary>The longest a receiver's message to a call is taken, in characters: the rest is cut.</summary>
+    public const int MaxCallMessageLength = 500;
 
     /// <summary>How long each attempt waits after the one before: the first none, the last 2.6 hours after it.</summary>
     internal static readonly ImmutableArray<TimeSpan> AttemptDelays =
@@ -86,8 +114,8 @@ public sealed class WebhookSender(ServiceTokenManager tokens, IWebhookTransport 
 
         DateTimeOffset now = time.GetUtcNow();
         // Once, so that every attempt sends the same bytes
-        byte[] body = JsonSerializer.SerializeToUtf8Bytes(new Envelope(type, happenedAt ?? now.UtcDateTime, data), _json);
-        Delivery delivery = new("msg_" + Guid.NewGuid().ToString("N"), tokenId, type, body) { DueAt = now };
+        byte[] body = Serialize(type, happenedAt ?? now.UtcDateTime, data);
+        Delivery delivery = new(NewId(), tokenId, type, body) { DueAt = now };
         Delivery? dropped = null;
         lock (_lock)
         {
@@ -244,6 +272,133 @@ public sealed class WebhookSender(ServiceTokenManager tokens, IWebhookTransport 
             _pending.Remove(delivery.TokenId);
         }
     }
+
+    /// <summary>
+    /// Calls the token's receiver and answers what it made of the call: POSTs the envelope <see cref="Enqueue"/> sends,
+    /// signed as a webhook is, now and once, and reads up to <see cref="MaxCallAnswerBytes"/> of the answer. A 2xx
+    /// whose body is a JSON object is <see cref="WebhookCallOutcome.Done"/>, with the object's <c>message</c> if it has
+    /// one; a 4xx whose body is a JSON object with a <c>message</c> is <see cref="WebhookCallOutcome.Refused"/>. Any
+    /// other answer, none, or no webhook is <see cref="WebhookCallOutcome.NotReached"/>: a bare 2xx is most likely a
+    /// receiver that did not handle the call, a 4xx without a message one that refused the request itself (a failed
+    /// signature check, a wrong path), not what it asked. A message is a string, trimmed and cut at
+    /// <see cref="MaxCallMessageLength"/>; a blank one is none. Not queued, not retried, and not counted against the
+    /// queue's bounds: whoever calls waits for the answer, and may call again. Never throws.
+    /// </summary>
+    public async Task<WebhookCallResult> CallAsync(string tokenId, string type, object data)
+    {
+        string id = NewId();
+        ServiceTokenWebhook? webhook = tokens.FindWebhook(tokenId);
+        if (webhook is null)
+        {
+            log.Info($"Call {id} ({type}) of service token {tokenId}: not sent, "
+                     + "for the token is revoked or expired, or has no webhook");
+            return WebhookCallResult.NotReached("no webhook");
+        }
+
+        string what = $"Call {id} ({type}) of service token {tokenId} to {ServiceWebhooks.LogTarget(webhook.Url)}";
+        WebhookAttemptResult answer;
+        try
+        {
+            DateTimeOffset now = time.GetUtcNow();
+            byte[] body = Serialize(type, now.UtcDateTime, data);
+            long timestamp = now.ToUnixTimeSeconds();
+            string signature = ServiceWebhooks.Sign(webhook.Key, id, timestamp, body);
+            answer = await transport.SendAsync(
+                new WebhookRequest(webhook.Url, id, timestamp, signature, body, MaxCallAnswerBytes));
+        }
+        catch (Exception e)
+        {
+            // Its type, not its message, which may say more than the receiver's host
+            answer = WebhookAttemptResult.Failed(e.GetType().Name);
+        }
+
+        WebhookCallResult result = Outcome(answer);
+        if (result.Outcome != WebhookCallOutcome.NotReached)
+        {
+            log.Info($"{what}: {result.Outcome}: {answer}");
+        }
+        else if (answer.Status is not null)
+        {
+            // The receiver answered, but not as a call is answered
+            log.Warn($"{what}: not taken: {result.Reason}");
+        }
+        else
+        {
+            log.Info($"{what}: no answer: {result.Reason}");
+        }
+        return result;
+    }
+
+    private static WebhookCallResult Outcome(WebhookAttemptResult answer)
+    {
+        switch (answer.Status)
+        {
+            case null:
+                return WebhookCallResult.NotReached(answer.ToString());
+            case >= 200 and <= 299:
+                return ReadAnswer(answer.Body, out string? message)
+                    ? WebhookCallResult.Done(message)
+                    : WebhookCallResult.NotReached($"{answer} without a JSON object");
+            case >= 400 and <= 499:
+                return ReadAnswer(answer.Body, out string? refusal) && refusal is not null
+                    ? WebhookCallResult.Refused(refusal)
+                    : WebhookCallResult.NotReached($"{answer} without a message");
+            default:
+                return WebhookCallResult.NotReached(answer.ToString());
+        }
+    }
+
+    // Whether the body is a JSON object, and its message, if it has one that is not blank: trimmed and cut
+    private static bool ReadAnswer(byte[]? body, out string? message)
+    {
+        message = null;
+        if (body is null)
+        {
+            return false;
+        }
+        try
+        {
+            using JsonDocument json = JsonDocument.Parse(body.AsMemory(body.AsSpan().StartsWith(Utf8Bom) ? 3 : 0));
+            if (json.RootElement.ValueKind != JsonValueKind.Object)
+            {
+                return false;
+            }
+            if (json.RootElement.TryGetProperty("message", out JsonElement text)
+                && text.ValueKind == JsonValueKind.String)
+            {
+                message = Cut(text.GetString()!.Trim());
+            }
+            return true;
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
+    }
+
+    private static ReadOnlySpan<byte> Utf8Bom => [0xEF, 0xBB, 0xBF];
+
+    // Null for a blank one; not between the two halves of a surrogate pair
+    private static string? Cut(string message)
+    {
+        if (message.Length == 0)
+        {
+            return null;
+        }
+        if (message.Length <= MaxCallMessageLength)
+        {
+            return message;
+        }
+        int length = char.IsHighSurrogate(message[MaxCallMessageLength - 1])
+            ? MaxCallMessageLength - 1
+            : MaxCallMessageLength;
+        return message[..length].TrimEnd();
+    }
+
+    private static string NewId() => "msg_" + Guid.NewGuid().ToString("N");
+
+    private byte[] Serialize(string type, DateTime timestamp, object data) =>
+        JsonSerializer.SerializeToUtf8Bytes(new Envelope(type, timestamp, data), _json);
 
     private static string Describe(Delivery delivery, string target) =>
         $"Webhook {delivery.Id} ({delivery.Type}) of service token {delivery.TokenId} to {target}";
