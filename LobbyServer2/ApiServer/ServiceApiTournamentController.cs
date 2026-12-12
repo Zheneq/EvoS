@@ -62,10 +62,14 @@ public static class ServiceApiTournamentController
                 "calling token's: on this API only the token sees, renames and ends it. Players whisper the bot " +
                 "`register <team name>`, `add-player <player> ...`, `remove-player <player> ...`, `status` and " +
                 "`withdraw`; the bot checks only what it must (the team name's length, the players' accounts, that " +
-                "the players added are the sender's friends), sends each command to the token's webhook, and " +
-                "whispers the answer back to the player. The service keeps the teams and decides: whether " +
-                "registration is open, team sizes, who may do what. To ask a player something, such as whether they " +
-                "agree to join a team, it sends them a prompt (`POST /api/service/prompt`).\n\n" +
+                "the players added are the sender's friends), sends each command to the token's webhook URL as a " +
+                $"call (`{TournamentCalls.RegisterType}`, `{TournamentCalls.AddPlayersType}`, " +
+                $"`{TournamentCalls.RemovePlayersType}`, `{TournamentCalls.StatusType}` and " +
+                $"`{TournamentCalls.WithdrawType}`: see Calls in this API's description), and whispers the answer " +
+                "back to the player. The service keeps the teams and decides: whether registration is open, team " +
+                "sizes, who may do what. To ask a player something, such as whether they agree to join a team, it " +
+                "sends them a prompt (`POST /api/service/prompt`). Only the token gets the tournament's calls and " +
+                $"its `{TournamentWebhooks.EndedType}` webhook.\n\n" +
                 $"`name`, which the bot calls the tournament by: trimmed, {TournamentManager.MaxNameLength} " +
                 "characters at most.\n\n" +
                 "Refused with 400 (`InvalidRequest`) for no name or one too long; and 409 for a token with no " +
@@ -93,8 +97,9 @@ public static class ServiceApiTournamentController
             .WithSummary("End the tournament")
             .WithDescription(
                 "Ends the tournament, which deletes it: the bot tells players who whisper it that no tournament is " +
-                "running, and a new one may be created. Answered with the tournament as it was. An admin may end " +
-                $"it too.\n\nRefused with {NotFoundAsGet}. {Scope}")
+                "running, and a new one may be created. Answered with the tournament as it was. The token gets a " +
+                $"`{TournamentWebhooks.EndedType}` webhook, as it does when an admin ends it.\n\n" +
+                $"Refused with {NotFoundAsGet}. {Scope}")
             .Produces<TournamentModel>()
             .Produces<ServiceApiErrorModel>(StatusCodes.Status404NotFound);
     }

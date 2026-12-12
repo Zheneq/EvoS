@@ -222,6 +222,51 @@ public class TournamentManagerTest : EvosTest
         Assert.Equal(tournament, _manager.Get());
     }
 
+    // Once, with the tournament as it was; for a service's or an admin's, which a handler tells apart
+    [Fact]
+    public void End_Ended()
+    {
+        List<Tournament> ended = [];
+        _manager.Ended += ended.Add;
+        Tournament services = Create(owner: Bracket);
+        _manager.Rename(services.Id, "Spring Cup 2026");
+
+        _manager.End(services.Id);
+        _manager.End(services.Id);
+        Tournament admins = Create("Summer Cup");
+        _manager.End(Guid.NewGuid());
+        _manager.End(admins.Id);
+
+        Assert.Equal([services with { Name = "Spring Cup 2026" }, admins], ended);
+    }
+
+    // A handler may call out, the manager included, from another thread
+    [Fact]
+    public void Ended_OutsideTheLock()
+    {
+        Tournament tournament = Create(owner: Bracket);
+        bool managerFree = false;
+        _manager.Ended += _ => managerFree = Task.Run(() => _manager.Get()).Wait(TimeSpan.FromSeconds(10));
+
+        _manager.End(tournament.Id);
+
+        Assert.True(managerFree);
+    }
+
+    [Fact]
+    public void Ended_HandlerFails_LoggedAndTheEndStands()
+    {
+        Tournament tournament = Create(owner: Bracket);
+        _manager.Ended += _ => throw new InvalidOperationException("handler failed");
+        using LogCapture logs = new();
+
+        TournamentResult result = _manager.End(tournament.Id);
+
+        Assert.True(result.Succeeded, result.Message);
+        Assert.Null(_manager.Get());
+        Assert.Contains(logs.Mentioning(tournament.Id.ToString()), e => e.ExceptionObject?.Message == "handler failed");
+    }
+
     [Fact]
     public void KeptAcrossARestart()
     {

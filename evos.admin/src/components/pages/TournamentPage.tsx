@@ -26,7 +26,8 @@ const REFRESH_MS = 10000;
 function endNote(tournament: Tournament): string {
     return 'The bot stops taking commands for it, and it is deleted.'
         + (tournament.owner
-            ? ` The service ${tournament.owner.name} runs it: its players' commands will not reach it any more.`
+            ? ` The service ${tournament.owner.name} runs it: it is told the tournament ended, and its players' `
+            + 'commands will not reach it any more.'
             : '');
 }
 

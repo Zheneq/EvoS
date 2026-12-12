@@ -580,9 +580,12 @@ public class ServiceApiServerTest : EvosTest, IAsyncLifetime
         Assert.Contains("\"bearer\"", json);
         Assert.Contains("/api/service/webhook/ping", json);
         Assert.Contains("/api/service/event/{id}/start", json);
-        // The webhook contract, in the document's description
+        // The contract of webhooks and calls, in the document's description
         Assert.Contains("webhook-signature", json);
         Assert.Contains(MatchEventWebhooks.MatchEndedType, json);
+        Assert.Contains(TournamentWebhooks.EndedType, json);
+        Assert.Contains("### Calls", json);
+        Assert.Contains(TournamentCalls.AddPlayersType, json);
         Assert.Equal(HttpStatusCode.OK, reference.StatusCode);
     }
 

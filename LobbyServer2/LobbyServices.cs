@@ -47,6 +47,7 @@ public static class LobbyServices
         services.AddSingleton<TournamentManager>();
         services.AddSingleton<ITournamentCalls, TournamentCalls>();
         services.AddSingleton<TournamentBot>();
+        services.AddSingleton<TournamentWebhooks>();
         services.AddSingleton<LobbyShutdown>(); // TODO do not use concrete implementation
         services.AddSingleton<ILobbyShutdown>(provider => provider.GetRequiredService<LobbyShutdown>());
         services.AddSingleton<GameServerKeyManager>();

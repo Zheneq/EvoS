@@ -1,6 +1,7 @@
 #nullable enable
 using System;
 using System.Threading;
+using EvoS.Framework;
 using EvoS.Framework.DataAccess.Daos;
 using log4net;
 
@@ -44,7 +45,8 @@ public sealed record TournamentResult(Tournament? Tournament, TournamentError Er
 /// the service API, and the commands go to the service, which runs the tournament: the lobby knows only its name and
 /// whose it is. An admin may create one to try the bot out. Renaming it is allowed, and ending it deletes it. It is
 /// stored (<see cref="MiscDao.TournamentEntry"/>), so it lasts across restarts; each change is saved before it is
-/// taken, so one whose save fails changes nothing.
+/// taken, so one whose save fails changes nothing. It tells of each end (<see cref="Ended"/>) for the service API's
+/// webhooks.
 /// </summary>
 public sealed class TournamentManager(MiscDao misc, ServiceTokenDao tokens, TimeProvider time)
 {
@@ -57,6 +59,12 @@ public sealed class TournamentManager(MiscDao misc, ServiceTokenDao tokens, Time
     // Every change is made under it, its save included, so that two cannot cross
     private readonly Lock _lock = new();
     private Tournament? _tournament = Load(misc);
+
+    /// <summary>
+    /// The tournament was ended, by an admin or the service that created it. The argument is the tournament as it was.
+    /// Raised once the manager's lock is released, so that a handler may call out.
+    /// </summary>
+    public event Action<Tournament> Ended = delegate { };
 
     /// <summary>The tournament; null if there is none.</summary>
     public Tournament? Get()
@@ -140,18 +148,21 @@ public sealed class TournamentManager(MiscDao misc, ServiceTokenDao tokens, Time
     /// <summary>Ends the tournament, which deletes it. Answered with the tournament as it was.</summary>
     public TournamentResult End(Guid id)
     {
+        Tournament ended;
         lock (_lock)
         {
             if (_tournament?.Id != id)
             {
                 return NotFound(id);
             }
-            Tournament ended = _tournament;
+            ended = _tournament;
             misc.DeleteEntry(EntryKey);
             _tournament = null;
             log.Info($"Tournament {id} '{ended.Name}' ended");
-            return TournamentResult.Of(ended);
         }
+        // A handler's failure is logged, and the end stands
+        Ended.InvokeEach(ended, $"Error in a handler of the end of tournament {id}");
+        return TournamentResult.Of(ended);
     }
 
     // The refusal of a name that will not do; null for one that will, trimmed
