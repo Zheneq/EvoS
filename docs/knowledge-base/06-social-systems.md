@@ -89,19 +89,24 @@ the invitee being online.
   global/whisper/group/game chat, blocked-account filtering, dev/mentor handle prefixes,
   chat history persistence (`ChatHistoryDao`), muted checks; raises `OnGlobalChatMessage`,
   `OnChatMessage` and `OnBroadcastMessage`, which `DiscordManager` mirrors.
-- Chat bots: a whisper to a handle with `BotHandlePrefix` (a sprite tag) in front goes to no
-  player but back to its sender, and to the callback the bot registered for that sender
-  (`RegisterWhisperHandler`), if any, on the sender's connection. `SendSystemWhisper`
-  whispers to a player as the bot. `IBotChat` is this side of `ChatManager`, which the
-  container hands out as `ChatManager.Get()`, so that a bot in the container can be tested
-  with a recording fake (doc 11). A reply to a bot's whisper carries the prefix (the client
-  sends the character it renders the tag as, which counts too); a whisper typed to a bot's
-  name without it is looked up as a player's and never reaches the bot (B9). The reserved
-  usernames (`LoginManager`) include the bots' names, `confirm` and `maps`: a player who
-  cannot reply types the bot's name, and no player may get that whisper. They are checked
-  at registration only, so an account named so before keeps its name (B9).
+- Chat bots: a bot (`IChatBot`: its `Handle` and `OnWhisper`) registers with the chat when
+  it is built (`IChatBotPlatform.RegisterBot`), and from then on gets every player's whisper
+  to its name, on the sender's connection; it ignores the ones it expects nothing from. A
+  whisper goes to a bot when its recipient, a sprite or dev tag stripped, is the bot's name
+  in any case, typed or in a reply to the bot's whisper (which carries `BotHandlePrefix`, a
+  sprite tag, or the character the client renders it as), and then to no player, even one of
+  that name; the sender sees it back with the bot's sprite. A whisper with the sprite before
+  a name no bot has, as a reply to an admin's whisper sent as anyone (`AdminController`),
+  goes back to its sender only. `SendSystemWhisper` whispers to a player as the bot.
+  `IChatBotPlatform` is this side of `ChatManager`, which the container hands out as
+  `ChatManager.Get()`, so that a bot in the container can be tested with a recording fake
+  (doc 11). The reserved usernames (`LoginManager`) include the bots' names, `confirm`,
+  `maps` and `tournament`, so that no player looks like a bot. They are checked at
+  registration only: an account named so before keeps its name, but no whisper by that name
+  reaches it.
 - `MapPickBanManager`: the `Maps` bot (below).
 - `ConfirmationPromptManager`: the `Confirm` bot (below).
+- `TournamentManager` and `TournamentBot`: the tournament and the `Tournament` bot (below).
 - `AdminMessageManager`: pending admin messages delivered on login.
 
 ## Confirmation prompts (`Confirm` bot)
@@ -215,6 +220,62 @@ whose turn it is. Sessions are kept in memory only, so a restart drops them.
   that throws is logged, and the change stands. A refused start or abort, or a whisper out
   of turn or naming no map left, raises nothing. `MapPickBanWebhooks` (doc 09, "Service
   API") sends them to the session's owner as webhooks.
+
+## Tournament registration (`Tournament` bot)
+
+`TournamentManager` (`LobbyServer/Chat/`, a container singleton) keeps the tournament the
+`Tournament` bot takes players' commands for: one at a time. A service creates it through
+the service API's `ServiceApiTournamentController` (doc 09) and runs it: the bot sends each
+command to the service's webhook as a call and whispers the answer back. The service keeps
+the teams and decides (whether registration is open, team sizes, who may do what); the
+lobby keeps no team state. An admin may create one to try the bot out, through the admin
+API's `TournamentController` and the admin page's Tournament (`/tournament`): the lobby
+takes its commands itself.
+
+- The tournament is an id (a new GUID), a name (trimmed, at most 100 characters), when it
+  was created, and its creator: the service token's id and name (`Owner`), or the admin's
+  account id (`CreatedByAccountId`). Nothing else. It is a `MiscDao` entry
+  (`TournamentEntry`, key `ActiveTournament`, doc 07), loaded when the manager is built, so
+  it lasts across restarts. Each change is saved before it is taken, under the manager's
+  one lock, so a failed save changes nothing.
+- `Create` is refused as `InvalidRequest` for no name or one too long, then as `NoWebhook`
+  for a service token with no webhook URL, then as `TournamentExists` while one exists,
+  whoever created it. `Rename` keeps the rest; `End` deletes the tournament (`NotFound` for
+  another id). On the service API a token sees and changes only its own; admins see, rename
+  and end either.
+- The manager raises `Ended` with the tournament as it was, after its lock is released; a
+  handler that throws is logged, and the end stands. `TournamentWebhooks` (doc 09) sends
+  it to the owner as `tournament.ended`.
+
+`TournamentBot` (a container singleton) is the bot:
+
+- It gets every player's whisper to it, at any time. With no tournament it answers that
+  none is running. The command is the first word, in any case:
+  - `register <team name>`: the rest of the whisper, trimmed, 1 to 50 characters.
+  - `add-player <player> ...` and `remove-player <player> ...`: up to 10 players by handle
+    or user name, found as the service API finds a player (the user name, lower-cased, in
+    `LoginDao`), each once however often or however it is named. A player added must be an
+    accepted friend of the sender (`SocialComponent.FriendInfo`) not blocked: not a friend
+    request, nor anyone the friends list shows only for being online (`AllOnlineAreFriends`,
+    a vanilla client). A player removed may be anyone.
+  - `status` and `withdraw`.
+  - anything else: the tournament's name and the commands.
+
+  A command that fails a check is refused with every reason, one a line, and nothing is
+  sent.
+- A player has one command with the organizers at a time: another while one waits is
+  answered that the bot is still waiting. The checks run on the sender's connection; the
+  call runs on the thread pool (doc 12, rule F), and the bot whispers the answer when it
+  comes, to a player still online. The player is free for the next command before they are
+  told.
+- The answer is the organizers' message if they gave one, or else the bot's own ("<team>
+  are registered for <tournament>.", "Added.", "Removed.", "The organizers have nothing to
+  tell you.", "You have withdrawn from <tournament>."), or "The organizers could not be
+  reached. Try again later." when they were not reached or the call failed.
+- An admin's tournament calls no one: the lobby takes each command as done without a
+  message, and logs it.
+- `ITournamentCalls` is the bot's side of the calls (`TournamentCalls`, doc 09), so that its
+  tests use a fake.
 
 ## Discord (`LobbyServer2/LobbyServer/Discord/`)
 

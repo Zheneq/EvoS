@@ -102,6 +102,21 @@ Endpoints are defined as static minimal-API style controller classes:
   the maps of the match with who picked each, a service's session with its token's name (a
   link to the Service Tokens page, the token's id on hover), and Abort, confirmed first (the
   confirmation saying which service started the session and may be waiting for the maps).
+- `TournamentController` — the tournament the `Tournament` bot takes commands for (doc 06,
+  "Tournament registration"), under `/api/admin/tournament`: the tournament (GET;
+  `tournaments`, a list of one at most), one (GET `/{id}`), create (POST: `name`; an
+  admin's, to try the bot out), rename (PUT `/{id}`: `name`) and end (POST `/{id}/end`,
+  answered with the tournament as it was). Each answers with the tournament: its id, name,
+  when it was created, and the admin who created it with their handle or, for a service's,
+  its token's id and name (`owner`). Admins see, rename and end either kind. Refusals are a
+  400 for no name or one too long, a 404 for no such tournament and a 409 while one exists,
+  with the kind in `error` (`TournamentError`). The admin page's Tournament
+  (`pages/TournamentPage.tsx`, `/tournament`) uses it, read every 10 seconds: with none, a
+  form for a tryout tournament, which says that the lobby takes its commands itself; with
+  one, its name (a tryout marked), when and by whom it was created (a service's with its
+  token's name, a link to the Service Tokens page, the token's id on hover), Rename in
+  place, and End, confirmed first (for a service's, saying that the service is told and its
+  players' commands stop reaching it).
 - `ServiceTokenController` — the service API's tokens (below), under
   `/api/admin/service/token`: list (GET; with every scope there is and the longest
   lifetime, for the form, and each token's webhook URL), create (POST: name, optional
@@ -115,7 +130,7 @@ Endpoints are defined as static minimal-API style controller classes:
   already, with the kind in `error` (`ServiceTokenError`). Its log lines say a webhook was
   set or cleared, never its URL. The admin page's Service Tokens
   (`pages/ServiceTokensPage.tsx`, `/service-tokens`) uses it: a form for a new token (which
-  locks `Players` on while `Events`, `Prompts` or `MapPickBan` is ticked; Scopes, below),
+  ticks and locks the scopes a ticked one brings with it; Scopes, below),
   the JWT and the webhook secret in a dialog that only its Done button closes, and the tokens
   with their status, webhook URL, creator, expiry and renewals. An active token's row
   has Revoke, confirmed first, and Webhook: a dialog that sets, changes or clears the URL,
@@ -133,7 +148,7 @@ not (`StatusController.GetStatus(IServerPool, IGameRegistry, ISessionRegistry, .
 `UserApiServer.PlayerInfo(handle, AccountDao, ISessionRegistry)`), and a test calls it
 with services of its own (`StatusControllerTest`, `GameTypeBlockControllerTest`,
 `MatchEventControllerTest`, `ConfirmationPromptControllerTest`, `MapPickBanControllerTest`,
-`ServiceTokenControllerTest`, `ServiceApiLobbyControllerTest`).
+`TournamentControllerTest`, `ServiceTokenControllerTest`, `ServiceApiLobbyControllerTest`).
 `GameServerKeyController` takes the key
 manager that way but still reads one DAO through `DB.Get()`; `AdminController`,
 `MatchController` and `ModerationController` still use the statics.
@@ -141,12 +156,12 @@ manager that way but still reads one DAO through `DB.Get()`; `AdminController`,
 ## Service API (`ServiceApiServer`)
 
 For external software, such as a tournament's, on `ServiceApiPort`; off until `ServiceApiKey`
-is set. Its OpenAPI document (`/openapi/v1.json`), whose description has the webhook
-contract (`ServiceApiWebhookController.Description`), and the reference page over it
-(`/scalar/v1`, Scalar's script served from the lobby, its CDN fonts off) are open to anyone:
-they show the routes, not data. Every other route takes a service token. The document shows
-each `teamB` as a list of anything, a fault of the library that writes it, and its
-description says so (`ServiceApiServer.Introduction`; doc 12, B9).
+is set. Its OpenAPI document (`/openapi/v1.json`), whose description has the contract of
+webhooks and calls (`ServiceApiWebhookController.Description`), and the reference page over
+it (`/scalar/v1`, Scalar's script served from the lobby, its CDN fonts off) are open to
+anyone: they show the routes, not data. Every other route takes a service token. The
+document shows each `teamB` as a list of anything, a fault of the library that writes it,
+and its description says so (`ServiceApiServer.Introduction`; doc 12, B9).
 
 **Tokens** (`ServiceTokenManager`, a container singleton over `ServiceTokenDao`, doc 07). An
 admin creates one with a name, the scopes it needs, whether it is renewable, and a lifetime of
@@ -173,12 +188,14 @@ creation and fixed for the token's life. `ServiceApiAuthenticationHandler` (sche
 `RequireScope`; a route that says nothing takes any valid token (the fallback policy), so a
 forgotten scope does not open a route to anyone. No valid token is a 401 (`WWW-Authenticate:
 Bearer`), a token without the route's scope a 403. A feature that adds routes adds its scope.
-`Events`, `Prompts` and `MapPickBan` bring `Players` with them on the admin page only: its
-form ticks and locks `Players` while any of them is ticked (`IMPLIED_SCOPES`), as a token
-with one looks players up anyway (their answers show the players' handles, and creating an
-event, a prompt or a session tells which account ids exist). The backend does not enforce
-it: `ServiceTokenManager.Create` takes any known scopes, so a token created over the admin
-API with `Events`, `Prompts` or `MapPickBan` alone has no `Players` routes.
+`Events`, `Prompts` and `MapPickBan` bring `Players` with them, and `Tournament` brings all
+four, on the admin page only: its form ticks and locks them while one that brings them is
+ticked (`IMPLIED_SCOPES`, one level deep). A token with one uses them anyway: the answers of
+events, prompts and sessions show the players' handles, and creating one tells which
+account ids exist; a tournament's service runs its matches as events, asks its players with
+prompts and has its maps picked. The backend does not enforce it:
+`ServiceTokenManager.Create` takes any known scopes, so a token created over the admin API
+with one of them alone lacks the routes it brings (doc 12, B9).
 
 **Routes.** Each feature's controller maps its own (`MapRoutes`) with its OpenAPI summary and
 description; a refusal's body is a `ServiceApiErrorModel` (`message`, and the kind in `error`).
@@ -225,12 +242,23 @@ description; a refusal's body is a `ServiceApiErrorModel` (`message`, and the ki
   the manager acts. A captain in another session in progress is refused (`CaptainBusy`),
   whoever started it. The manager's refusals are the admin API's 400, 404 and 409 with a
   `ServiceApiErrorModel`. Each start and abort is logged with the token's id and name.
+- `ServiceApiTournamentController` (`Tournament`): the tournament (doc 06, "Tournament
+  registration") under `/api/service/tournament`, the admin API's routes with its models and
+  answers (`TournamentController`, above): the token's tournament (GET; a list of one at
+  most), one (GET `/{id}`), create (POST), rename (PUT `/{id}`) and end (POST `/{id}/end`).
+  As with events, a tournament the token creates is its own (`owner`), the token sees and
+  changes only its own (an admin's or another token's is a 404 `NotFound`, and is left
+  alone), and the controller checks the owner, fixed for the tournament's life, before the
+  manager acts. Creating one is refused while any tournament exists (409
+  `TournamentExists`, not saying whose) and for a token without a webhook URL (409
+  `NoWebhook`), as the tournament's commands go there as calls (below). Each change is
+  logged with the token's id and name.
 - `ServiceApiWebhookController`, any token: a ping to the caller's receiver (POST
   `/api/service/webhook/ping`, below).
 
-**Webhooks** (`ServiceWebhooks`, `WebhookSender`). The lobby sends a token's webhooks to
-the one URL an admin set on it (`ServiceTokenController`, above). No service API request
-names a URL, so a token's holder cannot make the lobby POST anywhere else. The URL
+**Webhooks** (`ServiceWebhooks`, `WebhookSender`). The lobby sends a token's webhooks and
+calls to the one URL an admin set on it (`ServiceTokenController`, above). No service API
+request names a URL, so a token's holder cannot make the lobby POST anywhere else. The URL
 (`ServiceWebhooks.ValidateUrl`) is absolute, without user info or a fragment, at most 2048
 characters, and `https`, or `http` to this machine only: to `localhost` or a loopback IP
 literal (127.0.0.0/8, `::1`), not to a name that resolves to one, which could change
@@ -258,7 +286,8 @@ however the calls were ordered. The attempts are made on the ticks of
 `WebhookDeliveryService`, a `PeriodicService` every second that logs nothing per tick and
 starts the due attempts without waiting for them, never on a receive loop (doc 12,
 section F). `HttpWebhookTransport` posts with one `HttpClient`: no redirects, cookies or
-credentials, 5 s to connect, 10 s to the answer's headers, the answer's body never read.
+credentials, 5 s to connect, 10 s to the answer's headers, none of a webhook's answer's body
+read.
 An attempt without a 2xx answer (a redirect included), or with a timeout or a network
 error, is retried after 10 s, 1 min, 5 min, 30 min and 2 h; then the webhook is dropped
 with a warning. Each attempt looks the token up: once it is revoked or expired or its
@@ -281,6 +310,23 @@ id and name) to the caller's receiver and answers 202 with its id (`deliveryId`)
 is sent, so the answer says nothing about the receiver. While one is pending, its retries
 included, it answers that one's id, so a ping after a failed one waits for that one's next
 attempt (doc 12, B9). A token without a webhook gets 409 `NoWebhook`.
+
+**Calls** (`WebhookSender.CallAsync(tokenId, type, data)`): a webhook whose answer the
+caller waits for, the players' commands for a service's tournament (`TournamentCalls`,
+below). It has a webhook's envelope and signature and goes to the same URL, but is sent at
+once and once: not queued, not retried, not counted against the queue's bounds. The
+transport reads up to 4 KB of its answer (`WebhookRequest.MaxAnswerBytes`; a webhook asks
+for none) under one 10 s deadline, which covers the body too, as `HttpClient.Timeout` does
+not. The outcome (`WebhookCallResult`) is `Done` for a 2xx whose body is a JSON object,
+with its `message` if it has one; `Refused` for a 4xx whose body is a JSON object with a
+`message`; `NotReached` for any other answer, none, or no webhook, with the reason. A
+message is a string, trimmed and cut at 500 characters (not between the halves of a
+surrogate pair); a blank one is none; a UTF-8 byte order mark before the JSON is skipped.
+An answer not as a call is answered (a bare 2xx, a 4xx without a message, any other status)
+is logged as a warning, no answer or no webhook at Info; the logs name the host and port
+only, never the message or the payload. The contract (handle before answering, the JSON
+object, expect repeats) is in the OpenAPI document's description, apart from the
+webhooks'.
 
 **Types.** Each feature that sends webhooks adds its own types, and decides which tokens
 receive them; the OpenAPI document's description lists them. Besides `ping`:
@@ -313,12 +359,23 @@ receive them; the OpenAPI document's description lists them. Besides `ping`:
   an admin's session sends none. A session's `Completed` or `Aborted`, which are final, tell
   a receiver that a webhook of an earlier state is stale, and a lost one is made up for by
   reading the session, for a day after it finished.
+- `tournament.ended` (`TournamentWebhooks`, a container singleton that listens to
+  `TournamentManager`'s `Ended`, doc 06, "Tournament registration"): the tournament was
+  ended, by the token or an admin, with `data` the tournament as
+  `GET /api/service/tournament/{id}` showed it (`tournament`). The `timestamp` is when it
+  ended. It goes to the tournament's owner only; an admin's tournament sends none.
+
+The tournament's calls (`TournamentCalls`, a container singleton, the `ITournamentCalls`
+the `Tournament` bot sends through, doc 06) go to its owner only: `tournament.register`
+(`teamName`), `tournament.addPlayers` and `tournament.removePlayers` (`players`, the
+account id and handle of each), `tournament.status` and `tournament.withdraw`, each with the
+`tournament` (id and name) and the `player` who sent the command (account id and handle).
 
 ## Admin web UI (`evos.admin/`)
 
 Create-React-App TypeScript app (MUI v7, axios, react-auth-kit). Pages under
 `src/components/pages` (dashboard, users, penalties, registration codes, server keys,
-match events, confirmation prompts, map pick/ban, service tokens, shutdown control...); API client in `src/lib`. Static game imagery under `public/img`.
+match events, confirmation prompts, map pick/ban, the tournament, service tokens, shutdown control...); API client in `src/lib`. Static game imagery under `public/img`.
 Deployed separately; talks to the Admin API.
 
 ## Metrics

@@ -22,7 +22,7 @@ remaining steps (section E).
 | 4 – Split `Game` | 4a: the draft is a `DraftController` behind `IDraftHost` | 4b (next, E) – 4d |
 | 5 – Hygiene | `PatchAccountData` writes only on change | Everything else; the sub type catalog is pulled forward (E) |
 | 6 – Scenario tests | Not started | Everything; after 3f |
-| `tournaments` (decision 8) | A separate branch, frozen on master's `506d750` and ported to master by parts (`docs/tournaments-branch-review.md`). On master: the admin controls for blocks (P1), the lobby-ready signal (P2), match events run from the admin panel (P3a; doc 05, "Match events"), the service API with its tokens and read-only routes (P4; doc 09, "Service API"), webhooks to the tokens' receivers (P5), match events in the service API with their webhooks (P3c), confirmation prompts from the admin panel (P6a; doc 06, "Confirmation prompts") and in the service API with their webhook (P6b), map pick/ban sessions from the admin panel (P7a; doc 06, "Map pick/ban") and in the service API with their webhooks (P7b), with the plumbing they use (`MatchParameters`, `Game.OnGameFinished`, `GameTypeAvailabilityManager`, `ISessionRegistry.OnSessionReady`). `OnSessionStarted` has no listener on master. Reconnecting into an event's match needs nothing of its own (P3b, closed; doc 05, "Match events") | Port the rest by parts; play an event's match with a real client, a reconnect into it included |
+| `tournaments` (decision 8) | A separate branch, frozen on master's `506d750` and ported to master by parts (`docs/tournaments-branch-review.md`). On master: the admin controls for blocks (P1), the lobby-ready signal (P2), match events run from the admin panel (P3a; doc 05, "Match events"), the service API with its tokens and read-only routes (P4; doc 09, "Service API"), webhooks to the tokens' receivers (P5), match events in the service API with their webhooks (P3c), confirmation prompts from the admin panel (P6a; doc 06, "Confirmation prompts") and in the service API with their webhook (P6b), map pick/ban sessions from the admin panel (P7a; doc 06, "Map pick/ban") and in the service API with their webhooks (P7b), and tournament registration through the `Tournament` chat bot, whose commands go to the tournament's service as calls to its webhook (P8; doc 06, "Tournament registration"), with the plumbing they use (`MatchParameters`, `Game.OnGameFinished`, `GameTypeAvailabilityManager`, `ISessionRegistry.OnSessionReady`). `OnSessionStarted` has no listener on master. Reconnecting into an event's match needs nothing of its own (P3b, closed; doc 05, "Match events") | Delete the branch and its backups: every part is on master. Play an event's match with a real client, a reconnect into it included |
 
 New features mostly come with tests, and the tests show where the seams are still
 missing: character selection, penalty and game-end tests subclass `PvpGame(null)` to reach
@@ -60,7 +60,7 @@ method groups such as `.Select(GroupManager.GetGroup)` count, nested types such 
 Not converted at all: `CustomGameManager`, `FriendManager`, `PracticeManager`,
 `TutorialManager`, `CrashReportManager`, `UsernameRequestManager`, `AdminMessageManager`
 (static classes); `ChatManager`, `DiscordManager`, `AdminManager`, `StatsApi` (`Get()`
-singletons; the container hands `ChatManager.Get()` out as `IBotChat`, its chat bots' side); `DB.Get()`, used throughout; `EvosConfiguration`, `LobbyConfiguration` and
+singletons; the container hands `ChatManager.Get()` out as `IChatBotPlatform`, its chat bots' side); `DB.Get()`, used throughout; `EvosConfiguration`, `LobbyConfiguration` and
 `GameData` (static-lazy).
 
 Converted classes are not free of statics either:
@@ -475,25 +475,6 @@ See doc 05, "Match events".
   set before `s_StringWriteBuffer` and throw. Fix: a buffer per call (or per thread) and
   `BitConverter.SingleToInt32Bits`.
 
-#### Chat bots
-
-See doc 06, "Chat".
-
-- **A whisper typed to a bot's name does not reach the bot.** `ChatManager` hands a whisper
-  to a bot only when its recipient starts with the bot's sprite (`BotHandlePrefix`, or the
-  character the client renders it as), as a reply to the bot's whisper does. A player who
-  cannot reply and types `/w Confirm yes` (or `Maps`) is told no such player was found, or
-  reaches a player of that user name (below); the bot never gets the answer. Fix: send a
-  whisper to a bot's name to the bot, with the prefix or without, before looking for a
-  player.
-- **An account may have a bot's name from before it was reserved.**
-  `LoginManager.IsAllowedUsername` is checked when an account is registered (directly, with
-  a registration code or through Discord), not at login. While such a player is online, a
-  whisper typed to the bot's name (above) reaches them, with an answer meant for the bot.
-  Whether any account is named `confirm` or `maps` is not checked. Fix: the routing above,
-  which leaves no whisper to a bot's name to a player; rename any such account. Delete
-  clashing accounts if any.
-
 #### Service API and webhooks
 
 See doc 09, "Service API".
@@ -525,6 +506,29 @@ See doc 09, "Service API".
   description says so (`ServiceApiServer.Introduction`). Fix: a schema transformer that
   gives those properties their items' schema, or a version of the library with the fix;
   then drop that paragraph of the description.
+- **A scope's implied scopes are given on the admin page only** (minor). `Events`, `Prompts`
+  and `MapPickBan` bring `Players` with them, and `Tournament` brings all four (doc 09,
+  "Service API"), through the Service Tokens page's form (`IMPLIED_SCOPES`), which ticks
+  them for the admin. `ServiceTokenManager.Create` takes any known scopes, so a token
+  created over the admin API with one of them alone lacks the routes it brings, which a
+  service using that feature needs. Fix: one table of implied scopes in the backend, which
+  `ServiceTokenManager.Create` applies (or refuses a token without them) and the page reads
+  from the token list's response instead of its own.
+- **A tournament outlives its owner's token** (minor: tournament services are trusted and
+  their tokens are the admins'). A tournament whose token is revoked or expires, or whose
+  webhook is cleared, stays: every command is answered that the organizers could not be
+  reached, every service's create is refused (`TournamentExists`), and the service's new
+  token cannot see or end it, as it is another token's; only an admin can (doc 06,
+  "Tournament registration"). An admin's tryout tournament left running blocks services the
+  same way, and they cannot see it either. Fix: end a token's tournament when the token is
+  revoked, and tell a refused create whose tournament is in the way, or let several
+  tournaments run at once.
+- **The tournament's calls are not limited** (minor, for the same trust). A player has one
+  command with the organizers at a time, but can send the next the moment an answer comes,
+  and calls do not count against the attempts in flight per token
+  (`WebhookSender.MaxInFlightPerToken`), so a burst of players, or a script whispering the
+  bot, reaches the receiver all at once. Fix: a cooldown per player, and a cap on a token's
+  calls in flight, beyond which the bot answers that the organizers are busy.
 
 #### Discord
 
@@ -578,9 +582,10 @@ Only features with a follow-up left.
 | Queue penalties (leave time, pardons) | `QueuePenaltyManager` (an instance), state on `Game.PenalizedPlayers` | Well tested through `TestGame`; state lives in the wrong class | Stage 4c |
 | Admin panel | `AdminController` | Works; one large static class | Split by area when controllers move to DI (3e) |
 | Match events | `MatchEventManager` and `MatchEventWebhooks` (container singletons), `MatchEventController`, `ServiceApiEventController`, the admin page's Events | Good; in memory only, as blocks are (decided); the manager raises the ends of matches and events, and the service API's webhooks listen | Persisting events and blocks later (`docs/tournaments-branch-review.md`) |
-| Confirmation prompts | `ConfirmationPromptManager` and `ConfirmationPromptWebhooks` (container singletons) with `ConfirmationPromptService`, `ConfirmationPromptController`, `ServiceApiPromptController`, the admin page's Prompts; whispers through `IBotChat` | Good; stored, a finished prompt deleted a day later; the manager raises each finish, and the service API's webhook listens | `ChatManager` into the container (3c item 7) |
-| Map pick/ban | `MapPickBanManager` and `MapPickBanWebhooks` (container singletons) with `MapPickBanService`, `MapPickBanController`, `ServiceApiMapPickBanController`, the admin page's Pick/Ban; whispers through `IBotChat`, announcements through `IClientNotifier` | Good; in memory only, a finished session dropped a day later; a turn not taken in time is taken at random, so every session ends; the manager raises each choice and each end, and the service API's webhooks listen | `ChatManager` into the container (3c item 7) |
-| Service API | `ServiceApiServer`, `ServiceTokenManager` and `WebhookSender` (container singletons), the admin page's Service Tokens | Good; each feature maps its own routes under a scope of its own and sends its webhooks through the sender to the URLs admins set; pending webhooks in memory, as events are (decided) | The tournament's routes and webhooks (`docs/tournaments-branch-review.md`) |
+| Confirmation prompts | `ConfirmationPromptManager` and `ConfirmationPromptWebhooks` (container singletons) with `ConfirmationPromptService`, `ConfirmationPromptController`, `ServiceApiPromptController`, the admin page's Prompts; whispers through `IChatBotPlatform` | Good; stored, a finished prompt deleted a day later; the manager raises each finish, and the service API's webhook listens | `ChatManager` into the container (3c item 7) |
+| Map pick/ban | `MapPickBanManager` and `MapPickBanWebhooks` (container singletons) with `MapPickBanService`, `MapPickBanController`, `ServiceApiMapPickBanController`, the admin page's Pick/Ban; whispers through `IChatBotPlatform`, announcements through `IClientNotifier` | Good; in memory only, a finished session dropped a day later; a turn not taken in time is taken at random, so every session ends; the manager raises each choice and each end, and the service API's webhooks listen | `ChatManager` into the container (3c item 7) |
+| Tournament registration | `TournamentManager`, `TournamentBot`, `TournamentCalls` and `TournamentWebhooks` (container singletons), `TournamentController`, `ServiceApiTournamentController`, the admin page's Tournament; whispers through `IChatBotPlatform`, commands to the service as calls (`WebhookSender.CallAsync`) | Good; the lobby keeps the tournament only (stored, one at a time) and the service the teams; each command is a call off the receive loop, whose answer the bot whispers; the manager raises the end, and the service API's webhook listens | `ChatManager` into the container (3c item 7); an orphaned tournament and unlimited calls (B9); several tournaments at once (`docs/tournaments-branch-review.md`) |
+| Service API | `ServiceApiServer`, `ServiceTokenManager` and `WebhookSender` (container singletons), the admin page's Service Tokens | Good; each feature maps its own routes under a scope of its own and sends its webhooks through the sender to the URLs admins set; pending webhooks in memory, as events are (decided) | The scopes a scope brings, in the backend (B9) |
 | Spectators | Custom games only (`Team.Spectator` slots) | Piecemeal: the end of the game, the draft and leaving a started custom game leave them out, rejoining does not (B9) | PvP spectators (e.g. tournament casters) need the changes doc 04, "Spectators", lists |
 
 ## E. Roadmap
@@ -615,7 +620,8 @@ Decisions (2026-11-13 to 2026-11-16):
    What else it needs in shared files lands on master as plumbing that does nothing until
    something calls it. It no longer changes `Game`, `AdminController` or `GroupModule`; its shared-file
    changes are small (`GameModeManager`, `LobbyServerProtocol`, `IClientConnection`,
-   `CentralServer`, `LobbyServices`).
+   `CentralServer`, `LobbyServices`). Every part is on master now (P8 the last); the branch
+   waits to be deleted.
 9. **Testability target: every class can be built alone with fakes now; scenario tests
    after 3f** (Stage 6). No end-to-end harness is built over the shared `X.Instance`s.
 10. **Games get narrow constructor parameters from a factory**, not a `GameServices`
@@ -705,8 +711,9 @@ compares with its own clock, is set from `DateTime.UtcNow` until `Game` gets the
    `AdminMessageManager`, `CrashReportManager` → `AdminManager` →
    `UsernameRequestManager` and the Discord classes last. Discord consumes nearly
    everything and nothing but the game family and `DiscordLogAppender` consumes it; the
-   appender is created by log4net and keeps a static hook. `ChatManager` is where
-   `tournaments` adds its chat bots: expect conflicts there.
+   appender is created by log4net and keeps a static hook. `ChatManager`'s bots (`Confirm`,
+   `Maps`, `Tournament`) take its bots' side, `IChatBotPlatform`, from the container
+   already.
 8. Static helpers that converted classes call, which would otherwise keep forwarders
    alive past 3f: the session lookup in `InviteRules` (the caller passes the registry or
    the connection), `LobbyServerUtils.IsVanilla` (onto the session registry),
