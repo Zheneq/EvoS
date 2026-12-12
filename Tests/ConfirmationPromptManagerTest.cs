@@ -70,6 +70,13 @@ public class ConfirmationPromptManagerTest : EvosTest
         Assert.Equal(text + "\n\n(Reply \"yes\" or \"1\" to confirm, \"no\" or \"0\" to decline)", whisper);
     }
 
+    // So that a whisper typed to the bot's name reaches it
+    [Fact]
+    public void NamesItsBotToTheChat()
+    {
+        Assert.Equal([Bot], _chat.Bots);
+    }
+
     [Fact]
     public void Create_ShowsThePromptToAnOnlinePlayer()
     {

@@ -131,6 +131,13 @@ public class MapPickBanManagerTest : EvosTest
     private static List<(MapPickBanAction, long, string, bool)> Steps(MapPickBanStatus session) =>
         session.Choices.Select(c => (c.Action, c.CaptainAccountId, c.Map.DisplayName, c.Random)).ToList();
 
+    // So that a whisper typed to the bot's name reaches it
+    [Fact]
+    public void NamesItsBotToTheChat()
+    {
+        Assert.Equal([Bot], _chat.Bots);
+    }
+
     [Fact]
     public void Start_AsksCaptainAForTheFirstBanAndTellsBothGroups()
     {

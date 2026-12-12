@@ -105,6 +105,7 @@ public sealed class MapPickBanManager
         _chat = chat;
         _time = time;
         _random = random ?? Random.Shared;
+        _chat.RegisterBot(BotHandle);
         // Once the client has logged in, so that it gets the whisper
         _sessions.OnSessionReady += OnSessionReady;
     }

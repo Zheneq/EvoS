@@ -21,7 +21,7 @@ namespace CentralServer.LobbyServer.Chat
     {
         private static readonly ILog log = LogManager.GetLogger(typeof(ChatManager));
 
-        private static ChatManager _instance;
+        private static readonly ChatManager _instance = new();
 
         public event Action<ChatNotification> OnGlobalChatMessage = delegate { };
         public event Action<ChatNotification, bool> OnChatMessage = delegate { };
@@ -39,6 +39,14 @@ namespace CentralServer.LobbyServer.Chat
         private record WhisperHandlerEntry(long SenderAccountId, string RecipientHandle, Action<ChatNotification> Callback);
         private readonly ConcurrentDictionary<(long, string), WhisperHandlerEntry> _whisperHandlers = new();
 
+        // The bots' names, each as the bot gave it, by the name in any case
+        private readonly ConcurrentDictionary<string, string> _botHandles = new(StringComparer.OrdinalIgnoreCase);
+
+        public void RegisterBot(string handle)
+        {
+            _botHandles[handle] = handle;
+        }
+
         public void RegisterWhisperHandler(long senderAccountId, string recipientHandle, Action<ChatNotification> callback = null)
         {
             _whisperHandlers[(senderAccountId, recipientHandle)] = new WhisperHandlerEntry(senderAccountId, recipientHandle, callback);
@@ -51,7 +59,7 @@ namespace CentralServer.LobbyServer.Chat
 
         public static ChatManager Get()
         {
-            return _instance ??= new ChatManager();
+            return _instance;
         }
 
         public void HandleChatNotification(IClientConnection conn, ChatNotification notification)
@@ -118,11 +126,19 @@ namespace CentralServer.LobbyServer.Chat
 
                         // Clean the recipient handle by removing (mentor icon) and (Dev) tag
                         string actualRecipientHandle = HandlePrefixRegex().Replace(notification.RecipientHandle, "");
+                        // A reply to a bot's whisper has the bot's sprite in front
+                        bool isToBot = notification.RecipientHandle.StartsWith(BotHandleRenderedPrefix)
+                                       || notification.RecipientHandle.StartsWith(BotHandlePrefix);
+                        // A bot's name typed, in any case, is the bot's: never a player's, even one of that name
+                        if (_botHandles.TryGetValue(actualRecipientHandle, out string botHandle))
+                        {
+                            actualRecipientHandle = botHandle;
+                            isToBot = true;
+                        }
                         message.RecipientHandle = actualRecipientHandle;
                         message.Text = notification.Text;
-                        
-                        if (notification.RecipientHandle.StartsWith(BotHandleRenderedPrefix)
-                            || notification.RecipientHandle.StartsWith(BotHandlePrefix))
+
+                        if (isToBot)
                         {
                             message.RecipientHandle = BotHandlePrefix + actualRecipientHandle;
                             conn.Send(message);

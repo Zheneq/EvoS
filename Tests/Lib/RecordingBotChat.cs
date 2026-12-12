@@ -5,8 +5,8 @@ using EvoS.Framework.Network.NetworkMessages;
 namespace Tests.Lib;
 
 /// <summary>
-/// The chat bots' side of whispers, for a test: records what the bots whisper to whom, online or not, and hands a
-/// player's whisper to a bot to the bot's callback for that player, as <see cref="ChatManager"/> does.
+/// The chat bots' side of whispers, for a test: records the bots' names and what the bots whisper to whom, online or
+/// not, and hands a player's whisper to a bot to the bot's callback for that player, as <see cref="ChatManager"/> does.
 /// </summary>
 public class RecordingBotChat : IBotChat
 {
@@ -16,6 +16,14 @@ public class RecordingBotChat : IBotChat
 
     /// <summary>What the bots whispered, oldest first.</summary>
     public List<Whisper> Whispers { get; } = [];
+
+    /// <summary>The bots' names, as they gave them.</summary>
+    public HashSet<string> Bots { get; } = [];
+
+    public void RegisterBot(string handle)
+    {
+        Bots.Add(handle);
+    }
 
     public void RegisterWhisperHandler(
         long senderAccountId,
