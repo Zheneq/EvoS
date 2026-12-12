@@ -101,6 +101,11 @@ public class AdminApiServer : ApiServer
         app.MapGet("/api/admin/mapPickBan/{id:guid}", MapPickBanController.GetSession).RequireAuthorization("api_admin");
         app.MapPost("/api/admin/mapPickBan", MapPickBanController.StartSession).RequireAuthorization("api_admin");
         app.MapPost("/api/admin/mapPickBan/{id:guid}/abort", MapPickBanController.AbortSession).RequireAuthorization("api_admin");
+        app.MapGet("/api/admin/tournament", TournamentController.GetTournaments).RequireAuthorization("api_admin");
+        app.MapGet("/api/admin/tournament/{id:guid}", TournamentController.GetTournament).RequireAuthorization("api_admin");
+        app.MapPost("/api/admin/tournament", TournamentController.CreateTournament).RequireAuthorization("api_admin");
+        app.MapPut("/api/admin/tournament/{id:guid}", TournamentController.RenameTournament).RequireAuthorization("api_admin");
+        app.MapPost("/api/admin/tournament/{id:guid}/end", TournamentController.EndTournament).RequireAuthorization("api_admin");
         app.MapGet("/api/admin/gameServer/keys", GameServerKeyController.GetKeys).RequireAuthorization("api_readonly");
         app.MapPost("/api/admin/gameServer/keys/{fingerprint}", GameServerKeyController.SetKeyStatus).RequireAuthorization("api_admin");
         app.MapGet("/api/admin/service/token", ServiceTokenController.GetTokens).RequireAuthorization("api_admin");
