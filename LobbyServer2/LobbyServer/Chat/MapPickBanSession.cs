@@ -3,6 +3,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
+using EvoS.Framework.DataAccess.Daos;
 
 namespace CentralServer.LobbyServer.Chat;
 

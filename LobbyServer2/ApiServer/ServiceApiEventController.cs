@@ -4,7 +4,6 @@ using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Linq;
 using System.Security.Claims;
-using CentralServer.LobbyServer;
 using CentralServer.LobbyServer.Event;
 using EvoS.Framework.DataAccess.Daos;
 using log4net;
