@@ -1295,3 +1295,54 @@ export function abortMapPickBan(abort: AbortController, authHeader: string, id: 
         {},
         { headers: { 'Authorization': authHeader }, signal: abort.signal });
 }
+
+// The tournament (TournamentController): the one the Tournament chat bot takes players' commands for, one at a time. A
+// service creates it on the service API and runs it: the bot sends the service each command. An admin may create one
+// to try the bot out: the lobby takes its commands itself. Every action answers with the tournament. A refusal is 400
+// for a wrong name, 404 for no such tournament and 409 while another exists, with the reason in `message` and its kind
+// in `error`.
+
+// TournamentManager.MaxNameLength
+export const TOURNAMENT_MAX_NAME_LENGTH = 100;
+
+export interface Tournament {
+    id: string;
+    name: string;
+    createdAt: string;
+    createdByAccountId?: number; // the admin who created it; none for a service's
+    createdByHandle?: string;
+    owner?: ServiceTokenOwner; // the service token that created it and runs it; none for an admin's
+}
+
+export interface TournamentsResponse {
+    tournaments: Tournament[]; // the tournament, if there is one
+}
+
+export function getTournaments(abort: AbortController, authHeader: string) {
+    return axios.get<TournamentsResponse>(
+        baseUrl + "/api/admin/tournament",
+        { headers: { 'Authorization': authHeader }, signal: abort.signal });
+}
+
+// An admin's, to try the bot out
+export function createTournament(abort: AbortController, authHeader: string, name: string) {
+    return axios.post<Tournament>(
+        baseUrl + "/api/admin/tournament",
+        { name },
+        { headers: { 'Authorization': authHeader }, signal: abort.signal });
+}
+
+export function renameTournament(abort: AbortController, authHeader: string, id: string, name: string) {
+    return axios.put<Tournament>(
+        baseUrl + `/api/admin/tournament/${id}`,
+        { name },
+        { headers: { 'Authorization': authHeader }, signal: abort.signal });
+}
+
+// Deletes it: answers with it as it was
+export function endTournament(abort: AbortController, authHeader: string, id: string) {
+    return axios.post<Tournament>(
+        baseUrl + `/api/admin/tournament/${id}/end`,
+        {},
+        { headers: { 'Authorization': authHeader }, signal: abort.signal });
+}

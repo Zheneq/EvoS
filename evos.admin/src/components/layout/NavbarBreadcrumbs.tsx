@@ -25,6 +25,7 @@ const routeNameMap: Record<string, string> = {
   'events': 'Events',
   'prompts': 'Prompts',
   'pick-ban': 'Pick/Ban',
+  'tournament': 'Tournament',
   'service-tokens': 'Service Tokens',
   'account': 'Account',
   'chat': 'Chat History',

@@ -16,6 +16,7 @@ import EmojiEventsRoundedIcon from '@mui/icons-material/EmojiEventsRounded';
 import KeyRoundedIcon from '@mui/icons-material/KeyRounded';
 import QuestionAnswerRoundedIcon from '@mui/icons-material/QuestionAnswerRounded';
 import MapRoundedIcon from '@mui/icons-material/MapRounded';
+import MilitaryTechRoundedIcon from '@mui/icons-material/MilitaryTechRounded';
 import { useAuthHeader, useAuthUser } from 'react-auth-kit';
 
 function getAccountIdFromToken(token: string | null | undefined): string | null {
@@ -64,6 +65,7 @@ const mainNavItems: MenuItemDef[] = [
   { text: 'Events', url: '/events', icon: <EmojiEventsRoundedIcon fontSize="small" /> },
   { text: 'Prompts', url: '/prompts', icon: <QuestionAnswerRoundedIcon fontSize="small" /> },
   { text: 'Pick/Ban', url: '/pick-ban', icon: <MapRoundedIcon fontSize="small" /> },
+  { text: 'Tournament', url: '/tournament', icon: <MilitaryTechRoundedIcon fontSize="small" /> },
   { text: 'Service Tokens', url: '/service-tokens', icon: <KeyRoundedIcon fontSize="small" /> },
   { text: 'Account Search', url: '/account', icon: <PersonSearchRoundedIcon fontSize="small" />, matchPrefix: true },
 ];
