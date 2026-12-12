@@ -110,7 +110,10 @@ public class ServiceApiServerTest : EvosTest, IAsyncLifetime
     private Task<HttpResponseMessage> Post(string path, string? jwt) => Send(HttpMethod.Post, path, jwt);
 
     private Task<HttpResponseMessage> Post(string path, string jwt, object body) =>
-        _http.SendAsync(new HttpRequestMessage(HttpMethod.Post, path)
+        Send(HttpMethod.Post, path, jwt, body);
+
+    private Task<HttpResponseMessage> Send(HttpMethod method, string path, string jwt, object body) =>
+        _http.SendAsync(new HttpRequestMessage(method, path)
         {
             Headers = { Authorization = new AuthenticationHeaderValue("Bearer", jwt) },
             Content = JsonContent.Create(body),
@@ -335,6 +338,36 @@ public class ServiceApiServerTest : EvosTest, IAsyncLifetime
         }
         Assert.Equal(HttpStatusCode.BadRequest, (await Post("/api/service/mapPickBan", pickBans, new { })).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await Post("/api/service/mapPickBan", players, new { })).StatusCode);
+    }
+
+    [Fact]
+    public async Task TournamentRoutes_TakeTheTournamentScope()
+    {
+        string tournaments = NewToken(scopes: [ServiceScope.Tournament]);
+        string players = NewToken(scopes: [ServiceScope.Players]);
+        string unknown = $"/api/service/tournament/{Guid.NewGuid()}";
+        var name = new { name = "Spring Cup" };
+
+        Assert.Equal(HttpStatusCode.OK, (await Get("/api/service/tournament", tournaments)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await Get("/api/service/tournament", players)).StatusCode);
+        // The rename with a name, so that only the tournament is wrong
+        (Func<string, Task<HttpResponseMessage>> Call, string What)[] routes =
+        [
+            (jwt => Get(unknown, jwt), "GET"),
+            (jwt => Send(HttpMethod.Put, unknown, jwt, name), "PUT"),
+            (jwt => Post($"{unknown}/end", jwt), "POST end"),
+        ];
+        foreach ((Func<string, Task<HttpResponseMessage>> call, string what) in routes)
+        {
+            HttpResponseMessage response = await call(tournaments);
+            Assert.True(HttpStatusCode.NotFound == response.StatusCode, what);
+            Assert.Equal("NotFound", (await response.Content.ReadFromJsonAsync<ServiceApiErrorModel>())!.error);
+            Assert.True(HttpStatusCode.Forbidden == (await call(players)).StatusCode, what);
+        }
+        HttpResponseMessage noName = await Post("/api/service/tournament", tournaments, new { });
+        Assert.Equal(HttpStatusCode.BadRequest, noName.StatusCode);
+        Assert.Equal("InvalidRequest", (await noName.Content.ReadFromJsonAsync<ServiceApiErrorModel>())!.error);
+        Assert.Equal(HttpStatusCode.Forbidden, (await Post("/api/service/tournament", players, name)).StatusCode);
     }
 
     // A prompt for a new player, created by the token over HTTP: its answer

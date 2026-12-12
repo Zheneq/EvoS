@@ -85,20 +85,21 @@ public sealed class TournamentManager(MiscDao misc, ServiceTokenDao tokens, Time
     /// <summary>Creates a service's tournament, whose commands go to the token's webhook, which it must have.</summary>
     public TournamentResult Create(string? name, ServiceTokenOwner owner)
     {
-        if (tokens.Find(owner.Id)?.WebhookUrl is null)
-        {
-            return TournamentResult.Fail(
-                TournamentError.NoWebhook,
-                "The service token has no webhook URL, which the tournament's commands would go to");
-        }
         return Create(name, owner, null);
     }
 
+    // The request, then the token, then whether another tournament exists
     private TournamentResult Create(string? name, ServiceTokenOwner? owner, long? adminAccountId)
     {
         if (RefuseName(name, out string trimmed) is { } refused)
         {
             return refused;
+        }
+        if (owner is not null && tokens.Find(owner.Id)?.WebhookUrl is null)
+        {
+            return TournamentResult.Fail(
+                TournamentError.NoWebhook,
+                "The service token has no webhook URL, which the tournament's commands would go to");
         }
         lock (_lock)
         {

@@ -218,9 +218,9 @@ public class TournamentBotTest : EvosTest
 
         Assert.Equal(
             [
-                $"{Handle(Dan)} is not on your friends list.\n"
-                + $"{Handle(Eve)} is not on your friends list.\n"
-                + $"{Handle(Fay)} is not on your friends list.\n"
+                $"{Handle(Dan)} is not on your friend list.\n"
+                + $"{Handle(Eve)} is not on your friend list.\n"
+                + $"{Handle(Fay)} is not on your friend list.\n"
                 + "No player Zed.",
             ],
             Whispers());
@@ -391,7 +391,7 @@ public class TournamentBotTest : EvosTest
                 "Night Owls are registered for Spring Cup.",
                 "Added.",
                 "The organizers have nothing to tell you.",
-                $"{Handle(Dan)} is not on your friends list.",
+                $"{Handle(Dan)} is not on your friend list.",
             ],
             Whispers());
         Assert.Empty(_calls.Calls);

@@ -59,16 +59,20 @@ const SCOPE_DESCRIPTIONS: Record<string, string> = {
     Events: 'Match events: creating them, and running the ones it created',
     Prompts: 'Confirmation prompts: asking players yes/no questions, and following the ones it asked',
     MapPickBan: 'Map pick/ban sessions: starting them for two captains, and following the ones it started',
+    Tournament: "The tournament the Tournament bot takes players' commands for, which it sends to the token's "
+        + 'webhook: creating one, and following its own',
 };
 
 // The scopes a scope brings with it, which the form ticks and locks while it is picked. Events, Prompts and MapPickBan
 // bring Players: their answers show the players' handles, and creating an event, a prompt or a session tells which
-// account ids exist, so a token with any of them looks players up anyway. Only this form does it: the server takes the
+// account ids exist, so a token with any of them looks players up anyway. Tournament brings them all: a tournament's
+// service runs its matches, asks its players and has its maps picked. Only this form does it: the server takes the
 // scopes it is sent.
 const IMPLIED_SCOPES: Record<string, string[]> = {
     Events: ['Players'],
     Prompts: ['Players'],
     MapPickBan: ['Players'],
+    Tournament: ['Players', 'Events', 'Prompts', 'MapPickBan'],
 };
 
 function AdminLink({accountId, handle}: { accountId?: number, handle?: string }) {

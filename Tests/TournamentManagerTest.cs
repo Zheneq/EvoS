@@ -160,6 +160,16 @@ public class TournamentManagerTest : EvosTest
         Assert.Equal(first, _manager.Get());
     }
 
+    // The request, then the token, then the other tournament
+    [Fact]
+    public void Create_TheRefusalsInOrder()
+    {
+        Create(owner: Bracket);
+
+        Assert.Equal(TournamentError.InvalidRequest, Error(_manager.Create(" ", NoHook)));
+        Assert.Equal(TournamentError.NoWebhook, Error(_manager.Create("Summer Cup", NoHook)));
+    }
+
     [Fact]
     public void Rename_KeepsTheRest()
     {

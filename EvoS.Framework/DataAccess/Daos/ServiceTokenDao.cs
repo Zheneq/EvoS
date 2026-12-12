@@ -13,6 +13,8 @@ public enum ServiceScope
     Events,      // match events: creating and running the ones you've created
     Prompts,     // confirmation prompts: asking players yes/no questions, and following the ones you've asked
     MapPickBan,  // map pick/ban sessions: starting them for two captains, and following the ones you've started
+    Tournament,  // the tournament the Tournament bot takes players' commands for, which it sends to your webhook:
+                 // creating one, and following yours
 }
 
 public enum ServiceTokenStatus
