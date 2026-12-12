@@ -47,7 +47,7 @@ public sealed record ConfirmationPromptResult(
 /// <see cref="ConfirmationPromptDao.FinishedLifetime"/>. It tells of each finished prompt (<see cref="PromptFinished"/>)
 /// for the service API's webhooks.
 /// </summary>
-public sealed class ConfirmationPromptManager
+public sealed class ConfirmationPromptManager : IChatBot
 {
     private static readonly ILog log = LogManager.GetLogger(typeof(ConfirmationPromptManager));
 
@@ -90,9 +90,9 @@ public sealed class ConfirmationPromptManager
         _chat = chat;
         _time = time;
         NextDelay = nextDelay ?? LobbyConfiguration.GetConfirmationPromptNextDelay();
-        _chat.RegisterBot(BotHandle);
         // Once the client has logged in, so that it gets the whisper
         _sessions.OnSessionReady += OnSessionReady;
+        _chat.RegisterBot(this);
     }
 
     /// <summary>
@@ -270,16 +270,15 @@ public sealed class ConfirmationPromptManager
     {
         lock (_lock)
         {
-            if (_shown.Remove(conn.AccountId))
-            {
-                _chat.UnregisterWhisperHandler(conn.AccountId, BotHandle);
-            }
+            _shown.Remove(conn.AccountId);
             ShowNext(conn.AccountId, UtcNow);
         }
     }
 
-    // A whisper to the bot from a player shown a prompt, on their connection
-    private void OnAnswer(ChatNotification notification)
+    string IChatBot.Handle => BotHandle;
+
+    // A whisper to the bot, on the player's connection: the answer to the prompt they are shown, if any
+    void IChatBot.OnWhisper(ChatNotification notification)
     {
         DateTime now = UtcNow;
         List<ConfirmationPromptDao.ConfirmationPrompt> finished = [];
@@ -372,7 +371,6 @@ public sealed class ConfirmationPromptManager
     private void Release(long accountId, string? tell, DateTime now)
     {
         _shown.Remove(accountId);
-        _chat.UnregisterWhisperHandler(accountId, BotHandle);
         if (tell is not null && _sessions.GetClientConnection(accountId) is not null)
         {
             _chat.SendSystemWhisper(BotHandle, accountId, tell);
@@ -399,7 +397,6 @@ public sealed class ConfirmationPromptManager
         }
 
         _shown[accountId] = next.Id;
-        _chat.RegisterWhisperHandler(accountId, BotHandle, OnAnswer);
         _chat.SendSystemWhisper(BotHandle, accountId, PromptText(next));
         log.Info($"Confirmation prompt {next.Id} shown to {Who(accountId)}");
     }

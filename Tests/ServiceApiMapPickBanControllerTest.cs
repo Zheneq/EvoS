@@ -126,7 +126,7 @@ public class ServiceApiMapPickBanControllerTest : EvosTest
         Assert.Equivalent(session, Answered<MapPickBanModel>(Get(session.id, Site)), strict: true);
         // Run as an admin's is
         Assert.Equal(a, Assert.Single(_chat.Whispers).AccountId);
-        Assert.True(_chat.Listens(Bot, b));
+        Assert.True(_chat.Answers(Bot, b, "?"));
     }
 
     [Fact]

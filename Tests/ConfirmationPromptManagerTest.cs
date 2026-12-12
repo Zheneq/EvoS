@@ -60,6 +60,9 @@ public class ConfirmationPromptManagerTest : EvosTest
     private ConfirmationPromptState StateOf(ConfirmationPromptDao.ConfirmationPrompt prompt) =>
         _prompts.Find(prompt.Id).State;
 
+    // Whether the bot takes the player's answers: one it does not understand gets the prompt again
+    private bool TakesAnswers() => _chat.Answers(Bot, Player, "maybe");
+
     // What the bot whispered to the player, oldest first
     private List<string> Whispers() =>
         _chat.Whispers.Where(w => w.AccountId == Player).Select(w => w.Text).ToList();
@@ -68,13 +71,6 @@ public class ConfirmationPromptManagerTest : EvosTest
     private static void AssertShows(string text, string whisper)
     {
         Assert.Equal(text + "\n\n(Reply \"yes\" or \"1\" to confirm, \"no\" or \"0\" to decline)", whisper);
-    }
-
-    // So that a whisper typed to the bot's name reaches it
-    [Fact]
-    public void NamesItsBotToTheChat()
-    {
-        Assert.Equal([Bot], _chat.Bots);
     }
 
     [Fact]
@@ -96,7 +92,7 @@ public class ConfirmationPromptManagerTest : EvosTest
         Assert.Single(_chat.Whispers);
         Assert.Equal(Bot, _chat.Whispers[0].Bot);
         AssertShows(Question, Whispers()[0]);
-        Assert.True(_chat.Listens(Bot, Player));
+        Assert.True(TakesAnswers());
     }
 
     // Shown as an admin's is, and stored with the token
@@ -113,7 +109,7 @@ public class ConfirmationPromptManagerTest : EvosTest
         Assert.Null(stored.CreatedByAccountId);
         Assert.Equal(("token id", "site"), (stored.Owner.Id, stored.Owner.Name));
         AssertShows(Question, Assert.Single(Whispers()));
-        Assert.True(_chat.Listens(Bot, Player));
+        Assert.True(TakesAnswers());
     }
 
     [Fact]
@@ -157,12 +153,12 @@ public class ConfirmationPromptManagerTest : EvosTest
     {
         Create();
         Assert.Empty(_chat.Whispers);
-        Assert.False(_chat.Listens(Bot, Player));
+        Assert.False(TakesAnswers());
 
         LogIn();
 
         AssertShows(Question, Assert.Single(Whispers()));
-        Assert.True(_chat.Listens(Bot, Player));
+        Assert.True(TakesAnswers());
     }
 
     [Theory]
@@ -184,7 +180,7 @@ public class ConfirmationPromptManagerTest : EvosTest
         Assert.Equal(state, answered.State);
         Assert.Equal(Now, answered.FinishedAt);
         Assert.Equal(reply, Whispers().Last());
-        Assert.False(_chat.Listens(Bot, Player));
+        Assert.False(TakesAnswers());
     }
 
     [Fact]
@@ -199,7 +195,7 @@ public class ConfirmationPromptManagerTest : EvosTest
         Assert.StartsWith("Sorry, I didn't understand \"maybe\".\n\n", whisper);
         AssertShows(Question, whisper["Sorry, I didn't understand \"maybe\".\n\n".Length..]);
         Assert.Equal(ConfirmationPromptState.Pending, StateOf(prompt));
-        Assert.True(_chat.Listens(Bot, Player));
+        Assert.True(TakesAnswers());
     }
 
     [Fact]
@@ -213,7 +209,7 @@ public class ConfirmationPromptManagerTest : EvosTest
         _chat.WhisperToBot(Player, Bot, "yes");
         Wait(NextDelay - TimeSpan.FromSeconds(1));
         Assert.Equal(["Confirmed."], Whispers().Skip(1));
-        Assert.False(_chat.Listens(Bot, Player));
+        Assert.False(TakesAnswers());
 
         Wait(TimeSpan.FromSeconds(1));
         AssertShows("Second?", Whispers().Last());
@@ -252,7 +248,7 @@ public class ConfirmationPromptManagerTest : EvosTest
         Assert.Equal(Now, result.Prompt.FinishedAt);
         Assert.Equal(ConfirmationPromptState.Cancelled, StateOf(first));
         Assert.Equal("The request was cancelled.", Whispers().Last());
-        Assert.False(_chat.Listens(Bot, Player));
+        Assert.False(TakesAnswers());
 
         Wait(NextDelay);
         AssertShows("Second?", Whispers().Last());
@@ -271,7 +267,7 @@ public class ConfirmationPromptManagerTest : EvosTest
         _chat.WhisperToBot(Player, Bot, "yes");
         Wait(NextDelay);
         Assert.Equal(2, Whispers().Count);
-        Assert.False(_chat.Listens(Bot, Player));
+        Assert.False(TakesAnswers());
     }
 
     [Fact]
@@ -319,7 +315,7 @@ public class ConfirmationPromptManagerTest : EvosTest
         Assert.Equal(ConfirmationPromptState.Expired, StateOf(first));
         Assert.Equal(Now, _prompts.Find(first.Id).FinishedAt);
         Assert.Equal("This request has expired.", Whispers().Last());
-        Assert.False(_chat.Listens(Bot, Player));
+        Assert.False(TakesAnswers());
 
         Wait(NextDelay);
         AssertShows("Second?", Whispers().Last());
@@ -349,7 +345,7 @@ public class ConfirmationPromptManagerTest : EvosTest
 
         Assert.Equal(ConfirmationPromptState.Expired, StateOf(prompt));
         Assert.Equal("This request has expired.", Whispers().Last());
-        Assert.False(_chat.Listens(Bot, Player));
+        Assert.False(TakesAnswers());
     }
 
     // Between the expiry and the next run of the service

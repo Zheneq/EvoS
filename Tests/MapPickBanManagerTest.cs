@@ -106,6 +106,9 @@ public class MapPickBanManagerTest : EvosTest
 
     private void Say(long captain, string text) => _chat.WhisperToBot(captain, Bot, text);
 
+    // Whether the bot takes the captain's whispers: one naming no map gets the maps again, or whose turn it is
+    private bool TakesWhispers(long captain) => _chat.Answers(Bot, captain, "?");
+
     private MapPickBanStatus Session(MapPickBanStatus session) => _manager.GetSession(session.Id)!;
 
     private string Handle(long accountId) => _accounts.GetAccount(accountId).Handle;
@@ -130,13 +133,6 @@ public class MapPickBanManagerTest : EvosTest
 
     private static List<(MapPickBanAction, long, string, bool)> Steps(MapPickBanStatus session) =>
         session.Choices.Select(c => (c.Action, c.CaptainAccountId, c.Map.DisplayName, c.Random)).ToList();
-
-    // So that a whisper typed to the bot's name reaches it
-    [Fact]
-    public void NamesItsBotToTheChat()
-    {
-        Assert.Equal([Bot], _chat.Bots);
-    }
 
     [Fact]
     public void Start_AsksCaptainAForTheFirstBanAndTellsBothGroups()
@@ -164,8 +160,8 @@ public class MapPickBanManagerTest : EvosTest
 
         Assert.Equal([Prompt(MapPickBanAction.Ban, Pool, "2 minutes")], Whispers(A));
         Assert.Empty(Whispers(B));
-        Assert.True(_chat.Listens(Bot, A));
-        Assert.True(_chat.Listens(Bot, B));
+        Assert.True(TakesWhispers(A));
+        Assert.True(TakesWhispers(B));
         string started = $"{Handle(A)} and {Handle(B)} are picking 3 maps for this match";
         Assert.All(new[] { A, B, Mate }, id => Assert.Equal([started], Told(id)));
         Assert.Empty(Told(Outsider));
@@ -227,7 +223,7 @@ public class MapPickBanManagerTest : EvosTest
         Assert.Equal(MapPickBanError.InvalidRequest, StartError(maps: [..pool[..6], null!]));
 
         Assert.Empty(_chat.Whispers);
-        Assert.False(_chat.Listens(Bot, A));
+        Assert.False(TakesWhispers(A));
         Assert.Empty(_manager.GetSessions());
     }
 
@@ -251,7 +247,7 @@ public class MapPickBanManagerTest : EvosTest
         Assert.Contains(Handle(B), result.Message);
         Assert.Empty(_chat.Whispers);
         Assert.Empty(Told(A));
-        Assert.False(_chat.Listens(Bot, A));
+        Assert.False(TakesWhispers(A));
         Assert.Empty(_manager.GetSessions());
     }
 
@@ -285,7 +281,7 @@ public class MapPickBanManagerTest : EvosTest
         Assert.Equal(token, result.Session.Owner);
         Assert.Equal(token, Session(result.Session).Owner);
         Assert.Equal([Prompt(MapPickBanAction.Ban, Pool, "2 minutes")], Whispers(A));
-        Assert.True(_chat.Listens(Bot, B));
+        Assert.True(TakesWhispers(B));
         // A captain is in one session at a time, whoever started it
         Assert.Equal(MapPickBanError.CaptainBusy, StartError(captainA: C, captainB: B));
     }
@@ -348,8 +344,8 @@ public class MapPickBanManagerTest : EvosTest
         Assert.Equal(Told(Mate), Told(A));
         Assert.Equal(3, Whispers(A).Count);
         Assert.Equal(3, Whispers(B).Count);
-        Assert.False(_chat.Listens(Bot, A));
-        Assert.False(_chat.Listens(Bot, B));
+        Assert.False(TakesWhispers(A));
+        Assert.False(TakesWhispers(B));
         Assert.Equal(MapPickBanState.InProgress, Start().State);
     }
 
@@ -470,7 +466,7 @@ public class MapPickBanManagerTest : EvosTest
             + $"  4. Hyperforge (picked by {Handle(B)} at random)\n"
             + "  5. Cloudspire (final map)",
             Told(A)[^1]);
-        Assert.False(_chat.Listens(Bot, B));
+        Assert.False(TakesWhispers(B));
     }
 
     // Before the service runs: the map is chosen at random as the service would have, and the answer not taken
@@ -574,8 +570,8 @@ public class MapPickBanManagerTest : EvosTest
         Assert.Equal(MapPickBanState.Aborted, Session(session).State);
         string aborted = $"The map pick/ban of {Handle(A)} and {Handle(B)} was aborted";
         Assert.All(new[] { A, B, Mate }, id => Assert.Equal(aborted, Told(id)[^1]));
-        Assert.False(_chat.Listens(Bot, A));
-        Assert.False(_chat.Listens(Bot, B));
+        Assert.False(TakesWhispers(A));
+        Assert.False(TakesWhispers(B));
 
         Wait(TimeSpan.FromMinutes(2));
         Assert.Single(Session(session).Choices);

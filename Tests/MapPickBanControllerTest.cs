@@ -125,7 +125,7 @@ public class MapPickBanControllerTest : EvosTest
 
         Assert.Equivalent(session, Assert.Single(List().sessions), strict: true);
         Assert.Equivalent(session, Answered<MapPickBanModel>(Get(session.id)), strict: true);
-        Assert.True(_chat.Listens(Bot, A));
+        Assert.True(_chat.Answers(Bot, A, "?"));
     }
 
     // An admin sees a service's session with its token, and aborts it as any other
@@ -243,7 +243,7 @@ public class MapPickBanControllerTest : EvosTest
         Assert.Null(aborted.currentCaptainAccountId);
         Assert.Empty(aborted.result);
         Assert.Equivalent(aborted, Answered<MapPickBanModel>(Get(started.id)), strict: true);
-        Assert.False(_chat.Listens(Bot, A));
+        Assert.False(_chat.Answers(Bot, A, "?"));
     }
 
     [Fact]

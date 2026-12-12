@@ -36,25 +36,12 @@ namespace CentralServer.LobbyServer.Chat
         [GeneratedRegex("^(?:" + TmpSprite.TagRegex + "|" + TmpSprite.RenderedRegex + "|" + DevPrefixRegex + @")\s*")]
         private static partial Regex HandlePrefixRegex();
 
-        private record WhisperHandlerEntry(long SenderAccountId, string RecipientHandle, Action<ChatNotification> Callback);
-        private readonly ConcurrentDictionary<(long, string), WhisperHandlerEntry> _whisperHandlers = new();
+        // The bots, by their names in any case
+        private readonly ConcurrentDictionary<string, IChatBot> _bots = new(StringComparer.OrdinalIgnoreCase);
 
-        // The bots' names, each as the bot gave it, by the name in any case
-        private readonly ConcurrentDictionary<string, string> _botHandles = new(StringComparer.OrdinalIgnoreCase);
-
-        public void RegisterBot(string handle)
+        public void RegisterBot(IChatBot bot)
         {
-            _botHandles[handle] = handle;
-        }
-
-        public void RegisterWhisperHandler(long senderAccountId, string recipientHandle, Action<ChatNotification> callback = null)
-        {
-            _whisperHandlers[(senderAccountId, recipientHandle)] = new WhisperHandlerEntry(senderAccountId, recipientHandle, callback);
-        }
-
-        public void UnregisterWhisperHandler(long senderAccountId, string recipientHandle)
-        {
-            _whisperHandlers.TryRemove((senderAccountId, recipientHandle), out _);
+            _bots[bot.Handle] = bot;
         }
 
         public static ChatManager Get()
@@ -130,9 +117,9 @@ namespace CentralServer.LobbyServer.Chat
                         bool isToBot = notification.RecipientHandle.StartsWith(BotHandleRenderedPrefix)
                                        || notification.RecipientHandle.StartsWith(BotHandlePrefix);
                         // A bot's name typed, in any case, is the bot's: never a player's, even one of that name
-                        if (_botHandles.TryGetValue(actualRecipientHandle, out string botHandle))
+                        if (_bots.TryGetValue(actualRecipientHandle, out IChatBot bot))
                         {
-                            actualRecipientHandle = botHandle;
+                            actualRecipientHandle = bot.Handle;
                             isToBot = true;
                         }
                         message.RecipientHandle = actualRecipientHandle;
@@ -142,10 +129,10 @@ namespace CentralServer.LobbyServer.Chat
                         {
                             message.RecipientHandle = BotHandlePrefix + actualRecipientHandle;
                             conn.Send(message);
-                            if (_whisperHandlers.TryGetValue((conn.AccountId, actualRecipientHandle), out WhisperHandlerEntry handlerEntry))
+                            if (bot is not null)
                             {
-                                log.Info($"Invoking chat bot {actualRecipientHandle} callback with {message}");
-                                handlerEntry.Callback?.Invoke(message);
+                                log.Info($"Invoking chat bot {bot.Handle} with {message}");
+                                bot.OnWhisper(message);
                             }
                             recipients.Add(0);
                         }

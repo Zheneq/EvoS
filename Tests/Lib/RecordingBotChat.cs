@@ -5,37 +5,21 @@ using EvoS.Framework.Network.NetworkMessages;
 namespace Tests.Lib;
 
 /// <summary>
-/// The chat bots' side of whispers, for a test: records the bots' names and what the bots whisper to whom, online or
-/// not, and hands a player's whisper to a bot to the bot's callback for that player, as <see cref="ChatManager"/> does.
+/// The chat bots' side of whispers, for a test: records what the bots whisper to whom, online or not, and hands a
+/// player's whisper to a bot to the bot of that name, as <see cref="ChatManager"/> does.
 /// </summary>
 public class RecordingBotChat : IBotChat
 {
     public sealed record Whisper(string Bot, long AccountId, string Text);
 
-    private readonly Dictionary<(long, string), Action<ChatNotification>?> _handlers = new();
+    private readonly Dictionary<string, IChatBot> _bots = new();
 
     /// <summary>What the bots whispered, oldest first.</summary>
     public List<Whisper> Whispers { get; } = [];
 
-    /// <summary>The bots' names, as they gave them.</summary>
-    public HashSet<string> Bots { get; } = [];
-
-    public void RegisterBot(string handle)
+    public void RegisterBot(IChatBot bot)
     {
-        Bots.Add(handle);
-    }
-
-    public void RegisterWhisperHandler(
-        long senderAccountId,
-        string recipientHandle,
-        Action<ChatNotification>? callback = null)
-    {
-        _handlers[(senderAccountId, recipientHandle)] = callback;
-    }
-
-    public void UnregisterWhisperHandler(long senderAccountId, string recipientHandle)
-    {
-        _handlers.Remove((senderAccountId, recipientHandle));
+        _bots[bot.Handle] = bot;
     }
 
     public void SendSystemWhisper(string senderHandle, long recipientAccountId, string text)
@@ -43,21 +27,30 @@ public class RecordingBotChat : IBotChat
         Whispers.Add(new Whisper(senderHandle, recipientAccountId, text));
     }
 
-    /// <summary>Whether the bot takes the player's whispers.</summary>
-    public bool Listens(string bot, long accountId) => _handlers.ContainsKey((accountId, bot));
-
-    /// <summary>The player whispers to the bot, whose callback for them gets it, if it has one.</summary>
+    /// <summary>The player whispers to the bot. No bot of that name registered fails the test.</summary>
     public void WhisperToBot(long accountId, string bot, string text)
     {
-        if (_handlers.GetValueOrDefault((accountId, bot)) is { } callback)
+        if (!_bots.TryGetValue(bot, out IChatBot? chatBot))
         {
-            callback(new ChatNotification
-            {
-                SenderAccountId = accountId,
-                RecipientHandle = bot,
-                ConsoleMessageType = ConsoleMessageType.WhisperChat,
-                Text = text,
-            });
+            throw new InvalidOperationException($"No bot is named {bot}");
         }
+        chatBot.OnWhisper(new ChatNotification
+        {
+            SenderAccountId = accountId,
+            RecipientHandle = bot,
+            ConsoleMessageType = ConsoleMessageType.WhisperChat,
+            Text = text,
+        });
+    }
+
+    /// <summary>
+    /// Whether the bot answers the player: the player whispers <paramref name="text"/> to it, and it whispers back to
+    /// them. Whatever the whisper does to the bot is done, so the text is one it asks again for or ignores.
+    /// </summary>
+    public bool Answers(string bot, long accountId, string text)
+    {
+        int before = Whispers.Count;
+        WhisperToBot(accountId, bot, text);
+        return Whispers.Skip(before).Any(w => w.AccountId == accountId);
     }
 }

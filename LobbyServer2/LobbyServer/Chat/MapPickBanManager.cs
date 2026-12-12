@@ -46,7 +46,7 @@ public sealed record MapPickBanResult(MapPickBanStatus? Session, MapPickBanError
 /// <see cref="FinishedLifetime"/>. Each ban or pick and the end of each session are raised (<see cref="ChoiceMade"/>,
 /// <see cref="SessionFinished"/>) for the service API's webhooks.
 /// </summary>
-public sealed class MapPickBanManager
+public sealed class MapPickBanManager : IChatBot
 {
     private static readonly ILog log = LogManager.GetLogger(typeof(MapPickBanManager));
 
@@ -105,9 +105,9 @@ public sealed class MapPickBanManager
         _chat = chat;
         _time = time;
         _random = random ?? Random.Shared;
-        _chat.RegisterBot(BotHandle);
         // Once the client has logged in, so that it gets the whisper
         _sessions.OnSessionReady += OnSessionReady;
+        _chat.RegisterBot(this);
     }
 
     /// <summary>The pool a session has unless it is given one: the first seven maps of <see cref="Maps.GetMapName"/>.</summary>
@@ -237,7 +237,6 @@ public sealed class MapPickBanManager
             foreach (long captain in session.Captains)
             {
                 _byCaptain[captain] = session;
-                _chat.RegisterWhisperHandler(captain, BotHandle, OnWhisper);
             }
             log.Info($"Map pick/ban session {session.Id} started by "
                      + (owner is null ? $"{adminAccountId}" : $"service token {owner.Id} '{owner.Name}'") + ": "
@@ -301,8 +300,10 @@ public sealed class MapPickBanManager
         Raise(raise);
     }
 
-    // A whisper to the bot from a captain, on their connection
-    private void OnWhisper(ChatNotification notification)
+    string IChatBot.Handle => BotHandle;
+
+    // A whisper to the bot, on the player's connection: a captain's answer, if they are in a session in progress
+    void IChatBot.OnWhisper(ChatNotification notification)
     {
         List<Action> raise = [];
         lock (_lock)
@@ -420,7 +421,6 @@ public sealed class MapPickBanManager
         foreach (long captain in session.Captains)
         {
             _byCaptain.Remove(captain);
-            _chat.UnregisterWhisperHandler(captain, BotHandle);
         }
     }
 
