@@ -28,6 +28,7 @@ public class LoginManagerTest
     [InlineData("Draft")]
     [InlineData("Gaia")]
     [InlineData("Maps")]
+    [InlineData("Tournament")]
     [InlineData("username")]
     public void IsAllowedUsername_RefusesReservedNames(string username)
     {
