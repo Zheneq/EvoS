@@ -18,5 +18,10 @@ namespace EvoS.Framework.DataAccess.Mock
         {
             _entries[entry.Key] = entry;
         }
+
+        public void DeleteEntry(string key)
+        {
+            _entries.TryRemove(key, out _);
+        }
     }
 }

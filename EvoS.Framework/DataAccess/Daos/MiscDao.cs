@@ -1,4 +1,6 @@
+using System;
 using CentralServer.LobbyServer.Config;
+using MongoDB.Bson;
 using MongoDB.Bson.Serialization.Attributes;
 
 namespace EvoS.Framework.DataAccess.Daos
@@ -7,8 +9,9 @@ namespace EvoS.Framework.DataAccess.Daos
     {
         Entry GetEntry(string Key);
         void SaveEntry(Entry entry);
+        void DeleteEntry(string key);
 
-        [BsonKnownTypes(typeof(TextEntry), typeof(TrustWarEntry), typeof(ServerMessageEntry))]
+        [BsonKnownTypes(typeof(TextEntry), typeof(TrustWarEntry), typeof(ServerMessageEntry), typeof(TournamentEntry))]
         class Entry
         {
             public required string _id;
@@ -30,6 +33,17 @@ namespace EvoS.Framework.DataAccess.Daos
         {
             public required ServerMessage Message;
             public required EvosServerMessageSeverity Severity;
+        }
+
+        /// <summary>The tournament the <c>Tournament</c> bot takes commands for (<c>TournamentManager</c>).</summary>
+        class TournamentEntry : Entry
+        {
+            [BsonRepresentation(BsonType.String)]
+            public required Guid TournamentId;
+            public required string Name;
+            public required DateTime CreatedAt;
+            public ServiceTokenOwner Owner;  // the service token that created it; null for an admin's
+            public long? CreatedByAccountId; // the admin who created it; null for a service's
         }
     }
 }

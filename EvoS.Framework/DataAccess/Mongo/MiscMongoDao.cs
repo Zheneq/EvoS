@@ -17,5 +17,10 @@ namespace EvoS.Framework.DataAccess.Mongo
         {
             insert(data.Key, data);
         }
+
+        public void DeleteEntry(string key)
+        {
+            c.DeleteOne(Key(key));
+        }
     }
 } 

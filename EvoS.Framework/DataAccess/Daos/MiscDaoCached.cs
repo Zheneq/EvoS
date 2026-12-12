@@ -37,5 +37,11 @@ namespace EvoS.Framework.DataAccess.Daos
             dao.SaveEntry(entry);
             Cache(entry);
         }
+
+        public void DeleteEntry(string key)
+        {
+            dao.DeleteEntry(key);
+            cache.TryRemove(key, out _);
+        }
     }
 }
