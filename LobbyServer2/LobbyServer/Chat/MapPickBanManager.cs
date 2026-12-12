@@ -62,7 +62,7 @@ public sealed class MapPickBanManager : IChatBot
     private readonly ISessionRegistry _sessions;
     private readonly IGroupRegistry _groups;
     private readonly IClientNotifier _notifier;
-    private readonly IBotChat _chat;
+    private readonly IChatBotPlatform _chat;
     private readonly TimeProvider _time;
     private readonly Random _random;
 
@@ -94,7 +94,7 @@ public sealed class MapPickBanManager : IChatBot
         ISessionRegistry sessions,
         IGroupRegistry groups,
         IClientNotifier notifier,
-        IBotChat chat,
+        IChatBotPlatform chat,
         TimeProvider time,
         Random? random = null)
     {

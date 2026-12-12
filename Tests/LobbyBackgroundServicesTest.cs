@@ -82,7 +82,7 @@ public class LobbyBackgroundServicesTest(ITestOutputHelper output) : EvosTest(ou
         long accountId = TestIds.Next();
         db.AccountDao.CreateAccount(TestAccountHelper.MakeAccount(accountId, $"prompt{accountId}", 1500, 0, "elo"));
         ConfirmationPromptManager prompts = new(
-            db.ConfirmationPromptDao, db.AccountDao, new FakeSessionRegistry(), new RecordingBotChat(), _time,
+            db.ConfirmationPromptDao, db.AccountDao, new FakeSessionRegistry(), new RecordingChatBotPlatform(), _time,
             TimeSpan.FromSeconds(5));
         Guid id = prompts.Create(accountId, "Play?", TimeSpan.FromMinutes(1), 1).Prompt!.Id;
         _time.Advance(TimeSpan.FromMinutes(1));
@@ -106,7 +106,7 @@ public class LobbyBackgroundServicesTest(ITestOutputHelper output) : EvosTest(ou
         }
         MapPickBanManager pickBans = new(
             accounts, sessions, new GroupManager(sessions, notifier, accounts, _time), notifier,
-            new RecordingBotChat(), _time);
+            new RecordingChatBotPlatform(), _time);
         Guid id = pickBans.Start(captains[0], captains[1], 3, null, null, 1).Session!.Id;
         _time.Advance(MapPickBanManager.DefaultStepTime);
 

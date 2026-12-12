@@ -29,7 +29,7 @@ public class ConfirmationPromptWebhooksTest : EvosTest
 
     private readonly FakeTimeProvider _time = new(new DateTimeOffset(2026, 1, 1, 12, 0, 0, TimeSpan.Zero));
     private readonly FakeSessionRegistry _sessions = new();
-    private readonly RecordingBotChat _chat = new();
+    private readonly RecordingChatBotPlatform _chat = new();
     private readonly ConfirmationPromptManager _prompts;
     private readonly ServiceTokenManager _tokens;
     private readonly WebhookSender _sender;

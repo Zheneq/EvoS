@@ -8,7 +8,7 @@ namespace Tests.Lib;
 /// The chat bots' side of whispers, for a test: records what the bots whisper to whom, online or not, and hands a
 /// player's whisper to a bot to the bot of that name, as <see cref="ChatManager"/> does.
 /// </summary>
-public class RecordingBotChat : IBotChat
+public class RecordingChatBotPlatform : IChatBotPlatform
 {
     public sealed record Whisper(string Bot, long AccountId, string Text);
 

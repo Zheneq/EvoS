@@ -17,7 +17,7 @@ using log4net;
 
 namespace CentralServer.LobbyServer.Chat
 {
-    partial class ChatManager : IBotChat
+    partial class ChatManager : IChatBotPlatform
     {
         private static readonly ILog log = LogManager.GetLogger(typeof(ChatManager));
 

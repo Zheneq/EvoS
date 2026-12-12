@@ -10,8 +10,8 @@ namespace Tests;
 /// <summary>
 /// Tests for <see cref="ConfirmationPromptManager"/>, each on a manager of its own with in-memory DAOs. A player is
 /// online once the test logs them in. The bot's whispers are recorded whether the player is online or not, and the
-/// player answers by whispering to the bot (<see cref="RecordingBotChat"/>). Time passes only when the test says so,
-/// and then the expiry service runs.
+/// player answers by whispering to the bot (<see cref="RecordingChatBotPlatform"/>). Time passes only when the test
+/// says so, and then the expiry service runs.
 /// </summary>
 public class ConfirmationPromptManagerTest : EvosTest
 {
@@ -25,7 +25,7 @@ public class ConfirmationPromptManagerTest : EvosTest
     private readonly FakeTimeProvider _time = new(new DateTimeOffset(2026, 1, 1, 12, 0, 0, TimeSpan.Zero));
     private readonly ConfirmationPromptDao _prompts;
     private readonly FakeSessionRegistry _sessions = new();
-    private readonly RecordingBotChat _chat = new();
+    private readonly RecordingChatBotPlatform _chat = new();
     private readonly ConfirmationPromptManager _manager;
 
     public ConfirmationPromptManagerTest(ITestOutputHelper output) : base(output)

@@ -62,7 +62,7 @@ public sealed class ConfirmationPromptManager : IChatBot
     private readonly ConfirmationPromptDao _prompts;
     private readonly AccountDao _accounts;
     private readonly ISessionRegistry _sessions;
-    private readonly IBotChat _chat;
+    private readonly IChatBotPlatform _chat;
     private readonly TimeProvider _time;
 
     // Every change to a prompt is made under it, along with what it does to the player, so that an answer, a
@@ -80,7 +80,7 @@ public sealed class ConfirmationPromptManager : IChatBot
         ConfirmationPromptDao prompts,
         AccountDao accounts,
         ISessionRegistry sessions,
-        IBotChat chat,
+        IChatBotPlatform chat,
         TimeProvider time,
         TimeSpan? nextDelay = null)
     {

@@ -13,8 +13,8 @@ namespace Tests;
 /// Tests for <see cref="MapPickBanManager"/>, each on a manager of its own over in-memory accounts and a real group
 /// registry. A player is online, in a solo group, once the test logs them in. The bot's whispers to online players
 /// and what the groups are told are recorded, and a captain answers by whispering to the bot
-/// (<see cref="RecordingBotChat"/>). Time passes only when the test says so, and then the service that makes the
-/// overdue choices runs. The maps chosen at random are the ones at <see cref="ScriptedRandom.Index"/>.
+/// (<see cref="RecordingChatBotPlatform"/>). Time passes only when the test says so, and then the service that makes
+/// the overdue choices runs. The maps chosen at random are the ones at <see cref="ScriptedRandom.Index"/>.
 /// </summary>
 public class MapPickBanManagerTest : EvosTest
 {
@@ -37,7 +37,7 @@ public class MapPickBanManagerTest : EvosTest
     private readonly AccountDao _accounts = DB.CreateInMemory().AccountDao;
     private readonly FakeSessionRegistry _sessions = new();
     private readonly RecordingClientNotifier _notifier = new();
-    private readonly RecordingBotChat _chat = new();
+    private readonly RecordingChatBotPlatform _chat = new();
     private readonly ScriptedRandom _random = new();
     private readonly GroupManager _groups;
     private readonly MapPickBanManager _manager;

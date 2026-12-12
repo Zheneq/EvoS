@@ -36,7 +36,7 @@ public class MapPickBanControllerTest : EvosTest
     private readonly FakeTimeProvider _time = new(new DateTimeOffset(2026, 1, 1, 12, 0, 0, TimeSpan.Zero));
     private readonly AccountDao _accounts = DB.CreateInMemory().AccountDao;
     private readonly FakeSessionRegistry _sessions = new();
-    private readonly RecordingBotChat _chat = new();
+    private readonly RecordingChatBotPlatform _chat = new();
     private readonly MapPickBanManager _pickBans;
 
     public MapPickBanControllerTest(ITestOutputHelper output) : base(output)

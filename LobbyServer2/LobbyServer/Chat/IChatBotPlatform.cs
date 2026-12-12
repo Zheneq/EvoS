@@ -6,7 +6,7 @@ namespace CentralServer.LobbyServer.Chat;
 /// when its recipient is the bot's name (<see cref="IChatBot.Handle"/>) in any case, or has
 /// <see cref="ChatManager.BotHandlePrefix"/> in front, as a reply to a bot's whisper does.
 /// </summary>
-public interface IBotChat
+public interface IChatBotPlatform
 {
     /// <summary>
     /// Hands the bot every player's whisper to its name from now on: typed in any case, with a sprite or a dev tag in
