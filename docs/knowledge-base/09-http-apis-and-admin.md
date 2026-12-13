@@ -228,9 +228,12 @@ description; a refusal's body is a `ServiceApiErrorModel` (`message`, and the ki
   a prompt the token creates is its own (`owner`), the token sees and cancels only its own
   (an admin's or another token's prompt is a 404 `NotFound`, and is left alone), and the
   controller checks the owner, fixed for the prompt's life, before the manager acts. The
-  list is the manager's, filtered in the controller. The manager's refusals are the admin
-  API's 400, 404 and 409 with a `ServiceApiErrorModel`. Each creation and cancellation is
-  logged with the token's id and name.
+  list is the manager's of the token's prompts only, filtered in the database (doc 07). The
+  manager's refusals are the admin API's 400, 404 and 409 with a `ServiceApiErrorModel`,
+  and a creation over the token's caps of pending prompts (doc 06) is a 409 too
+  (`TooManyPendingForPlayer`, `TooManyPending`), which the create route's description gives
+  with their defaults. Each creation and cancellation is logged with the token's id and
+  name.
 - `ServiceApiMapPickBanController` (`MapPickBan`): map pick/ban sessions (doc 06, "Map
   pick/ban") under `/api/service/mapPickBan`, the admin API's routes with its models and
   answers (`MapPickBanController`, above): the token's sessions (GET; in progress and

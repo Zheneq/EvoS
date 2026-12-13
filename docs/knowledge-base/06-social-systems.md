@@ -97,7 +97,9 @@ the invitee being online.
   sprite tag, or the character the client renders it as), and then to no player, even one of
   that name; the sender sees it back with the bot's sprite. A whisper with the sprite before
   a name no bot has, as a reply to an admin's whisper sent as anyone (`AdminController`),
-  goes back to its sender only. `SendSystemWhisper` whispers to a player as the bot.
+  goes back to its sender only. `SendSystemWhisper` whispers to a player as the bot; once
+  the whisper is sent, a failure to save it in the chat history or in an `OnChatMessage`
+  handler is logged, not thrown, so that the bot's change goes on.
   `IChatBotPlatform` is this side of `ChatManager`, which the container hands out as
   `ChatManager.Get()`, so that a bot in the container can be tested with a recording fake
   (doc 11). The reserved usernames (`LoginManager`) include the bots' names, `confirm`,
@@ -135,6 +137,13 @@ answer, a cancellation and an expiry cannot both take effect.
   page names a service's prompt's token. An admin's prompt has no owner and sends no
   webhook. A player's prompts are shown in the order they were created, whoever created
   them.
+- A service token may have at most `ConfirmationPromptServiceMaxPendingPerPlayer` (3)
+  prompts pending for one player and `ConfirmationPromptServiceMaxPending` (1000) in all
+  (`lobby.yaml`), so that a service that runs away cannot pile them up: one more is refused
+  as `TooManyPendingForPlayer` or `TooManyPending`, storing and whispering nothing, until
+  one of them is finished. An admin's prompts are neither capped nor counted. The counts
+  and the insert are made under the manager's lock, so two creations at once cannot both
+  pass a cap.
 - A player is shown one prompt at a time, their oldest pending one that has not run out:
   when it is created if they are online and are shown none, and again at each login
   (`ISessionRegistry.OnSessionReady`) until it is finished. Which prompt each player is
@@ -152,10 +161,11 @@ answer, a cancellation and an expiry cannot both take effect.
   is up expires it instead.
 - `Cancel` finishes a pending prompt (`NotFound` for no such prompt, `NotPending` for one
   finished already).
-- A finished prompt is listed (`GetPrompts`, pending and finished ones, newest first) and
-  read (`GetPrompt`) for a day after it finished (`ConfirmationPromptDao.FinishedLifetime`)
-  and is gone after that: Mongo deletes it (a TTL index), and the manager treats one the
-  in-memory DAO still has as gone.
+- A finished prompt is listed (`GetPrompts`, pending and finished ones, newest first: every
+  prompt, or a service token's only, filtered in the database) and read (`GetPrompt`) for a
+  day after it finished (`ConfirmationPromptDao.FinishedLifetime`) and is gone after that:
+  Mongo deletes it (a TTL index), and the manager treats one the in-memory DAO still has as
+  gone.
 - The manager raises `PromptFinished` for each prompt finished, whichever way, with the
   prompt as it finished; the sweep raises it for each prompt it expires, oldest first. It is
   raised after the lock is released, so a handler may call the manager; a handler that
