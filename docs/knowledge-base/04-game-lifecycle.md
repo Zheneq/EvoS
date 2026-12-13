@@ -14,13 +14,14 @@ state, handle disconnect/reconnect/dodge, and finalize results (stats, Elo, Disc
 | `GameServerKeyManager` | `LobbyServer2/BridgeServer/GameServerKeyManager.cs` | Public-key fingerprint approval workflow (approved/pending/declined/revoked) backed by `GameServerKeyDao`; pending servers wait for admin approval. A container singleton over the server pool, the DAO and the clock; the connection sees it as `IGameServerKeys` (`IsKeyInUse`, `RegisterConnection`, `AddPending`, `RemovePending`), the admin API's `GameServerKeyController` as the class. Raises `AdminAttentionNeeded` with a message for the admins (a new key pending; an approved key connecting from another address, held pending again); `DiscordManager.Start` subscribes and posts it to the admin log |
 | `ServerManager` | `LobbyServer2/BridgeServer/ServerManager.cs` | Pool of registered servers, an instance behind `IServerPool` with static forwarders; pick order (random/alphabetical) from config; reserve-for-game; delayed shutdown after game end |
 | `GameManager` | `LobbyServer2/BridgeServer/GameManager.cs` | Registry `processCode → Game`, an instance behind `IGameRegistry` with static forwarders; creates `PvpGame`s; reconnect-server rebinding; Prometheus game gauges; `OnGameUnregistered` (the shutdown service waits on it) |
-| `Game` (abstract) | `LobbyServer2/BridgeServer/Game.cs` | The largest class. Match orchestration: team fill (humans + bots), character validation/duplicates, ready state, launch, status transitions, dodge handling & queue-priority compensation, starting the ranked draft (`RunDraft`), reconnection, finalize (stats/Elo/TrustWar/Discord) |
+| `Game` (abstract) | `LobbyServer2/BridgeServer/Game.cs` | The largest class. Match orchestration: team fill (humans + bots), character validation/duplicates, ready state, launch, status transitions, dodge handling & queue-priority compensation, starting the ranked draft (`RunDraft`), reconnection. Its end is its `MatchFinalizer`'s, which it builds in its constructor with the `FinalizationPolicy` its subclass passes |
+| `MatchFinalizer` | `LobbyServer2/BridgeServer/MatchFinalizer.cs` | The end of a game, one entry point per way it ends (step 5 below): accolades, results, match history, Elo, `OnGameFinished`, pardons, reports, termination. Reaches the game through `IFinalizationHost`, whose comment says which members are transitional and when they go (doc 12, 3d and 4c); the reports (Trust War, stats, Discord) are `GameReports` behind `IGameReports`. Waits on a `TimeProvider` |
 | `DraftController` | `LobbyServer2/BridgeServer/DraftController.cs` | Ranked draft state (`RankedResolutionPhaseData`, deck, current sub-phase) and the phase loop (`RunAsync`): timers, bot picks, auto-lock on timeout. Created per game by `Game.RunDraft` when the sub type has `RankedFreelancerSelection` (`Game.Draft`, null otherwise). Client requests come in through `Hover`/`Ban`/`Select`/`Trade` (called by `DraftModule`), which check the sub-phase and return a `DraftRequestResult`. Reaches its game only through `IDraftHost` (roster, timeouts, bans setting, connectivity check, cancel, snapshot sending incl. the TeamB swap, final character info), which `Game` implements. Sub-phases wait on an injected `TimeProvider`; a lock-in or the match's cancellation token (cancelled in `CancelMatch`) ends the wait early. One lock per draft guards its state: requests run under it as a whole, and the loop takes it for sub-phase setup, resolution and the final roster update, never across an await or while canceling the match. Bans, lock-ins and trades are rejected once their sub-phase has closed |
 | `PvpGame` | `LobbyServer2/BridgeServer/PvpGame.cs` | Matchmade game: fill teams, pick map, assign players, launch |
 | `CustomGame` | `LobbyServer2/LobbyServer/CustomGames/CustomGame.cs` | Player-created game: owner, team management via `GameInfoUpdateRequest`, starts when owner launches |
 | `CustomGameManager` | `LobbyServer2/LobbyServer/CustomGames/CustomGameManager.cs` | Static registry of custom games + subscriber list for the custom-game browser |
 | `CustomGameInvites` | `LobbyServer2/LobbyServer/CustomGames/CustomGameInvites.cs` | Pending custom game invites (`CustomGameManager.Invites`), see below |
-| `SoloGame` (abstract) | `LobbyServer2/BridgeServer/SoloGame.cs` | Single-human game launched right away on a `CreateGameRequest` (no queue, no character select). `SoloGame.Start` reserves a server before the response so failures go into `CreateGameResponse`; no accolades, stats or finalize delay |
+| `SoloGame` (abstract) | `LobbyServer2/BridgeServer/SoloGame.cs` | Single-human game launched right away on a `CreateGameRequest` (no queue, no character select). `SoloGame.Start` reserves a server before the response so failures go into `CreateGameResponse`; no accolades, stats or GG window (`FinalizationPolicy.Solo`) |
 | `TutorialGame` / `TutorialManager` | `LobbyServer2/LobbyServer/Tutorial/` | `SoloGame` on `CargoShip_Tutorial1` as Lockwood; the game server's script spawns the NPCs |
 | `PracticeGame` / `PracticeManager` | `LobbyServer2/LobbyServer/Practice/` | `SoloGame` on `VR_Practice` with the selected freelancer; the map's NPC spawners add the bots (they aren't in `TeamInfo`); gated by `GameTypePracticeAvailable`, and refuses characters that `CharacterRules.CheckCharacter` rejects (Will Fill, test freelancers, unknown types) |
 
@@ -70,31 +71,50 @@ state, handle disconnect/reconnect/dodge, and finalize results (stats, Elo, Disc
    `Started` sets `MatchStarted`), metrics, player disconnect notifications (leave penalties
    via `QueuePenaltyManager` — see doc 05, queue-priority grants to innocents when a match is
    cancelled).
-5. End: `ServerGameSummaryNotification` → `OnGameEnded` (on the bridge receive loop):
-   processes accolades/badges, then starts the results (`MatchResultsNotification`,
-   `SendMatchResultsAfterGG`) on a timer: they go out when the GG window (`ServerGGTime`)
-   ends, counted from the summary, however long what follows takes (the client gives up on
-   them 15 s after its GG-pack timer). Then it persists match history (an unrated game,
-   `SkipEloUpdate`, as a sub type of its own, doc 07), updates Elo
-   (`MatchmakingManager.OnGameEnded` →
-   queue → `Elo`; skipped when `SkipEloUpdate` is set), raises `Game.OnGameFinished` (after the summary is set and Elo
-   is updated, before the status becomes `Stopped`; each handler is called on its own
-   (`Extensions.InvokeEach`), so a throwing one is logged and the other handlers and the
-   rest of the end still run; `MatchEventManager` subscribes to the games of its events (doc 05,
-   "Match events"), and the game factory step is meant to move the Elo update onto it, doc 12, 3d. It is raised once for
-   every end of a game: here, and with no summary by a cancelled match (`CancelMatch`,
-   `IsCancelled`) and by the lobby shutting down (`IGameRegistry.StopAllGames`, before the
-   status becomes `Stopped`). A custom game that ends in its lobby (`Assembling`) does not
-   raise it, whether it is closed, fails to start or the lobby shuts down: its players were
-   only gathering for it (`Game.HasBegun`). Neither does `StartCustomGame` terminating the
-   gathering game it then launches), pardons leavers
-   when there's no result, they came back, or the match was won right after they left
-   (`QueuePenaltyManager.OnGameEnded`), and starts `FinalizeGame`. A failing history save or
-   pardon pass is logged and the end goes on. `FinalizeGame` starts the reports
-   (Trust War contributions, stats, Discord game log; `SendReports`, off the bridge receive
-   loop), which nothing waits for, so a slow or failing one does not hold up the end. After
-   the results and `ServerShutdownTime`, clients get `Stopped` (unassigned) and the game terminates;
-   `ServerManager.DisconnectServer` shuts the server down after configured delays.
+5. End: the game's `MatchFinalizer`, one entry point for each way a game ends: the game
+   server reports the end or is lost (`End`), the match is cancelled (`EndCancelled`, the
+   tail of `CancelMatch`), the lobby shuts down (`StopForShutdown`, from
+   `IGameRegistry.StopAllGames`). What differs between kinds of games is the
+   `FinalizationPolicy` each `Game` subclass passes to `Game`'s constructor: a PvP game
+   processes accolades, sends its stats and holds the results for the GG window; a custom
+   game sends its results at once; a solo game does none of these. `Game` builds the
+   finalizer from the match history DAO, the matchmaking manager (the Elo update), the
+   reports (`GameReports`) and the system clock; a test's game can give it its own
+   (`Game.Finalizer`).
+   - `ServerGameSummaryNotification` → `Game.OnGameEnded` → `End(summary)`, on the bridge
+     receive loop. A tie or no result first gives the players who were not to blame their
+     queue priority back. Accolades/badges are processed, then the results
+     (`MatchResultsNotification`) are started on a timer: they go out when the GG window
+     (`ServerGGTime`) ends, counted from the summary, however long what follows takes (the
+     client gives up on them 15 s after its GG-pack timer). Then it persists match history (an
+     unrated game, `SkipEloUpdate`, as a sub type of its own, doc 07; a summary with no result
+     is not saved), updates Elo (`IMatchmakingManager.OnGameEnded` → queue → `Elo`; skipped
+     when `SkipEloUpdate` is set), raises `Game.OnGameFinished`, sets `Stopped`, and pardons
+     leavers when there's no result, they came back, or the match was won right after they
+     left (`QueuePenaltyManager.OnGameEnded`). The history save and the Elo update stay on
+     the receive loop, so that the `Stopped` status the game server sends right after the
+     summary cannot overtake them (doc 12, B5). Each of these steps that fails is logged and
+     the end goes on. Then the reports start (Trust War contributions, stats, Discord game
+     log), off the bridge receive loop; nothing waits for them, so a slow or failing one does
+     not hold up the end. After the results and `ServerShutdownTime`, clients get `Stopped`
+     (unassigned) and the game terminates, even if sending them that fails;
+     `ServerManager.DisconnectServer` shuts the server down after configured delays. With no
+     summary (the server is lost) the game ends as a tie at once: no accolades, results,
+     history or reports.
+   - `Game.OnGameFinished` is raised after the summary is set and Elo is updated, before the
+     status becomes `Stopped`; each handler is called on its own (`Extensions.InvokeEach`), so
+     a throwing one is logged and the other handlers and the rest of the end still run.
+     `MatchEventManager` subscribes to the games of its events (doc 05, "Match events"), and
+     the game factory step is meant to move the Elo update onto it (doc 12, 3d). It is raised
+     once for every end of a game: at the reported end, and with no summary by a cancelled
+     match (`IsCancelled`) and by the lobby shutting down (before the status becomes
+     `Stopped`). A custom game that ends in its lobby (`Assembling`) does not raise it, whether
+     it is closed, fails to start or the lobby shuts down: its players were only gathering for
+     it (`Game.HasBegun`). Neither does `StartCustomGame` terminating the gathering game it
+     then launches.
+   - At shutdown, a game still running ends with no result: its leavers are pardoned, and its
+     players get `Stopped` and are unassigned before it terminates. A cancelled match is
+     terminated after the event; the rest of a cancellation is `CancelMatch`'s.
    - If the game server disconnects and doesn't come back within `ServerReconnectionTimeout`,
      `OnServerDisconnect` ends the game with no summary: recorded as a tie, but
      `HasResult` is false. A game being set up (freelancer selection to launch) is cancelled
@@ -239,7 +259,8 @@ coming back leaves no human connected, and the game server ends the game ("Solo 
 
 - The bridge side is the **best-factored** area: connection ↔ game decoupled via events,
   `IGameServerConnection` interface exists, auth is clean. But `Game` itself is a god class
-  aggregating team assembly, draft UX, penalty policy, and result persistence.
+  aggregating team assembly, character selection and penalty policy; the draft and the end of
+  the game are components of their own (`DraftController`, `MatchFinalizer`).
 - `ServerManager`/`GameManager` (instances, but still reached through static forwarders by `Game` and the bridge) and the static `CustomGameManager` use ad-hoc locking
   (`lock (_serverPool)` around a plain `Dictionary`, `ConcurrentDictionary` elsewhere).
 - `ReserveForGame` has an acknowledged leak (`// TODO release if game did not start?`).

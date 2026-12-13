@@ -19,15 +19,16 @@ remaining steps (section E).
 | 1 – Handler modules | Done | — |
 | 2 – `IClientNotifier` | Done | — |
 | 3 – De-static the managers | 3a, 3b; 3c items 1–5: one composition root (`LobbyServices`), no cycles between the converted managers, modules and `LobbyServerProtocol` use injected interfaces only for them, nothing outside `LobbyServer/Session` has `LobbyServerProtocol` in a signature | The callers of the converted managers' static forwarders and of `ClientNotifier.Get()`, and the statics left inside converted classes (B1); 3c items 6–8; 3d–3f |
-| 4 – Split `Game` | 4a: the draft is a `DraftController` behind `IDraftHost` | 4b (next, E) – 4d |
+| 4 – Split `Game` | 4a: the draft is a `DraftController` behind `IDraftHost`; 4b: the end of the game is a `MatchFinalizer` behind `IFinalizationHost` | 4c, 4d |
 | 5 – Hygiene | `PatchAccountData` writes only on change | Everything else; the sub type catalog is pulled forward (E) |
 | 6 – Scenario tests | Not started | Everything; after 3f |
 | `tournaments` (decision 8) | A separate branch, frozen on master's `506d750` and ported to master by parts (`docs/tournaments-branch-review.md`). On master: the admin controls for blocks (P1), the lobby-ready signal (P2), match events run from the admin panel (P3a; doc 05, "Match events"), the service API with its tokens and read-only routes (P4; doc 09, "Service API"), webhooks to the tokens' receivers (P5), match events in the service API with their webhooks (P3c), confirmation prompts from the admin panel (P6a; doc 06, "Confirmation prompts") and in the service API with their webhook (P6b), map pick/ban sessions from the admin panel (P7a; doc 06, "Map pick/ban") and in the service API with their webhooks (P7b), and tournament registration through the `Tournament` chat bot, whose commands go to the tournament's service as calls to its webhook (P8; doc 06, "Tournament registration"), with the plumbing they use (`MatchParameters`, `Game.OnGameFinished`, `GameTypeAvailabilityManager`, `ISessionRegistry.OnSessionReady`). `OnSessionStarted` has no listener on master. Reconnecting into an event's match needs nothing of its own (P3b, closed; doc 05, "Match events") | Delete the branch and its backups: every part is on master. Play an event's match with a real client, a reconnect into it included |
 
 New features mostly come with tests, and the tests show where the seams are still
-missing: character selection, penalty and game-end tests subclass `PvpGame(null)` to reach
-protected members (`CharacterSelectionTest`, `QueuePenaltyIssueTest`, `GameEndedTest`),
-and only group changes are run against a real connection's callbacks (doc 11).
+missing: character selection and penalty tests subclass `PvpGame(null)` to reach protected
+members (`CharacterSelectionTest`, `QueuePenaltyIssueTest`; `GameEndedTest` for the game's
+side of its end, while the end itself is tested over a fake host), and only group changes are
+run against a real connection's callbacks (doc 11).
 
 ## B. Shortcomings
 
@@ -95,11 +96,10 @@ hidden dependencies, initialization-order fragility.
 
 - `Game`, the largest class: server binding, roster, team assembly, bot filling,
   character validation, duplicate resolution, dodge handling, queue priority
-  compensation, penalties bookkeeping (`PenalizedPlayers`), result finalization,
-  Discord/Elo/TrustWar/stats integration. The end of the game is the part that changes
-  most (E). `SoloGame` uses almost none of it and switches the rest off through virtual hooks
-  (`ShouldProcessAccolades`, `ShouldSendStats`, `GetFinalizeGameDelay`, `LogDodge`);
-  `CustomGame` switches off the last two as well. `PvpGame` and `CustomGame` do real work
+  compensation, penalties bookkeeping (`PenalizedPlayers`). Its draft and its end are
+  components (`DraftController`, `MatchFinalizer`). `SoloGame` uses almost none of the rest and
+  switches dodge logging off through a virtual hook (`LogDodge`), as `CustomGame` does; their
+  ends differ by the `FinalizationPolicy` they pass. `PvpGame` and `CustomGame` do real work
   (start scripts; `CustomGame` also has a lobby phase before the start, its own roster
   building and its own selection rules); `PracticeGame` and `TutorialGame` hold data only.
   Team assembly (`FillTeam`, `AddBot`) is used by `PvpGame` alone.
@@ -172,7 +172,13 @@ still pulls the concrete classes in; narrow these as their consumers are convert
 - The end of a game runs on the game server's bridge receive loop: the match history save
   and the Elo update (under the global `Elo.EloLock`, with a database query per player) hold
   up that server's other messages and every other game's Elo update. The results and the
-  reports no longer wait for them.
+  reports do not wait for them. They stay on the loop (decided with 4b): the game server sends
+  `Stopped` right after the summary on the same connection, and `OnStatusUpdate` takes the
+  players out of the game on it, so off the loop the status could overtake the Elo update
+  (players free to queue before their Elo is updated, `OnGameFinished` after `Stopped`). The
+  wait costs that server's few later messages; games waiting on each other's Elo update is
+  `Elo.EloLock`, which leaving the loop would not change. Revisit once a game's state changes
+  are serialized (the bullet above; decided with 4c).
 - `lock (SessionInfos)` around a `ConcurrentDictionary`; plain `Dictionary` + `lock` in
   `ServerManager`/`CustomGameManager`, a mix in `GroupManager`.
 - `GroupInfo`'s member list and ready set are immutable snapshots, so readers need no
@@ -192,7 +198,8 @@ still pulls the concrete classes in; narrow these as their consumers are convert
 - Check-then-act around the group lock: callers check being online before a join outside
   the lock (B9). `SetGameType` checks leadership under it.
 - Time and delays hard-coded (`DateTime.Now`/`UtcNow`, `Task.Delay` in the
-  `PvpGame`/`CustomGame` start flows, the end of the game and `ServerManager.DisconnectServer`).
+  `PvpGame`/`CustomGame` start flows and `ServerManager.DisconnectServer`; the draft and the
+  end of the game wait on a `TimeProvider`, which `Game` gives the system clock until 3d).
 
 ### B6. Shared mutable cached entities
 
@@ -305,7 +312,7 @@ behaviour now, in docs 03–07); git history keeps the entry.
   player's team). Each team is deduplicated by account on its own, and the confidence
   levels the game leaves are then collected by account (`ToDictionary`), which throws on
   the second entry: the confidence of the players up to the duplicate is updated and
-  nobody's Elo changes (the exception is logged by `Game.OnGameEnded`). Fix: deduplicate
+  nobody's Elo changes (the exception is logged by the game's `MatchFinalizer`). Fix: deduplicate
   across both teams and log the duplicate.
 - **A list in the matchmaking config adds to the defaults instead of replacing them** (no
   config sets one today). Json.NET fills a list the class already creates
@@ -444,6 +451,18 @@ See doc 05, "Match events".
   cancels when a player is offline; `Terminate` unregisters by `ProcessCode`
   (`GameInfo?.GameServerProcessCode`), which is null then, so the game stays in
   `GameManager` under its server's process code (`CreatePvpGame`) until the lobby stops.
+- **A cancellation that throws leaves the match unended** (minor: it takes a database read or
+  write failing). Before its end (`MatchFinalizer.EndCancelled`: the event, the termination),
+  `CancelMatch` tells the players, reports the dodge to Discord, penalizes the dodger and gives
+  the others their queue priority back. A throw in any of these skips the end: `OnGameFinished`
+  is not raised (a match event stays in its match), and the game is not terminated (it stays
+  registered, its game server is not told to shut down). Fix: with 4c, `MatchCancellation`
+  ends the match whatever throws, as the finalizer does (a guard per step that can fail).
+- **A pardon pass that throws at shutdown stops the games after it** (minor: it takes the
+  database failing, and the process is exiting). In `MatchFinalizer.StopForShutdown` it skips
+  that game's termination, and in `GameManager.StopAllGames`'s loop the games after it (the
+  shutdown step logs the exception): their game servers are not told to shut down. Fix: a
+  guard in `StopForShutdown` and one per game in the loop; probably not worth it.
 - **A player can ban twice in one ban sub-phase**: `DraftController.Ban` does not check
   that the deck entry is still `Selected`, so a second ban with another character, sent
   before the sub-phase closes, records two bans (a TODO in the code). Fix: require
@@ -565,7 +584,8 @@ See doc 09, "Service API".
   shared objects.
 - `MatchmakerRanked(AccountDao, ..., Func<Config>)`, `Elo` parameterized by providers.
 - `BridgeServerProtocol` ↔ `Game` decoupled via events; `IGameServerConnection`;
-  `DraftController` behind `IDraftHost`.
+  `DraftController` behind `IDraftHost`; `MatchFinalizer` behind `IFinalizationHost`, with a
+  `FinalizationPolicy` per kind of game instead of virtual hooks.
 - DAO interface / impl / cached-decorator / in-memory structure; `PeriodicService`,
   `ReloadableConfig`.
 
@@ -578,7 +598,7 @@ Only features with a follow-up left.
 | Practice, Tutorial (`SoloGame`) | `Game` subclass + static `PracticeManager`/`TutorialManager` + static `SoloGame.Start` | Reuses lifecycle well; exposes that base `Game` carries PvP-only behavior | Stage 4 (composition), 3d (a `SoloGameLauncher` replaces the static managers) |
 | Custom game invites | `CustomGameInvites` + handlers in `GameLifecycleModule` | Good | Own module once `CustomGameManager` is an instance (3c item 6) |
 | Queue requirements, `ProtocolPatcher` | Framework types + patch step in `SendImpl` | Good | B8 (cache protocol version) |
-| Asymmetric sub types, Elo per role | `AsymmetricSubType`, `MatchmakingQueue`, `GameModeManager`, `Elo`, `MatchEntry.SubType` | OK; grew `MatchmakingQueue` and the end of the game | The sub type catalog and 4b (E) |
+| Asymmetric sub types, Elo per role | `AsymmetricSubType`, `MatchmakingQueue`, `GameModeManager`, `Elo`, `MatchEntry.SubType` | OK; grew `MatchmakingQueue` and the end of the game | The sub type catalog (E) |
 | Queue penalties (leave time, pardons) | `QueuePenaltyManager` (an instance), state on `Game.PenalizedPlayers` | Well tested through `TestGame`; state lives in the wrong class | Stage 4c |
 | Admin panel | `AdminController` | Works; one large static class | Split by area when controllers move to DI (3e) |
 | Match events | `MatchEventManager` and `MatchEventWebhooks` (container singletons), `MatchEventController`, `ServiceApiEventController`, the admin page's Events | Good; in memory only, as blocks are (decided); the manager raises the ends of matches and events, and the service API's webhooks listen | Persisting events and blocks later (`docs/tournaments-branch-review.md`) |
@@ -632,14 +652,7 @@ Decisions (2026-11-13 to 2026-11-16):
 Order (revised 2026-12-03). Every step is one reviewable change with no behavior change
 unless stated.
 
-1. **4b, `MatchFinalizer`** (moved ahead of 3c items 6–8 and 3d). The end of the game took
-   five fixes in four days (one for players stuck on the GG screen in production), each of
-   them in `Game.cs`, and `GameEndedTest` already drives it. Like 4a, it needs no factory: it reaches the game
-   through a host interface and gets its services from `Game` (the history DAO, the Elo
-   update, the penalty manager, the reports) until 3d hands them over. Decide here whether
-   the history save and the Elo update leave the bridge receive loop, as the reports did
-   (B5).
-2. **Sub type catalog** (moved from Stage 5 and 3c item 8). Per game type, an immutable
+1. **Sub type catalog** (moved from Stage 5 and 3c item 8). Per game type, an immutable
    snapshot of the sub types, their asymmetric descriptors and the matchmaking config,
    built and validated by a loader (the asymmetric checks of
    `MatchmakingQueue.RegisterAsymmetricSubType`) and swapped as a whole each tick. The
@@ -648,15 +661,11 @@ unless stated.
    ↔ Matchmaking cycle, and takes about 200 lines out of `MatchmakingQueue`. Optionally, the
    queue can then build the matchmakers a new sub type needs instead of skipping it until a
    restart.
-3. **3c items 6–8** (leaves first).
-4. **3d**, the game factory.
-5. **4c, 4d**, the rest of `Game`.
-6. **3e** (hosts), then **3f** (delete the shims).
-7. **Stage 6** (scenario tests), then the rest of **Stage 5**.
-
-The earlier order put 3c items 6–8 and 3d before Stage 4 because `tournaments` changed
-`Game`, `AdminController` and `GroupModule` most; since its rebuild it changes none of
-them, and 4a showed that a `Game` component can be cut out before the factory exists.
+2. **3c items 6–8** (leaves first).
+3. **3d**, the game factory.
+4. **4c, 4d**, the rest of `Game`.
+5. **3e** (hosts), then **3f** (delete the shims).
+6. **Stage 6** (scenario tests), then the rest of **Stage 5**.
 
 ### Stage 3 — Finish dependency injection
 
@@ -667,7 +676,7 @@ Session ← ClientNotifier ← Group ← QueuePenalty/Priority ← Matchmaking
 Session, ClientNotifier ← Friend, Chat (Chat also takes Group), TrustWar, Admin
 SubTypeCatalog ← Matchmaking, GameMode
 ServerPool ← GameRegistry ← GameFactory ← Matchmaking, CustomGames, SoloGameLauncher
-QueuePenalty ← GameRegistry (as today), GameFactory
+QueuePenalty ← GameFactory
 Shutdown → Matchmaking, CustomGames, GameRegistry, Session
 Discord → any of the above, through their events
 modules, API controllers, the directory server, periodic tasks → any of the above
@@ -678,8 +687,8 @@ this diagram forbids and that are not cut yet:
 
 | Cycle | Today | Cut |
 |-------|-------|-----|
-| Matchmaking ↔ Game | `Game.OnGameEnded` → `MatchmakingManager.OnGameEnded` (the Elo update); matchmaking creates the game through `IGameRegistry.CreatePvpGame` | 3d: matchmaking subscribes to `Game.OnGameFinished` (or the registry's event); `CreatePvpGame` moves to the factory |
-| `GameModeManager` ↔ Matchmaking | `MatchmakingQueue` loads sub types through `GameModeManager`, which reads them back through `MatchmakingManager.GetQueue` | The sub type catalog (E, step 3) |
+| Matchmaking ↔ Game | the game's `MatchFinalizer` → `IMatchmakingManager.OnGameEnded` (the Elo update); matchmaking creates the game through `IGameRegistry.CreatePvpGame` | 3d: matchmaking subscribes to `Game.OnGameFinished` (or the registry's event); `CreatePvpGame` moves to the factory |
+| `GameModeManager` ↔ Matchmaking | `MatchmakingQueue` loads sub types through `GameModeManager`, which reads them back through `MatchmakingManager.GetQueue` | The sub type catalog (E) |
 | Discord ↔ `UsernameRequestManager` | each calls the other; Discord also subscribes to static events of `AdminController` and `CrashReportManager` | 3c item 7 |
 
 **3a. Composition root** and **3b. Break the cycles**: done. `LobbyServices.AddLobbyServices`
@@ -699,7 +708,8 @@ group, penalty, priority and matchmaking managers, `GameServerKeyManager` and
 `BridgeServerProtocol`). Still static inside the converted managers besides
 configuration: `GroupMessages` and log lines look handles up through
 `LobbyServerUtils.GetHandle` (`DB.Get()`), and `Game.StopTime`, which the penalty manager
-compares with its own clock, is set from `DateTime.UtcNow` until `Game` gets the clock (3d).
+compares with its own clock, is set from the clock `Game` gives its `MatchFinalizer`, the
+system clock until 3d.
 `IServerPool.AddServer` still names the concrete `BridgeServerProtocol` (B4), because
 `Game` uses its events. Left:
 
@@ -710,7 +720,8 @@ compares with its own clock, is set from `DateTime.UtcNow` until `Game` gets the
    only) → `TrustWarManager` → `ChatManager` → `FriendManager` (with `FriendsTask`) →
    `AdminMessageManager`, `CrashReportManager` → `AdminManager` →
    `UsernameRequestManager` and the Discord classes last. Discord consumes nearly
-   everything and nothing but the game family and `DiscordLogAppender` consumes it; the
+   everything and nothing but the game family (with `GameReports`) and `DiscordLogAppender`
+   consumes it; the
    appender is created by log4net and keeps a static hook. `ChatManager`'s bots (`Confirm`,
    `Maps`, `Tournament`) take its bots' side, `IChatBotPlatform`, from the container
    already.
@@ -735,15 +746,19 @@ creates the games and passes each the services it uses; `CreatePvpGame` leaves
 `IGameRegistry`. `PracticeGame` and `TutorialGame` become parameters of one solo game;
 `PracticeManager`, `TutorialManager` and `SoloGame.Start` fold into a `SoloGameLauncher`
 service that uses the factory. The Elo update subscribes to the game's end instead of
-being called by it; `MatchFinalizer` (4b) gets its services from the factory. To keep
+being called by it, so the finalizer stops taking `IMatchmakingManager` (check then that no
+`OnGameFinished` handler needs Elo updated first). The factory passes `MatchFinalizer` its
+services (the match history DAO, the reports, the clock), which `Game`'s constructor builds
+from statics until then; `IFinalizationHost` itself is unchanged by 3d. To keep
 working: practice and tutorial games call `DB.Get()` while their base constructor runs, and
 `CustomGame`'s constructor reaches the group registry, a DAO and the notifier, and calls a
 virtual send method.
 
 Without subclassing, tests reach a game once the setters of `GameInfo`, `TeamInfo`,
 `Map`, `GameSummary`, `StopTime` and `GameSubType`, and `OnStatusUpdate` and
-`CancelMatch`, are `protected internal`; the test subclasses override nothing but the
-game-end test's hooks.
+`CancelMatch`, are `protected internal`; the test subclasses override nothing but
+`LogDodge` (until 4c's cancellation policy), and give their finalizer fakes through
+`Game.Finalizer` until the factory takes them.
 
 **3e. Hosts.** API controllers become classes with injected dependencies
 (`AdminController` split by area: players, games, servers, moderation). The remaining
@@ -769,29 +784,25 @@ Scope notes:
 - Pure rule classes (`CharacterRules`, `InviteRules.ResolveInvitee`, `ProtocolPatcher`,
   `AccoladeUtils`) stay static.
 
-### Stage 4b–4d — Rest of the `Game` split
+### Stage 4c–4d — Rest of the `Game` split
 
-Each component reaches its game through a narrow host interface, as `DraftController` does
-through `IDraftHost`. Cleanest cut first.
+Each component reaches its game through a narrow host interface, as `DraftController` and
+`MatchFinalizer` do through `IDraftHost` and `IFinalizationHost`. Cleanest cut first.
 
-- **4b. `MatchFinalizer`** (about 200 lines; next, E). `OnGameEnded`, `SendMatchResultsAfterGG`,
-  `FinalizeGame` and `SendReports` (history, Elo, accolades, TrustWar, stats, Discord,
-  delays) driven by a `FinalizationPolicy` (accolades on/off, stats on/off, GG delay) that
-  each subclass supplies, replacing the virtual hooks. Waits on the `TimeProvider`. Handles
-  a game that was cancelled or never assembled, raises `OnGameFinished` once per end
-  (`HasBegun`), and terminates the game whatever throws; the reports run apart from it.
-  `IGameRegistry.StopAllGames` is a third way a game ends and goes through it too. Do not
-  hang it on `Terminate`: `CustomGame` calls `Terminate` to unlist itself when it starts.
-  `GameEndedTest` moves onto it and loses its `PvpGame` subclass hooks.
 - **4c. `MatchCancellation`** (about 165 lines). `CancelMatch`, the connectivity checks,
   dodge logging (a cancellation policy: off for solo and custom games; the
-  `DodgeReported` flag is redundant). Decide first:
+  `DodgeReported` flag is redundant). It ends the match through
+  `MatchFinalizer.EndCancelled`, as `CancelMatch` does, and gets there whatever throws
+  (B9). Decide first:
   - who owns the lock that guards `PenalizedPlayers`. Today it is the game object,
     locked by both `CancelMatch` and the penalty manager (B5). Recommended: the penalty
     state becomes an object of its own, held by the game, with its own lock, and the
-    penalty manager raises its events after releasing it (rule F);
+    penalty manager raises its events after releasing it (rule F). The finalizer then
+    takes the penalty manager and hands it that state and the match facts (`MatchStarted`,
+    `HasResult`, `EndedNaturally`), and `IFinalizationHost.PardonQueuePenalties` goes;
   - queue priority compensation runs on cancellation and on an ending without a result,
-    so it is a small component both 4b and 4c call, not part of either.
+    so it is a small component both `MatchCancellation` and the finalizer call, not part of
+    either; `IFinalizationHost.GrantQueuePriorityToInnocents` goes.
 - **4d. Roster and character selection**, last, because the cut is the least clean:
   - `PvpRosterBuilder`: `FillTeam`, `AddBot`, controlling-player resolution. Only
     `PvpGame` uses it. It is not pure (it looks connections up and cancels the match when
@@ -809,7 +820,8 @@ through `IDraftHost`. Cleanest cut first.
 - What stays in `Game` (about 600 lines): server binding and bridge events, roster
   queries, status, game info building and sending, reconnection.
 - Not solved by the split: nothing serializes a game's state across threads (B5). Decide
-  with 4c whether a game gets one lock or a queue of its own.
+  with 4c whether a game gets one lock or a queue of its own, and with it whether the match
+  history save and the Elo update can leave the bridge receive loop (B5).
 - The start flows (`PvpGame.StartGameAsync`, `CustomGame.StartCustomGameAsync`,
   `SoloGame.Launch`) stay in the subclasses and read as scripts over the components.
 
@@ -941,3 +953,15 @@ a per-test graph:
   sub type filtering): the player is not online yet.
 - A closing socket is a disconnected player: the game reacts to it however the player
   reconnects, and the session ends only for the connection that holds it (doc 03).
+- A component cut out of `Game` (`DraftController`, `MatchFinalizer`) reaches its game
+  through a host interface that `Game` implements, explicitly where it has no public member
+  of its own for it. A member that is there only because another service still takes the
+  `Game` itself is a host callback, and the interface's comment says which step removes it
+  (`IFinalizationHost`: 4c). `Game` builds the component, with its services from the statics
+  until 3d; a test's game gives it fakes (`Game.Finalizer`, set in the test game's
+  constructor).
+- What differs between the ends of kinds of games is data, not overrides: each subclass
+  passes a `FinalizationPolicy` to `Game`'s constructor. The `OnGameFinished` event and its
+  guard (once, not before the game has begun) stay on `Game`; the finalizer decides when it
+  is raised. The end is not hung on `Terminate`: `CustomGame` calls `Terminate` to unlist
+  itself when it starts.
