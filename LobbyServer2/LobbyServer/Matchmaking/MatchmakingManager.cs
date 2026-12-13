@@ -85,8 +85,8 @@ namespace CentralServer.LobbyServer.Matchmaking
                 DB.Get().MatchHistoryDao,
                 TimeProvider.System);
 
-        // --- Static forwarders, for callers that are not converted yet: Game, GameModeManager, DiscordBotWrapper,
-        // StatusController, AdminController, CentralServer, MatchmakingTask ---
+        // --- Static forwarders, for callers that are not converted yet: GameModeManager, DiscordBotWrapper,
+        // AdminController ---
 
         public static MatchmakingQueue GetQueue(GameType gameType) => Instance.GetQueueCore(gameType);
 
@@ -102,8 +102,6 @@ namespace CentralServer.LobbyServer.Matchmaking
                 Instance._enabled = value;
             }
         }
-
-        public static void OnGameEnded(LobbyGameInfo gameInfo, LobbyGameSummary gameSummary, GameSubType gameSubType, List<MatchPlayerData> players) => Instance.OnGameEndedCore(gameInfo, gameSummary, gameSubType, players);
 
         // --- Explicit implementations of the forwarded members ---
 
