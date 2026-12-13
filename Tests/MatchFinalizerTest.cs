@@ -264,7 +264,7 @@ public class MatchFinalizerTest : EvosTest
     [Fact]
     public void End_PardonFails_GameStillTerminated()
     {
-        _game.PardonFailure = new InvalidOperationException("pardon audit failed");
+        _game.Failures["pardon"] = new InvalidOperationException("pardon audit failed");
 
         Finalizer(NoGGWindow).End(Summary(GameResult.TeamAWon));
         PassShutdownWait(1);
@@ -272,6 +272,35 @@ public class MatchFinalizerTest : EvosTest
         Assert.Equal(
             [Results, Results, "history", "elo", "event", "pardon", "reports", "game info", "terminate"],
             _game.Steps);
+    }
+
+    // As when granting the credit looks an account up in a database that is down: the summary, the event, the pardons and
+    // the rest of the end still follow
+    [Fact]
+    public void End_QueuePriorityFails_RestOfTheEndStillRuns()
+    {
+        LobbyGameSummary summary = Summary(GameResult.TieGame);
+        _game.Failures["queue priority"] = new InvalidOperationException("database is down");
+
+        Finalizer(NoGGWindow).End(summary);
+        PassShutdownWait(1);
+
+        Assert.Same(summary, _game.GameSummary);
+        Assert.Equal(GameStatus.Stopped, _game.GameInfo!.GameStatus);
+        Assert.Equal(
+            ["queue priority", Results, Results, "history", "elo", "event", "pardon", "reports", "game info", "terminate"],
+            _game.Steps);
+    }
+
+    // The game is terminated even if the players can't be sent the stopped game
+    [Fact]
+    public void End_GameInfoFails_GameStillTerminated()
+    {
+        _game.Failures["game info"] = new InvalidOperationException("socket closed");
+
+        Finalizer().End(null);
+
+        Assert.Equal(["queue priority", "elo", "event", "pardon", "game info", "terminate"], _game.Steps);
     }
 
     // A player's connection that throws on the results is logged, and the game still ends

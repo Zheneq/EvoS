@@ -43,7 +43,14 @@ public class MatchFinalizer(
 
             if (gameInfo.GameResult is GameResult.NoResult or GameResult.TieGame)
             {
-                game.GrantQueuePriorityToInnocents();
+                try
+                {
+                    game.GrantQueuePriorityToInnocents();
+                }
+                catch (Exception e)
+                {
+                    log.Error($"Failed to grant queue priority to the players of {game.ProcessCode}", e);
+                }
             }
         }
 
@@ -212,7 +219,18 @@ public class MatchFinalizer(
             //Wait a bit so people can look at stuff but we do have to send it so server can restart
             await Task.Delay(LobbyConfiguration.GetServerShutdownTime(), timeProvider);
         }
-        game.SendGameInfoNotifications(); // sending GameStatus.Stopped to the client triggers leaving the game
+
+        try
+        {
+            game.SendGameInfoNotifications(); // sending GameStatus.Stopped to the client triggers leaving the game
+        }
+        catch (Exception e)
+        {
+            log.Error($"Failed to send the stopped game {game.ProcessCode} to its players", e);
+        }
+
+        // Whatever failed before. A game left registered also leaves the lobby's wait for the games to end (LobbyShutdown)
+        // waiting, if it was the last: the wait checks again when a game is unregistered.
         game.Terminate();
     }
 }

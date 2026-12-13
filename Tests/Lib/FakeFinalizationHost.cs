@@ -37,8 +37,9 @@ public class FakeFinalizationHost : IFinalizationHost
     // Runs where the game raises OnGameFinished, after the step is recorded
     public Action? OnGameFinished { get; set; }
 
-    // Thrown where the game pardons its leavers, after the step is recorded
-    public Exception? PardonFailure { get; set; }
+    // Thrown where the game takes the step of that name ("queue priority", "pardon", "game info"), after the step is
+    // recorded
+    public Dictionary<string, Exception> Failures { get; } = [];
 
     public List<string> Steps
     {
@@ -78,18 +79,20 @@ public class FakeFinalizationHost : IFinalizationHost
         OnGameFinished?.Invoke();
     }
 
-    public void SendGameInfoNotifications() => Step("game info");
+    public void SendGameInfoNotifications() => Take("game info");
 
     public void Terminate() => Step("terminate");
 
-    public void GrantQueuePriorityToInnocents() => Step("queue priority");
+    public void GrantQueuePriorityToInnocents() => Take("queue priority");
 
-    public void PardonQueuePenalties()
+    public void PardonQueuePenalties() => Take("pardon");
+
+    private void Take(string step)
     {
-        Step("pardon");
-        if (PardonFailure is not null)
+        Step(step);
+        if (Failures.TryGetValue(step, out Exception? failure))
         {
-            throw PardonFailure;
+            throw failure;
         }
     }
 }
