@@ -20,7 +20,7 @@ remaining steps (section E).
 | 2 – `IClientNotifier` | Done | — |
 | 3 – De-static the managers | 3a, 3b; 3c items 1–5: one composition root (`LobbyServices`), no cycles between the converted managers, modules and `LobbyServerProtocol` use injected interfaces only for them, nothing outside `LobbyServer/Session` has `LobbyServerProtocol` in a signature | The callers of the converted managers' static forwarders and of `ClientNotifier.Get()`, and the statics left inside converted classes (B1); 3c items 6–8; 3d–3f |
 | 4 – Split `Game` | 4a: the draft is a `DraftController` behind `IDraftHost`; 4b: the end of the game is a `MatchFinalizer` behind `IFinalizationHost` | 4c, 4d |
-| 5 – Hygiene | `PatchAccountData` writes only on change | Everything else; the sub type catalog is pulled forward (E) |
+| 5 – Hygiene | `PatchAccountData` writes only on change; the sub type catalog, pulled forward (E): the sub types and the matchmaking config are reloaded when their files change, and a match keeps the ones it was made with | Everything else |
 | 6 – Scenario tests | Not started | Everything; after 3f |
 | `tournaments` (decision 8) | A separate branch, frozen on master's `506d750` and ported to master by parts (`docs/tournaments-branch-review.md`). On master: the admin controls for blocks (P1), the lobby-ready signal (P2), match events run from the admin panel (P3a; doc 05, "Match events"), the service API with its tokens and read-only routes (P4; doc 09, "Service API"), webhooks to the tokens' receivers (P5), match events in the service API with their webhooks (P3c), confirmation prompts from the admin panel (P6a; doc 06, "Confirmation prompts") and in the service API with their webhook (P6b), map pick/ban sessions from the admin panel (P7a; doc 06, "Map pick/ban") and in the service API with their webhooks (P7b), and tournament registration through the `Tournament` chat bot, whose commands go to the tournament's service as calls to its webhook (P8; doc 06, "Tournament registration"), with the plumbing they use (`MatchParameters`, `Game.OnGameFinished`, `GameTypeAvailabilityManager`, `ISessionRegistry.OnSessionReady`). `OnSessionStarted` has no listener on master. Reconnecting into an event's match needs nothing of its own (P3b, closed; doc 05, "Match events") | Delete the branch and its backups: every part is on master. Play an event's match with a real client, a reconnect into it included |
 
@@ -37,8 +37,9 @@ run against a real connection's callbacks (doc 11).
 Seven managers are instance classes behind interfaces, registered in DI and built from
 constructor parameters: `SessionManager`, `GroupManager`, `ServerManager`, `GameManager`,
 `MatchmakingManager`, `QueuePenaltyManager`, `QueuePriorityManager`, plus the client
-notifier. `GameTypeAvailabilityManager` and `GameServerKeyManager` are container singletons
-with no static `Instance`. Modules and `LobbyServerProtocol` reach them through injected
+notifier. `GameTypeAvailabilityManager`, `SubTypeCatalog` and `GameServerKeyManager` are
+container singletons with no static `Instance`. Modules and `LobbyServerProtocol` reach them
+through injected
 interfaces. Each of the seven still keeps a static `Instance` and static forwarders for the
 callers that are not converted, and `ClientNotifier.Get()` hands the notifier out the same
 way. The callers outside the tests, by the step that converts them:
@@ -46,7 +47,6 @@ way. The callers outside the tests, by the step that converts them:
 - the `Game` family (`Game`, `CustomGame`, `SoloGame`): 3d; `CustomGameManager`: 3c item 6;
 - unconverted managers (the Discord classes, `ChatManager`, `FriendManager` with
   `FriendsTask`, `TrustWarManager`, `AdminManager`, `CrashReportManager`): 3c item 7;
-  `GameModeManager`: the sub type catalog;
 - hosts (`AdminController`, and `StatusController` for the `Player.Of` overload
   `AdminController` uses): 3e;
 - static helpers, which converted classes call: `InviteRules` (session lookup),
@@ -103,9 +103,9 @@ hidden dependencies, initialization-order fragility.
   (start scripts; `CustomGame` also has a lobby phase before the start, its own roster
   building and its own selection rules); `PracticeGame` and `TutorialGame` hold data only.
   Team assembly (`FillTeam`, `AddBot`) is used by `PvpGame` alone.
-- `MatchmakingQueue`: queue bookkeeping + sub-type mask algebra + sub type and config
-  loading with the asymmetric sub type validation (the part that grows) + match scoring
-  orchestration + client notification composition. Its long constructor parameter list is
+- `MatchmakingQueue`: queue bookkeeping + sub-type mask algebra + the asymmetric sub types'
+  shared pool + match scoring orchestration + client notification composition. Its long
+  constructor parameter list is
   deliberately not hidden behind a parameter object: the split is the fix.
 - `AdminController` (static), which the admin panel rework made large.
 - Growing: `GameLifecycleModule` (custom game invites are a good part of it, 3c item 6)
@@ -220,15 +220,16 @@ made with. Fix: hand out copies only, or give the server side read-only types of
 
 ### B7. Config sprawl
 
-Five formats/loaders, only one hot-reloadable, all static, all CWD-relative (doc 10).
-`GameModeManager` re-reads `Custom.json` on every `GetCustomGameTypeAvailability` call
-(i.e. every login) and passes `Bans` through a static `LocalizedNameToBans` side
-dictionary because the field is not serialized. The matchmaking queues reload the sub type
-files and `PvP.json` on every tick, and `GameModeManager` reads the sub types back from the
-queues (`MatchmakingManager.GetQueue`).
+Five formats/loaders with different reload semantics, all CWD-relative (doc 10). Two
+reload when their files change, on `IConfigFiles`: `ReloadableConfig` (`discordBot.yaml`)
+and the sub type catalog (the sub type files and `PvP.json`). `proxy.yaml` is reloaded on an
+admin's request, and the rest is read once. All but the catalog are read through static
+getters.
 
 ### B8. Smaller items
 
+- A sub type added while the lobby runs has no `PredictedChances` series until its first
+  observation; the queue publishes the series at zero only for the sub types it starts with.
 - `LobbyServerProtocol.SendImpl` looks up the session in the registry on every outgoing
   message to get the protocol version for `ProtocolPatcher`; the connection should hold it.
 - `HandleClose` does cleanup for three subsystems inline (game, custom game invites,
@@ -311,13 +312,20 @@ behaviour now, in docs 03–07); git history keeps the entry.
 - **A player who is kicked, leaves or accepts an invite while their group is queued is
   not told the queue was left**: the cleared assignment goes to the group's current
   members, and nothing is sent for a solo group that was disbanded.
-- **A queue size scrape can race a sub type reload**: the callback reads the number of
-  sub types and then indexes while the tick swaps the list. The exception is swallowed.
-  The list does not need a config edit to shrink: a load of `AsymmetricPvP.json` that
-  fails, as one can while the file is being saved, leaves out every asymmetric sub type
-  for that tick (`LoadAsymmetricSubTypesForGameType` returns no entries). Other threads
-  can mix two loads the same way: `FilterSubTypeMaskForEligibility` takes the list once
-  but reads the descriptors anew for each sub type. Fix: the sub type catalog (E).
+- **A queued group's sub types are not filtered again when the sub types change** (minor).
+  A group's mask is filtered when it is set (`FilterSubTypeMask`): a group of two or more
+  loses the sub types with `NotAllowedForGroups` (every asymmetric one has it), and a group
+  whose leader is below VIP the asymmetric ones. A sub type update unqueues only the groups
+  queued for a bit whose sub type it renamed, moved or removed
+  (`UnqueueGroupsOfChangedSubTypes`). A group queued for a sub type that keeps its name and
+  place but becomes `NotAllowedForGroups` (or asymmetric) stays queued for it, and can be
+  matched there, until its mask is filtered again: while it is queued, only when its leader
+  changes the selection (`SetGameSubTypeRequest`); every other path takes it out of the
+  queue first. The server checks nothing else when a group queues (requirements and group
+  sizes are the client's to check; `AddGroup` has a TODO for the requirements), so there is
+  nothing else to check again. Fix: on `SubTypeCatalog.Changed`, filter the queued groups'
+  masks again (`UpdateSelectedSubTypes`) and unqueue a group whose mask changed, as for a
+  renamed sub type.
 - **`Elo.OnGameEnded` throws when an account is on both teams of the summary** (minor; the
   current game server never reports that: hc reports a player's proxies and bots under the
   player's team). Each team is deduplicated by account on its own, and the confidence
@@ -325,13 +333,6 @@ behaviour now, in docs 03–07); git history keeps the entry.
   the second entry: the confidence of the players up to the duplicate is updated and
   nobody's Elo changes (the exception is logged by the game's `MatchFinalizer`). Fix: deduplicate
   across both teams and log the duplicate.
-- **A list in the matchmaking config adds to the defaults instead of replacing them** (no
-  config sets one today). Json.NET fills a list the class already creates
-  (`ObjectCreationHandling.Auto`), so `EloConfidenceFactor: [1, 0.8, 0.6]` in `PvP.json`
-  gives `[1, 0.75, 0.5, 1, 0.8, 0.6]`, and `EloConfidenceUpgrade: [5, 15]` gives
-  `[10, 25, 5, 15]`, two more levels to upgrade to; a configured `EloConfidenceRetention`
-  would decay by up to five levels instead of two. Fix: `ObjectCreationHandling.Replace` on
-  the serializer in `ReloadMatchmakingConfig` (or on the three lists).
 - **Matchmaking can stay paused after a shutdown is called off** (minor). `WaitForGamesToEnd`
   pauses matchmaking and custom games, and `None` resumes them only when the state it
   replaces is `WaitForGamesToEnd`. An admin who switches the wait to
@@ -394,7 +395,7 @@ refuses while a player of the event is in a game).
   for a player who is not in a group (the queue status does not set it; `IsClickable` reads
   `m_isVisible`, not whether it shows), so Solo gets selected. The queue status carries a Solo
   entry with nothing to play so that the client does not throw on it
-  (`GameModeManager.GetSoloGameTypeAvailability`). Once the block is lifted, Solo stays
+  (`GameTypeAvailabilityManager.GetSoloGameTypeAvailability`). Once the block is lifted, Solo stays
   selected: the menu moves only off a button that turns grey. Readying up then makes the
   client send `CreateGameRequest` for Solo with no sub types (`AppState_GroupCharacterSelect.CreateGame`).
   The lobby takes it for a custom game (`HandleCreateCustomGameRequest`), whose constructor
@@ -442,7 +443,7 @@ See doc 05, "Match events".
   smaller teams, team B's slots draft in team A's turns, a turn at a position past the
   roster waits its full timeout for nobody, and a ban turn there throws, which cancels the
   match; with larger ones, the slots past a team's fourth never draft. Fix: refuse a draft
-  sub type with other team sizes, when the config is loaded and in
+  sub type with other team sizes, when the config is loaded (`SubTypeLoader`) and in
   `CustomGame.UpdateGameInfo`.
 - **A custom game's player cannot rejoin it** (major for custom games).
   `Game.ReconnectPlayer` requires the player's `MatchPlayerData` (`Players`), which only
@@ -598,7 +599,7 @@ See doc 09, "Service API".
   `DraftController` behind `IDraftHost`; `MatchFinalizer` behind `IFinalizationHost`, with a
   `FinalizationPolicy` per kind of game instead of virtual hooks.
 - DAO interface / impl / cached-decorator / in-memory structure; `PeriodicService`,
-  `ReloadableConfig`.
+  `ReloadableConfig` and `SubTypeCatalog` on `IConfigFiles`.
 
 ## D. How the features fit
 
@@ -609,7 +610,7 @@ Only features with a follow-up left.
 | Practice, Tutorial (`SoloGame`) | `Game` subclass + static `PracticeManager`/`TutorialManager` + static `SoloGame.Start` | Reuses lifecycle well; exposes that base `Game` carries PvP-only behavior | Stage 4 (composition), 3d (a `SoloGameLauncher` replaces the static managers) |
 | Custom game invites | `CustomGameInvites` + handlers in `GameLifecycleModule` | Good | Own module once `CustomGameManager` is an instance (3c item 6) |
 | Queue requirements, `ProtocolPatcher` | Framework types + patch step in `SendImpl` | Good | B8 (cache protocol version) |
-| Asymmetric sub types, Elo per role | `AsymmetricSubType`, `MatchmakingQueue`, `GameModeManager`, `Elo`, `MatchEntry.SubType` | OK; grew `MatchmakingQueue` and the end of the game | The sub type catalog (E) |
+| Asymmetric sub types, Elo per role | `AsymmetricSubType`, `SubTypeLoader` (validation), `MatchmakingQueue` (the shared pool), `Elo`, `MatchEntry.SubType` | OK; the queue computes the pool twice (`GetAndConvertQueuedGroups`, `GetEffectiveQueuedGroups`, kept in sync by hand) | Stage 5 (the rest of `MatchmakingQueue`) |
 | Queue penalties (leave time, pardons) | `QueuePenaltyManager` (an instance), state on `Game.PenalizedPlayers` | Well tested through `TestGame`; state lives in the wrong class | Stage 4c |
 | Admin panel | `AdminController` | Works; one large static class | Split by area when controllers move to DI (3e) |
 | Match events | `MatchEventManager` and `MatchEventWebhooks` (container singletons), `MatchEventController`, `ServiceApiEventController`, the admin page's Events | Good; in memory only, as blocks are (decided); the manager raises the ends of matches and events, and the service API's webhooks listen | Persisting events and blocks later (`docs/tournaments-branch-review.md`) |
@@ -663,20 +664,11 @@ Decisions (2026-11-13 to 2026-11-16):
 Order (revised 2026-12-03). Every step is one reviewable change with no behavior change
 unless stated.
 
-1. **Sub type catalog** (moved from Stage 5 and 3c item 8). Per game type, an immutable
-   snapshot of the sub types, their asymmetric descriptors and the matchmaking config,
-   built and validated by a loader (the asymmetric checks of
-   `MatchmakingQueue.RegisterAsymmetricSubType`) and swapped as a whole each tick. The
-   queue, `GameModeManager`, `CharacterRules` and `LoginModule` read the snapshot instead of
-   the queue. It fixes the scrape race and the config lists (B9), cuts the `GameModeManager`
-   ↔ Matchmaking cycle, and takes about 200 lines out of `MatchmakingQueue`. Optionally, the
-   queue can then build the matchmakers a new sub type needs instead of skipping it until a
-   restart.
-2. **3c items 6–8** (leaves first).
-3. **3d**, the game factory.
-4. **4c, 4d**, the rest of `Game`.
-5. **3e** (hosts), then **3f** (delete the shims).
-6. **Stage 6** (scenario tests), then the rest of **Stage 5**.
+1. **3c items 6–8** (leaves first).
+2. **3d**, the game factory.
+3. **4c, 4d**, the rest of `Game`.
+4. **3e** (hosts), then **3f** (delete the shims).
+5. **Stage 6** (scenario tests), then the rest of **Stage 5**.
 
 ### Stage 3 — Finish dependency injection
 
@@ -699,7 +691,6 @@ this diagram forbids and that are not cut yet:
 | Cycle | Today | Cut |
 |-------|-------|-----|
 | Matchmaking ↔ Game | the game's `MatchFinalizer` → `IMatchmakingManager.OnGameEnded` (the Elo update); matchmaking creates the game through `IGameRegistry.CreatePvpGame` | 3d: matchmaking subscribes to `Game.OnGameFinished` (or the registry's event); `CreatePvpGame` moves to the factory |
-| `GameModeManager` ↔ Matchmaking | `MatchmakingQueue` loads sub types through `GameModeManager`, which reads them back through `MatchmakingManager.GetQueue` | The sub type catalog (E) |
 | Discord ↔ `UsernameRequestManager` | each calls the other; Discord also subscribes to static events of `AdminController` and `CrashReportManager` | 3c item 7 |
 
 **3a. Composition root** and **3b. Break the cycles**: done. `LobbyServices.AddLobbyServices`
@@ -741,8 +732,7 @@ system clock until 3d.
    the connection), `LobbyServerUtils.IsVanilla` (onto the session registry),
    `LobbyServerUtils.FormatMatchmakingGroups` (`GroupManager.GetGroupMembers`, for member
    handles in a `Matchmaker` log line; `Matchmaker` has no group registry),
-   `ProxyPatcher` (`FindServerByAddress`). `GameModeManager`'s use of
-   `MatchmakingManager.GetQueue` goes with the sub type catalog.
+   `ProxyPatcher` (`FindServerByAddress`).
 
 When moving a caller from a static forwarder to the interface, check the return type:
 the static `SessionManager.GetOnlinePlayers` returns a `HashSet` copy and the interface
@@ -791,7 +781,8 @@ Scope notes:
 - `DB.Get()`: a class converted in 3c/3d takes the DAOs it uses through its constructor.
   Static helpers that remain static (`LobbyServerUtils.GetHandle` and the like) keep
   calling `DB.Get()` until Stage 5.
-- Static configuration getters stay until Stage 5, but for the sub type catalog.
+- Static configuration getters stay until Stage 5. The sub types and the matchmaking
+  config are the exception: they come from the injected `SubTypeCatalog`.
 - Pure rule classes (`CharacterRules`, `InviteRules.ResolveInvitee`, `ProtocolPatcher`,
   `AccoladeUtils`) stay static.
 
@@ -843,9 +834,11 @@ Each component reaches its game through a narrow host interface, as `DraftContro
 - `TimeProvider` in the remaining time-dependent code (session expiry, start-flow delays);
   replace `async void`.
 - One concurrency idiom per structure; document the `SessionManager` invariant.
-- Configs: make `Bans` a real field of the server-side sub type model, migrate loaders onto
-  `ReloadableConfig`, inject config objects (the sub types and matchmaking config go first,
-  as the catalog, E).
+- Configs: move the other loaders onto `IConfigFiles` (`ReloadableConfig` for one file, or a
+  catalog of their own) and inject them, as the sub type catalog is. Server-side sub type
+  types of their own would make the snapshots immutable (B6) and could hold `Bans`, which
+  `SubTypeLoader` reads from the files apart, as the client's `GameSubType` has no such field;
+  not a goal in itself.
 - Move misnamespaced Framework code to real homes; align folder/project/namespace names
   (`LobbyServer2` → `CentralServer`, `Gamemode` → `GameMode`); delete dead code.
 - `PatchAccountData` → versioned migrations.
@@ -873,7 +866,8 @@ a per-test graph:
   finalization and in `ServerManager.DisconnectServer`; a way to await a game start,
   which the queue fires and forgets.
 - Per-test DAOs everywhere on the path, including `LobbyServerUtils.GetHandle`, and
-  configuration that a test can set (`LobbyConfiguration`, sub types).
+  configuration that a test can set (`LobbyConfiguration`; the sub types can be, through
+  the catalog's `IConfigFiles`).
 - A connection registry per graph instead of the static one in `WebSocketBehaviorBase`.
 - A server pool fake that can go into the container: `FakeServerPool` throws on
   `OnServerReconnected`, which `GameManager` subscribes to in its constructor.
@@ -955,9 +949,27 @@ a per-test graph:
   releasing it before the host starts the game; the group and penalty event handlers never
   take `_queueUpdateRunning`. A match's groups are taken from the queue all at once or not
   at all, under a lock every removal takes (`TryTakeGroups`).
-- Static on purpose in matchmaking: `MatchmakingQueue.SelectMap` (also used by `PvpGame`),
-  the Prometheus metric objects, sub type loading through `GameModeManager`
-  (configuration; the catalog replaces it).
+- Static on purpose in matchmaking: `MatchmakingQueue.SelectMap` (also used by `PvpGame`)
+  and the Prometheus metric objects.
+- The sub types are a `SubTypeSnapshot` per game type (PvP, Coop, Custom), each from its own
+  files, which `SubTypeCatalog` replaces whole when one of them changes; a change never
+  rebuilds another game type's. An operation reads one snapshot and keeps to it. A match
+  keeps the snapshot it was made with (`Game.SubTypeSnapshot`): its draft's bans and its Elo
+  update's config come from it however the files change during the match. A custom game
+  keeps the one it was created with. The pre-initialized `MatchmakingManager.Instance` has a
+  catalog of its own that does not watch the files, so only the container's reloads and
+  raises `Changed`.
+- A sub type update does not translate the queued groups' masks by name: the client keeps
+  its own bits for a solo player or a group's leader and would not follow. The update
+  unqueues only the groups queued for a bit whose sub type it renamed, moved or removed
+  (`SubTypeChange.ChangedBits`), and tells their members why; every online player gets the
+  new queue status (`QueueStatusUpdates`).
+- `SubTypeCatalog` raises `Changed` under its reload lock, an exception to F's notification
+  rule: nothing but a reload takes that lock, so a handler can read the catalog and take its
+  own locks, and the events come in the order of the snapshots.
+- Config files are read and watched through `IConfigFiles` (`ConfigFiles`: a watcher per
+  file, debounced, a locked file read again a few times), which `ReloadableConfig` and the
+  catalog share. Tests use `FakeConfigFiles`, which reports a change on the test's thread.
 - A promotion raises `OnMembersChanged` like a join or a leave, so a queued group leaves
   the queue when its leader changes.
 - A session's solo group is created without the join side effects (no notifications, no

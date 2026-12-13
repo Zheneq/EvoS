@@ -9,9 +9,9 @@ Elo, and apply queue penalties (dodging, leaving) and priorities.
 
 | Class | Location | Notes                                                                                                                                                                                                                                                                        |
 |-------|----------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `MatchmakingManager` | `Matchmaking/MatchmakingManager.cs` | Instance behind `IMatchmakingManager`: queue map (`Coop`, `PvP` active; Ranked/Custom commented out; Practice is a solo game, see doc 04), add/remove group, `StartGameAsync` and `StartGame` (through `IGameRegistry.CreatePvpGame`), global `Enabled` flag. Owns sub-type mask reconciliation (`UpdateSelectedSubTypes`: the leader's requested mask for the group's game type, kept by the group manager, filtered by what the group can queue for in that game type, into `GroupInfo.SubTypeMask`, outside the group lock; skipped while the leader is offline; the refresh after a change goes through the notifier). Takes the session and group registries, the penalty manager, the per-player blocks (`GameTypeAvailabilityManager`), the priority manager, the game registry, the server pool, the notifier, the account and match history DAOs and a `TimeProvider`; the priority manager, the server pool, the DAOs and the clock only to pass on to the queues it creates, for which it is the `IQueueHost`. Subscribes to `OnMembersChanged` (a group whose members or leader changed leaves the queue), `OnGameTypeChanged` (the group's sub types are filtered again), `QueueBlockApplied` and `GamesBlocked` (the blocked player's group leaves the queue). Static forwarders (`GetQueue`, `Enabled`) remain for `GameModeManager`, `DiscordBotWrapper` and `AdminController`; a game's `MatchFinalizer` updates Elo through `IMatchmakingManager.OnGameEnded` (doc 04) |
+| `MatchmakingManager` | `Matchmaking/MatchmakingManager.cs` | Instance behind `IMatchmakingManager`: queue map (`Coop`, `PvP` active; Ranked/Custom commented out; Practice is a solo game, see doc 04), add/remove group, `StartGameAsync` and `StartGame` (through `IGameRegistry.CreatePvpGame`), global `Enabled` flag. Owns sub-type mask reconciliation (`UpdateSelectedSubTypes`: the leader's requested mask for the group's game type, kept by the group manager, filtered by what the group can queue for in that game type, into `GroupInfo.SubTypeMask`, outside the group lock; skipped while the leader is offline; the refresh after a change goes through the notifier). Takes the session and group registries, the penalty manager, the per-player blocks (`GameTypeAvailabilityManager`), the sub type catalog, the priority manager, the game registry, the server pool, the notifier, the account and match history DAOs and a `TimeProvider`; the catalog, the priority manager, the server pool, the DAOs and the clock only to pass on to the queues it creates, for which it is the `IQueueHost`. Subscribes to `OnMembersChanged` (a group whose members or leader changed leaves the queue), `OnGameTypeChanged` (the group's sub types are filtered again), `QueueBlockApplied` and `GamesBlocked` (the blocked player's group leaves the queue), and the catalog's `Changed` (see [Sub types](#sub-types)). The static `Enabled` forwarder remains for `DiscordBotWrapper` and `AdminController`; a game's `MatchFinalizer` updates Elo through `IMatchmakingManager.OnGameEnded` (doc 04) |
 | `MatchmakingService` | `Matchmaking/MatchmakingService.cs` | Hosted `PeriodicService` calling `IMatchmakingManager.Update()` every 20 s (doc 01)                                                                                                                                                                                                               |
-| `MatchmakingQueue` | `Matchmaking/MatchmakingQueue.cs` | Per-game-type queue: queued groups w/ timestamps, sub-type mask handling, asymmetric sub-types (e.g. one player controlling 3 characters while others control one each), config hot-reload, match scoring across sub-types, queue-status notifications to clients. Built only by `MatchmakingManager` (internal constructor: game type, ranked flag, `IQueueHost`, group registry, server pool, priority manager, notifier, DAOs, `TimeProvider`). Static on purpose: `SelectMap` (also used by `PvpGame`), the Prometheus metrics, sub type loading through `GameModeManager`, configuration getters |
+| `MatchmakingQueue` | `Matchmaking/MatchmakingQueue.cs` | Per-game-type queue: queued groups w/ timestamps, sub-type mask handling, the asymmetric sub-types' shared pool (e.g. one player controlling 3 characters while others control one each), a matchmaker per sub type of its game type's current snapshot, match scoring across sub-types, queue-status notifications to clients. Built only by `MatchmakingManager` (internal constructor: game type, ranked flag, sub type catalog, `IQueueHost`, group registry, server pool, priority manager, notifier, DAOs, `TimeProvider`). Static on purpose: `SelectMap` (also used by `PvpGame`), the Prometheus metrics, configuration getters (the game server executable) |
 | `IQueueHost` | `Matchmaking/IQueueHost.cs` | Internal. What a queue needs from the manager that owns it: `Enabled`, `StartGameAsync`, `IsBlockedFromMatch` (blocked from games or queue-blocked, checked before a match is taken from the queue), `UpdateSelectedSubTypes`, `OnGroupLeftQueue`. Replaces the queue's calls to its parent's statics |
 | `Matchmaker` (abstract) | `Matchmaking/Matchmaker.cs` | Contract: `GetMatchesRanked(queuedGroups)` → scored matches; defines `MatchmakingGroup`, `Match`, `ScoredMatch`                                                                                                                                                              |
 | `MatchmakerBase` / `MatchmakerRanked` / `MatchmakerFifo` / `MatchmakerSingleGroup` | `Matchmaking/` | Strategies. `MatchmakerRanked` is Elo-balance-scored with many weighted criteria from `MatchmakingConfiguration`. **Each takes `AccountDao` via constructor** (the testable pattern; the queue passes its own), `MatchmakerRanked` also a config `Func` |
@@ -19,7 +19,9 @@ Elo, and apply queue penalties (dodging, leaving) and priorities.
 | `QueuePenaltyManager` | `Matchmaking/QueuePenaltyManager.cs` | Leave/dodge penalties and pardons (see [Queue penalties](#queue-penalties)), persisted in account admin component; raises `OnPenalty`/`OnPardon` for the Discord audit (`DiscordManager.Start` receives the container's instance) and `QueueBlockApplied`, on which `MatchmakingManager` removes the player's group from the queue. Instance behind `IQueuePenaltyManager` on an injected `TimeProvider`; static forwarders remain for `Game` and `AdminController` |
 | `QueuePriorityManager` | `Matchmaking/QueuePriorityManager.cs` | Priority windows (e.g. compensating players whose match was dodged). Instance behind `IQueuePriorityManager` on an injected `TimeProvider`; the static `GrantCredit` forwarder remains for `Game` |
 | `MatchEventManager` | `Event/MatchEventManager.cs` | Match events: two fixed teams playing unrated matches started by an admin or by external software through the service API (see [Match events](#match-events)). Container singleton; its model is in `Event/MatchEvent.cs` |
-| `MatchmakingConfiguration` / `MatchmakingConfigBundle` | `Matchmaking/` | Per-sub-type tunables loaded from `LobbyServer2/Config/Matchmaking/PvP.json` (hot-reloadable)                                                                                                                                                                                |
+| `MatchmakingConfiguration` / `MatchmakingConfigBundle` | `Matchmaking/` | Per-sub-type tunables loaded from `LobbyServer2/Config/Matchmaking/PvP.json`, part of the PvP sub type snapshot (reloaded with it) |
+| `SubTypeCatalog` / `SubTypeSnapshot` / `SubTypeLoader` | `GameMode/` | The sub types of each game type that has config files, with their asymmetric descriptors and matchmaking config, reloaded when the files change (see [Sub types](#sub-types)). The catalog is a container singleton |
+| `QueueStatusUpdates` | `GameMode/QueueStatusUpdates.cs` | Sends every online player a new queue status when a game type's sub types change. Container singleton |
 
 ## Flow
 
@@ -36,26 +38,15 @@ Elo, and apply queue penalties (dodging, leaving) and priorities.
    (doc 06).
 2. Every tick: `MatchmakingQueue.Update()` → `TryMatch`, only while the host is `Enabled`
    (otherwise the queue keeps its groups). The manager updates each queue on its own: one
-   that throws is logged and the others still run. A sub type without a matchmaker
-   (matchmakers are built with the queue; sub types are reloaded from the files every
-   tick, so one added while the server runs has none) is skipped with one error until a
-   restart:
+   that throws is logged and the others still run. A tick reads its game type's sub type
+   snapshot once (see [Sub types](#sub-types)); when it is not the one the matchmakers were
+   built from, the queue builds a new set first (they keep nothing between ticks), so a sub
+   type added while the lobby runs is matched like the others:
    - `GetAndConvertQueuedGroups` per sub-type (respecting each group's sub-type mask and
      asymmetric descriptors). The asymmetric sub types of a base share one pool (their groups
      plus the base's), matched by the first one in `AsymmetricPvP.json`; the others match
      nothing. An asymmetric sub type without a matchmaking config of its own (`PvP.json`)
-     has its base's (`GetConf`). `ReloadConfig` builds the sub types and descriptors aside and swaps them in,
-     so nothing of the previous tick's load decides this. An entry named like a sub type before it (its
-     base included) is ignored: `GetConf` would follow one named like its base to itself until the stack
-     overflowed, which takes the lobby down. So is one whose base is asymmetric (the game would start as
-     an advertised sub type, its players joining the pool as fillers), and one with the base and number of
-     characters of one before it (`FindAsymmetricDescriptor` and `Elo.UpdateConfidence` tell them apart by
-     nothing else). So are one with no name (or a null entry in the file, which would otherwise throw on every
-     tick), one whose base has bots (its matchmaker fills each team with players, and the game, started as the
-     base, would add the bots on top), one controlling fewer than 2 characters (with one, its games would be
-     recorded like a base filler's and the two would build each other's confidence) and one controlling more
-     than a team of the base holds (never matched). Such an entry is ignored on every load, as is one whose base
-     is not found, but each error is logged once until a restart. `MatchmakerRanked` seeds each
+     has its base's (`SubTypeSnapshot.GetConf`). `MatchmakerRanked` seeds each
      pooled player's Elo under the key they are rated by, their own sub type's, if the
      account has none: any sub type's from the game type's (`PvP`, the Elo from before each
      sub type had its own, 2026-07-09), and an asymmetric one from the base sub type's, or
@@ -106,6 +97,63 @@ Elo, and apply queue penalties (dodging, leaving) and priorities.
    global Elo lock on the game server's bridge receive loop, so a slow one holds up other
    games' Elo updates (not their results, doc 04). The cached DAO passes it to the database:
    its cache holds only the latest 100.
+
+## Sub types
+
+A game type's sub types are what its players choose from: the queues' (PvP, Coop) and the
+custom games' (Custom). Each game type that has config files has a `SubTypeSnapshot`, built
+from them by `SubTypeLoader` and held by `SubTypeCatalog` (`LobbyServer/GameMode`, a container
+singleton):
+
+| Game type | Files (under `Config/`) |
+|-----------|-------------------------|
+| PvP | `GameSubTypes/DeathMatch.json`, `GameSubTypes/AsymmetricPvP.json`, `Matchmaking/PvP.json` |
+| Coop | `GameSubTypes/Coop.json` |
+| Custom | `GameSubTypes/Custom.json` |
+
+A snapshot holds the sub types in their order (a group's mask has a bit per index), the
+asymmetric sub types' descriptors, which sub types have draft bans (`HasBans`: `Bans` in the
+file, which the client's `GameSubType` has no field for) and the matchmaking config
+(`GetConf`: a sub type's own, an asymmetric one's base's if it has none, or the defaults). A
+game type's sub types file must be there; `AsymmetricPvP.json` and `PvP.json` may be missing,
+which is logged as an error and taken for no asymmetric sub types and the default config. A load
+throws for a sub types file that is missing, a file that cannot be read or parsed, and two sub
+types of one name; at startup, that stops the lobby.
+
+The asymmetric sub types come after the base ones, each a copy of its base (`AsymmetricSubType.cs`).
+An entry named like a sub type before it (its base included) is ignored: `GetConf` would follow
+one named like its base to itself until the stack overflowed, which takes the lobby down. So is
+one whose base is asymmetric (the game would start as an advertised sub type, its players joining
+the pool as fillers), and one with the base and number of characters of one before it
+(`FindAsymmetricDescriptor` and `Elo.UpdateConfidence` tell them apart by nothing else). So are
+one with no name (or a null entry in the file), one whose base has bots (its matchmaker fills each
+team with players, and the game, started as the base, would add the bots on top), one controlling
+fewer than 2 characters (with one, its games would be recorded like a base filler's and the two
+would build each other's confidence) and one controlling more than a team of the base holds (never
+matched). Such an entry is left out, as is one whose base is not found, and logged as an error on
+each load.
+
+The catalog watches each game type's files (`IConfigFiles`, doc 10) and loads the game type again
+when one of them changes, replacing its snapshot whole; a change to one game type's files never
+rebuilds another's. A reload that fails is logged and keeps the previous snapshot. A reload that
+succeeds raises `Changed` with the old and the new snapshot, one reload at a time:
+
+- every online player gets a new queue status (`QueueStatusUpdates`); the client takes one at
+  any time and redraws character select;
+- the groups queued with a bit whose sub type was renamed, moved or removed
+  (`SubTypeChange.ChangedBits`) leave the queue, and their members are asked by system message
+  to check their selection and queue again (`MatchmakingManager.UnqueueGroupsOfChangedSubTypes`).
+  Masks are not translated by name: the client keeps its own bits for a solo player or a group's
+  leader. A change that keeps every sub type at its index unqueues nobody: a sub type's contents
+  edited, or one added after all the others (in PvP, a base sub type added to `DeathMatch.json`
+  moves the asymmetric ones after it). The queued groups' masks are not filtered again (doc 12,
+  B9).
+
+Each operation reads one snapshot and keeps to it. A match keeps the snapshot it was made with
+(`Game.SubTypeSnapshot`, passed to `StartGameAsync` by the queue or a match event): its draft's
+bans come from it, and so does its Elo update's config (`MatchFinalizer` passes it to
+`OnGameEnded`). A match event keeps the PvP snapshot from its creation, and a custom game the
+Custom one from its own. Snapshots are immutable by convention only (doc 12, B6).
 
 ## Waiting time in ranked scoring
 
@@ -197,7 +245,8 @@ shuffled teams, and another caller can start a match directly. `IMatchmakingMana
 starts one the same way without waiting for it: it returns the game once the game has taken the
 players in (the start runs on the caller's thread up to its first wait, the draft or the loadout
 selection), called off (`Game.IsCancelled`) if it could not start, for a player who is offline
-for one, and null if no game server is free. The match events (`MatchEventManager`) start their
+for one, and null if no game server is free. Both take the sub type snapshot the match is made
+with, which the game keeps (see [Sub types](#sub-types)). The match events (`MatchEventManager`) start their
 matches with it. A direct call keeps the order of the teams it gives, and the characters in each
 `MatchPlayerData.SelectedCharacters` are played (doc 04). The optional `MatchParameters` say how
 such a match differs: `SkipEloUpdate` (the result changes no one's Elo or Elo confidence, doc 04;
@@ -206,14 +255,14 @@ the match is recorded in the match history as an unrated game of its sub type,
 rated games either), `SkipQueuePenalties` (leaving the match is not penalized nor logged as a
 dodge, see "Queue penalties") and `PreselectedMap` (played instead of a map from the sub type's pool; the
 caller validates it, `PvpGame` only warns when it is not in the pool). `IQueueHost` has no
-parameters: a queue match always uses the defaults. `MatchmakingQueue.FindAsymmetricDescriptor`
+parameters: a queue match always uses the defaults. `SubTypeSnapshot.FindAsymmetricDescriptor`
 finds the asymmetric sub type for a base sub type and a character count, for a caller that
 assigns asymmetric sub types itself.
 
 ## Per-player blocks
 
 `GameTypeAvailabilityManager` (`LobbyServer/GameMode`, a container singleton on an
-`IClientNotifier`) keeps blocks per player: each from a source (a match event, an admin)
+`IClientNotifier` and the sub type catalog, whose sub types the queue status lists) keeps blocks per player: each from a source (a match event, an admin)
 with a reason shown to the player and `DisableFlags`: `Games` (being in the queue, readying up
 outside a game, creating or joining any game; in the queue status every game type) and
 `GroupManagement`. A blocked player plays nothing, the tutorial included. A player is blocked from
@@ -277,7 +326,7 @@ source of each event's own.
 What the stock client makes of it: its play menu greys out Practice, Coop, PvP and Ranked from
 the queue status. With all of them grey it selects its hidden Solo button and looks Solo up in
 the queue status, so the status always has a Solo entry with nothing to play
-(`GameModeManager.GetSoloGameTypeAvailability`). The Custom button and the tutorial buttons (escape menu, landing page,
+(`GameTypeAvailabilityManager.GetSoloGameTypeAvailability`). The Custom button and the tutorial buttons (escape menu, landing page,
 new-player screen) do not read it, so those are refused only when requested. A refused tutorial
 leaves the client on a broken landing page (no `AllowRetry`; with it, the client would re-request
 every 5 s), which is accepted. Replays are played by the client alone and cannot be blocked
@@ -320,11 +369,11 @@ manager's one lock and does nothing if it does not allow it (`WrongState`):
 
 The players are told of the activation, the completion and the cancellation by system message.
 
-Creating one takes a name, a base sub type of the PvP queue (not an asymmetric one;
+Creating one takes a name, a base PvP sub type (not an asymmetric one;
 `GetSubTypes` lists them with their teams' sizes, how many characters a player can be given and
 their active maps) and the two teams, the first player of each its captain. A player may be
 given characters, their own first and then the ones they control besides it, and plays the
-base's asymmetric sub type for that many (`MatchmakingQueue.FindAsymmetricDescriptor`); a player
+base's asymmetric sub type for that many (`SubTypeSnapshot.FindAsymmetricDescriptor`); a player
 given none plays the character they have selected when a match starts. The request is refused
 (`InvalidRequest`) for no name, an unknown or asymmetric sub type, an empty team or one bigger
 than a group can be, an unknown account, a player in the event twice, a character that is not
@@ -344,7 +393,8 @@ a player who is offline (`PlayerOffline`) or in a game (`PlayerInGame`: their co
 the draft included, or one the game registry has them in; a block leaves a player in a game they
 are already in). It then selects the players' characters and calls `IMatchmakingManager.StartGame`
 (above) with the teams in the event's order, clones of the event's sub types (its own, which the
-game is played as, then the asymmetric ones its players play), `SkipEloUpdate`,
+game is played as, then the asymmetric ones its players play) and the snapshot they are from (the
+PvP sub types when the event was created), `SkipEloUpdate`,
 `SkipQueuePenalties` and the map.
 Refused if no game server is free (`NoGameServer`) or the game comes back called off
 (`MatchCalledOff`). It subscribes to the game's `OnGameFinished` before checking the latter, so
@@ -381,11 +431,11 @@ API answer 400 for `InvalidRequest`, 404 for `NotFound` and 409 for the others (
 - This subsystem has the clearest seams in the codebase: matchmaker strategies and Elo are
   already dependency-injected and covered by tests (`MatchmakerTest`, `EloTest`,
   `QueuePenaltyManagerTest`, `QueuePenaltyIssueTest`, `QueuePenaltyClockTest`,
-  `QueuePriorityManagerTest`, `MatchmakingQueueTest`, `MatchmakingManagerTest`).
-- `MatchmakingQueue` and `MatchmakingManager` take ten and eleven constructor parameters, which
-  shows how much the queue does (doc 12, B2): bookkeeping, mask algebra, config reload
-  and asymmetric sub type validation, match orchestration and status
-  notifications in one class. The sub types and config come out first (doc 12, E, "Sub
-  type catalog"); the rest of the split is Stage 5.
+  `QueuePriorityManagerTest`, `MatchmakingQueueTest`, `MatchmakingManagerTest`,
+  `SubTypeLoaderTest`, `SubTypeCatalogTest`).
+- `MatchmakingQueue` and `MatchmakingManager` take eleven and twelve constructor parameters,
+  which shows how much the queue does (doc 12, B2): bookkeeping, mask algebra, the asymmetric
+  pool, match orchestration and status notifications in one class (the sub types and their
+  config are the catalog's). The split is Stage 5.
 - Group data for matchmaking is pulled through `IGroupRegistry`; queue holds group ids
   and re-resolves membership each tick (robust to group edits, but O(n) lookups everywhere).

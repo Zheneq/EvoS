@@ -9,8 +9,8 @@
 | `Config/discordBot.yaml` | `DiscordBotConfiguration` (`LobbyServer2/LobbyServer/Discord/DiscordBotConfiguration.cs`) | Bot token, channel IDs, admin user IDs, welcome message | **Yes** (file-watch + debounce via `ReloadableConfig`) |
 | `Config/proxy.yaml` | `ProxyConfiguration` (`LobbyServer2/Proxy/`) | Known proxies → alternate lobby addresses | **Yes** (via `POST /api/admin/proxy/reload`) |
 | `Config/storeSettings.yaml` | `EvosStoreConfiguration` (Framework) | What's free/unlocked by default | No |
-| `Config/Matchmaking/PvP.json` | `MatchmakingConfigBundle` (read by `MatchmakingQueue`) | Matchmaker weights per sub-type | **Yes** (re-read on every matchmaking cycle) |
-| `Config/GameSubTypes/*` | game mode definitions (`GameModeManager`) | Sub-type composition | — |
+| `Config/Matchmaking/PvP.json` | `SubTypeLoader`, into the PvP sub type snapshot (`SubTypeCatalog`) | Matchmaker weights per sub-type (`MatchmakingConfigBundle`) | **Yes** (file-watch via `SubTypeCatalog`; a match keeps the config it was made with) |
+| `Config/GameSubTypes/*` | `SubTypeLoader`, into a snapshot per game type (`SubTypeCatalog`; doc 05, "Sub types") | Sub types: `DeathMatch.json` and `AsymmetricPvP.json` (PvP), `Coop.json`, `Custom.json` | **Yes** (file-watch via `SubTypeCatalog`; a match keeps the sub types it was made with) |
 | `Config/GameData/GameWideData.json`, `defaultEquip.json` | `GameWideData` etc. | Game content snapshot | No |
 | `AtlasReactorConfig.json` (repo root) | game client/server | Points client at directory server | — |
 
@@ -28,10 +28,21 @@
   creates it says otherwise, and the longest it may. Tests
   (`EvosConfigurationTest`) target the internal validation overloads because the static
   instance itself can't be substituted.
-- `ReloadableConfig` (`LobbyServer2/LobbyServer/Utils/ReloadableConfig.cs`) is the modern
-  pattern: file-watcher, debounce, retries, registry with `ShutdownAll` on exit. Currently
-  used by `DiscordBotConfiguration`; matchmaking config pre-dates it and re-reads on every
-  Update() cycle instead.
+- Reloading on change is built on `IConfigFiles` (`LobbyServer2/LobbyServer/Utils/`): `ReadText`
+  (null for a missing file; a file still being written is read again a few times) and `Watch`
+  (one call per burst of changes, as an editor makes when it saves, on a thread of its own;
+  calls may overlap, and one that throws is logged). `ConfigFiles` is the real one, a
+  `FileSystemWatcher` per watch, under `Config` relative to the working directory; the
+  container builds one and disposes it at shutdown, which stops its watches. Tests use
+  `FakeConfigFiles` (doc 11). Two things use it:
+  - `ReloadableConfig<T>` (`ReloadableConfig.cs`): one YAML file, loaded on the first `Get()`
+    and again when it changes. A load that fails keeps the previous config, and so does a
+    removed file; a registry stops the watches on exit (`ShutdownAll`). Used by
+    `DiscordBotConfiguration`.
+  - `SubTypeCatalog`: the sub types and the PvP matchmaking config, several files per game
+    type, swapped whole, with a `Changed` event the lobby acts on (doc 05, "Sub types").
+
+  The other configs are read once, `proxy.yaml` again on an admin's request (above).
 - `DiscordConfiguration` (webhooks, channel handles) is a distinct POJO embedded inside
   `LobbyConfiguration` — its settings live in `lobby.yaml`, not `discordBot.yaml`.
 - `DebugParameters` (Framework Misc) — runtime-tweakable debug flags.
