@@ -14,6 +14,10 @@ public interface IChatBotPlatform
     /// </summary>
     void RegisterBot(IChatBot bot);
 
-    /// <summary>Whispers to the player as the bot; logs an error and does nothing if they are offline.</summary>
+    /// <summary>
+    /// Whispers to the player as the bot; logs an error and does nothing if they are offline. What fails once the
+    /// whisper is sent, keeping it in the chat history or a handler of what is said in chat, is logged, not thrown: a
+    /// bot calls this in the middle of a change, which goes on.
+    /// </summary>
     void SendSystemWhisper(string senderHandle, long recipientAccountId, string text);
 }

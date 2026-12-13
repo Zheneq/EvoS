@@ -10,8 +10,8 @@ namespace Tests;
 
 /// <summary>
 /// Whispers to the chat bots, through <see cref="ChatModule"/> and the global <see cref="ChatManager"/>: a whisper to a
-/// bot's name, typed in any case, with its sprite or not, goes to the bot and to no player. Each test registers a bot of
-/// its own on the global chat, so that no test whispers to another's.
+/// bot's name, typed in any case, with its sprite or not, goes to the bot and to no player; and a bot's whisper to a
+/// player. Each test registers a bot of its own on the global chat, so that no test whispers to another's.
 /// Joined to [Collection("ClientNotifierSeam")] because a whisper reaches a player through the global notifier, and
 /// logging in creates a group in the process-global <see cref="CentralServer.LobbyServer.Group.GroupManager"/>.
 /// </summary>
@@ -143,5 +143,40 @@ public class ChatModuleTest : EvosTest
         Assert.Equal((_sender, userName, "hi"), (whisper.SenderAccountId, whisper.RecipientHandle, whisper.Text));
         Assert.Same(message, Assert.Single(_conn.Sent));
         Assert.Empty(_conn.SystemMessages);
+    }
+
+    // The bot goes on with what it was doing: its whisper went out
+    [Fact]
+    public void BotWhisper_AChatHandlerFails_LoggedNotThrown()
+    {
+        using var scope = new ClientNotifierScope();
+        long player = MakeAccount($"player{TestIds.Next()}");
+        _lobby.LogIn(player);
+        scope.Notifier.ClearRecorded();
+        string text = $"Hello {player}";
+        // Only on this whisper: the chat is the whole process's
+        void Fail(ChatNotification message, bool _)
+        {
+            if (message.Text == text)
+            {
+                throw new InvalidOperationException("handler failed");
+            }
+        }
+        using LogCapture logs = new();
+        ChatManager.Get().OnChatMessage += Fail;
+        try
+        {
+            ChatManager.Get().SendSystemWhisper(_bot.Handle, player, text);
+        }
+        finally
+        {
+            ChatManager.Get().OnChatMessage -= Fail;
+        }
+
+        (long to, var message) = Assert.Single(scope.Notifier.Sent);
+        Assert.Equal(player, to);
+        ChatNotification whisper = Assert.IsType<ChatNotification>(message);
+        Assert.Equal((ChatManager.BotHandlePrefix + _bot.Handle, text), (whisper.SenderHandle, whisper.Text));
+        Assert.Contains(logs.ErrorsAbout(player), e => e.ExceptionObject?.Message == "handler failed");
     }
 }

@@ -385,15 +385,30 @@ namespace CentralServer.LobbyServer.Chat
 
             ClientNotifier.Get().Send(recipientAccountId, message);
 
-            DB.Get().ChatHistoryDao.Save(new ChatHistoryDao.Entry(
-                message,
-                DateTime.UtcNow,
-                null,
-                new HashSet<long> { recipientAccountId },
-                new HashSet<long>(),
-                false));
+            // Sent: what fails after it is logged, not thrown, so that the bot goes on with what it was doing
+            try
+            {
+                DB.Get().ChatHistoryDao.Save(new ChatHistoryDao.Entry(
+                    message,
+                    DateTime.UtcNow,
+                    null,
+                    new HashSet<long> { recipientAccountId },
+                    new HashSet<long>(),
+                    false));
+            }
+            catch (Exception e)
+            {
+                log.Error($"Failed to save {senderHandle}'s whisper to {recipientAccountId} in the chat history", e);
+            }
 
-            OnChatMessage(message, false);
+            try
+            {
+                OnChatMessage(message, false);
+            }
+            catch (Exception e)
+            {
+                log.Error($"Error in a handler of {senderHandle}'s whisper to {recipientAccountId}", e);
+            }
         }
 
         private static readonly Regex SpriteTagRegex = new ("^(" + TmpSprite.TagRegex.Replace("<", @"<\s") + @"[^\s]+)\s");
