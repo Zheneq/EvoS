@@ -6,6 +6,7 @@ using CentralServer.BridgeServer;
 using CentralServer.LobbyServer.Gamemode;
 using CentralServer.LobbyServer.Group;
 using CentralServer.LobbyServer.Session;
+using CentralServer.LobbyServer.Utils;
 using EvoS.Framework.DataAccess;
 using EvoS.Framework.DataAccess.Daos;
 using EvoS.Framework.Network.NetworkMessages;
@@ -37,6 +38,7 @@ namespace CentralServer.LobbyServer.Matchmaking
             IGroupRegistry groups,
             IQueuePenaltyManager penalties,
             GameTypeAvailabilityManager availability,
+            SubTypeCatalog subTypes,
             IQueuePriorityManager priority,
             IGameRegistry games,
             IServerPool servers,
@@ -65,7 +67,7 @@ namespace CentralServer.LobbyServer.Matchmaking
             availability.GamesBlocked += UnqueueBlockedPlayer;
 
             MatchmakingQueue CreateQueue(GameType gameType, bool isRanked) =>
-                new(gameType, isRanked, this, groups, servers, priority, notifier, accounts, matchHistory, time);
+                new(gameType, isRanked, subTypes, this, groups, servers, priority, notifier, accounts, matchHistory, time);
         }
 
         // Shared by tests, so it notifies through ClientNotifier.Ambient, which a ClientNotifierScope reaches.
@@ -77,6 +79,7 @@ namespace CentralServer.LobbyServer.Matchmaking
                 GroupManager.Instance,
                 QueuePenaltyManager.Instance,
                 new GameTypeAvailabilityManager(ClientNotifier.Ambient),
+                new SubTypeCatalog(new ConfigFiles(), watch: false),
                 QueuePriorityManager.Instance,
                 GameManager.Instance,
                 ServerManager.Instance,

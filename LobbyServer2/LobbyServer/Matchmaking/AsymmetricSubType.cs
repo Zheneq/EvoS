@@ -13,17 +13,18 @@ namespace CentralServer.LobbyServer.Matchmaking;
   total character count (e.g. 4v4) — the asymmetry is only in who controls what.
 
   ---
-  Registration (MatchmakingQueue.ReloadConfig, AsymmetricSubTypeDescriptor)
+  Registration (SubTypeLoader, AsymmetricSubTypeDescriptor)
 
   Each entry of Config/GameSubTypes/AsymmetricPvP.json (AsymmetricSubTypeConfig) names an asymmetric subtype, its
   base subtype, the number of characters its player controls (NumControlledCharacters), a turn time and extra
-  requirements. MatchmakingQueue.ReloadConfig loads them with the subtypes, on every tick, into a fresh list and
-  set of descriptors: RegisterAsymmetricSubType appends the advertised GameSubType to the subtype list (giving it
-  a new bit in the SubTypeMask) and stores its AsymmetricSubTypeDescriptor. An entry is ignored, with an error logged
-  once, if it has no name, or a name another subtype has (its base, or one before it); if it controls fewer than 2
-  characters, or more than a team of its base holds; if its base is not found, is asymmetric or has bots; or if one
-  before it has its base and NumControlledCharacters. The matchmakers
-  are built once, with the queue, one for each subtype, the asymmetric ones included.
+  requirements. SubTypeLoader.Load loads them with the subtypes, whenever the sub type catalog (SubTypeCatalog)
+  loads PvP, into a fresh list and set of descriptors (a SubTypeSnapshot): RegisterAsymmetricSubType appends the
+  advertised GameSubType to the subtype list (giving it a new bit in the SubTypeMask) and stores its
+  AsymmetricSubTypeDescriptor. An entry is ignored, with an error logged, if it has no name, or a name another
+  subtype has (its base, or one before it); if it controls fewer than 2 characters, or more than a team of its base
+  holds; if its base is not found, is asymmetric or has bots; or if one before it has its base and
+  NumControlledCharacters. The queue builds its matchmakers for each snapshot, one for each subtype, the asymmetric
+  ones included.
 
   AsymmetricSubTypeDescriptor.CreateAdvertisedSubType() builds the GameSubType the server registers:
   it copies the base subtype, sets TeamABots = 0 / TeamBBots = 0, adds ControlAllBots + NotAllowedForGroups
@@ -50,7 +51,7 @@ namespace CentralServer.LobbyServer.Matchmaking;
   them is in the pool once for each; a match takes it at most once (MatchmakerBase.MatchScratch).
 
   The primary's matchmaker uses the base subtype's matchmaking config (Config/Matchmaking/PvP.json), unless the
-  config has an entry for the asymmetric subtype itself (MatchmakingQueue.GetConf). Asymmetric subtypes are matched
+  config has an entry for the asymmetric subtype itself (SubTypeSnapshot.GetConf). Asymmetric subtypes are matched
   only on ticks where no other subtype found a match (MatchmakingQueue.FindMatches).
 
   ---

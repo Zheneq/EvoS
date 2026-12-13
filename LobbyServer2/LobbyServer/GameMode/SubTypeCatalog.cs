@@ -30,10 +30,16 @@ public sealed class SubTypeCatalog : IDisposable
     // reported on, one change at a time. Each handler is called on its own; one that throws is logged.
     public event Action<SubTypeChange> Changed;
 
-    public SubTypeCatalog(IConfigFiles files)
+    // watch: false loads the sub types once and never again, as for the pre-initialized MatchmakingManager.Instance,
+    // which the container's replaces at startup: it must not reload, and raise Changed, next to the container's
+    public SubTypeCatalog(IConfigFiles files, bool watch = true)
     {
         _files = files;
         _snapshots = SubTypeLoader.GameTypes.ToImmutableDictionary(gameType => gameType, Load);
+        if (!watch)
+        {
+            return;
+        }
         foreach (GameType gameType in SubTypeLoader.GameTypes)
         {
             foreach (string file in SubTypeLoader.FilesOf(gameType))

@@ -55,7 +55,8 @@ public class MatchEventControllerTest : EvosTest
 
         RecordingClientNotifier notifier = new();
         IGroupRegistry groups = new GroupManager(_sessions, notifier, _accounts, _time);
-        _queue = new MatchmakingQueue(GameType.PvP, true, new IdleQueueHost(), groups,
+        _queue = new MatchmakingQueue(GameType.PvP, true, new SubTypeCatalog(TestSubTypeFiles.Repository()),
+            new IdleQueueHost(), groups,
             new FakeServerPool { Available = true }, new QueuePriorityManager(_time), notifier, _accounts,
             Mock.Of<MatchHistoryDao>(), _time);
         var matchmaking = new Mock<IMatchmakingManager>();

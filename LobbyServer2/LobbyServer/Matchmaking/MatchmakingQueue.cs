@@ -16,28 +16,22 @@ using EvoS.Framework.Misc;
 using EvoS.Framework.Network.NetworkMessages;
 using EvoS.Framework.Network.Static;
 using log4net;
-using Newtonsoft.Json;
 using Prometheus;
 using static MoreLinq.Extensions.ShuffleExtension;
-using StreamReader = System.IO.StreamReader;
 
 namespace CentralServer.LobbyServer.Matchmaking
 {
     public class MatchmakingQueue
     {
         private static readonly ILog log = LogManager.GetLogger(typeof(MatchmakingQueue));
-        private const string ConfigPath = @"Config/Matchmaking/";
 
         private readonly bool RankedMatchmaking;
-        private MatchmakingConfigBundle Conf = new(); // TODO move to MatchmakerRanked
-        private readonly Dictionary<string, Matchmaker> Matchmakers;
-        // Sub types already reported as having no matchmaker, so that each is logged once, not on every tick
-        private readonly HashSet<string> _subTypesWithoutMatchmaker = new();
-        // Errors in the asymmetric sub type configs already reported, so that each is logged once, not on every tick
-        private readonly HashSet<string> _asymmetricConfigErrors = new();
-        // Replaced as a whole on every config reload
-        private Dictionary<string, AsymmetricSubTypeDescriptor> AsymmetricDescriptors = new();
-        
+        private readonly SubTypeCatalog _subTypes;
+        // The matchmakers of a snapshot of the sub types, one for each, the asymmetric ones included. Built again, on the
+        // update thread, for each new snapshot, so that a sub type's new contents and a new sub type reach matching.
+        private SubTypeSnapshot _matchmakersSnapshot;
+        private Dictionary<string, Matchmaker> _matchmakers;
+
         private readonly ConcurrentDictionary<long, DateTime> QueuedGroups = new();
         // Held around every removal from QueuedGroups, so that a match's groups leave the queue together or not at
         // all (TryTakeGroups). Nothing is called under it.
@@ -108,7 +102,10 @@ namespace CentralServer.LobbyServer.Matchmaking
                 .Where(groupId => (_groups.GetGroupSubTypeMask(groupId) & subTypeFlag) != 0);
         }
 
-        public GameSubType GetSubType(int subTypeIndex) => MatchmakingQueueInfo.GameConfig.SubTypes[subTypeIndex];
+        // The queue's sub types now. An operation reads it once and keeps to it: a reload swaps it whole.
+        private SubTypeSnapshot Snapshot => _subTypes.Get(GameType);
+
+        public GameSubType GetSubType(int subTypeIndex) => Snapshot.GetSubType(subTypeIndex);
 
         /// <summary>
         /// The asymmetric sub type of this queue in which each player of <paramref name="baseSubTypeName"/> controls
@@ -116,33 +113,34 @@ namespace CentralServer.LobbyServer.Matchmaking
         /// </summary>
         public AsymmetricSubTypeDescriptor FindAsymmetricDescriptor(string baseSubTypeName, int numControlledCharacters)
         {
-            return AsymmetricDescriptors.Values.FirstOrDefault(d =>
-                d.BaseSubTypeName == baseSubTypeName && d.NumControlledCharacters == numControlledCharacters);
+            return Snapshot.FindAsymmetricDescriptor(baseSubTypeName, numControlledCharacters);
         }
 
         /// <summary>Whether the queue's sub type of that name is an asymmetric one.</summary>
         public bool IsAsymmetric(string subTypeName)
         {
-            return AsymmetricDescriptors.ContainsKey(subTypeName);
+            return Snapshot.IsAsymmetric(subTypeName);
         }
 
-        public int SubTypeCount => MatchmakingQueueInfo.GameConfig.SubTypes.Count;
-        
+        public int SubTypeCount => Snapshot.Count;
+
         public List<List<long>> GetRawQueuedGroupsBySubType()
         {
             var res = new List<List<long>>();
-            for (int i = 0; i < SubTypeCount; i++)
+            int count = SubTypeCount;
+            for (int i = 0; i < count; i++)
             {
                 res.Add(GetRawQueuedGroups(i).ToList());
             }
 
             return res;
         }
-        
+
         public List<List<long>> GetRawQueuedPlayersBySubType()
         {
             var res = new List<List<long>>();
-            for (int i = 0; i < SubTypeCount; i++)
+            int count = SubTypeCount;
+            for (int i = 0; i < count; i++)
             {
                 res.Add(GetRawQueuedGroups(i)
                     .SelectMany(_groups.GetGroupMembers)
@@ -158,24 +156,12 @@ namespace CentralServer.LobbyServer.Matchmaking
         }
 
         // An asymmetric sub type without a config of its own has its base sub type's
-        public MatchmakingConfiguration GetConf(string subType)
-        {
-            if (Conf.subTypes.TryGetValue(subType, out var config))
-            {
-                return config;
-            }
-
-            if (AsymmetricDescriptors.TryGetValue(subType, out AsymmetricSubTypeDescriptor descriptor))
-            {
-                return GetConf(descriptor.BaseSubTypeName);
-            }
-            
-            return Conf.Default;
-        }
+        public MatchmakingConfiguration GetConf(string subType) => Snapshot.GetConf(subType);
 
         internal MatchmakingQueue(
             GameType gameType,
             bool isRanked,
+            SubTypeCatalog subTypes,
             IQueueHost host,
             IGroupRegistry groups,
             IServerPool servers,
@@ -193,6 +179,7 @@ namespace CentralServer.LobbyServer.Matchmaking
             _accounts = accounts;
             _matchHistory = matchHistory;
             _time = time;
+            _subTypes = subTypes;
             GameTypeString = gameType.ToString();
             RankedMatchmaking = isRanked;
             MatchmakingQueueInfo = new LobbyMatchmakingQueueInfo()
@@ -207,13 +194,10 @@ namespace CentralServer.LobbyServer.Matchmaking
                 }
             };
 
-            ReloadConfig();
+            SubTypeSnapshot snapshot = Snapshot;
+            UseSnapshot(snapshot);
 
-            // TODO handle matchmakers more carefully
-            Matchmakers = MatchmakingQueueInfo.GameConfig.SubTypes
-                .ToDictionary(st => st.LocalizedName, MatchmakerFactory);
-
-            foreach (GameSubType subType in MatchmakingQueueInfo.GameConfig.SubTypes)
+            foreach (GameSubType subType in snapshot.SubTypes)
             {
                 M(PredictedChances, subType).Publish();
             }
@@ -223,91 +207,32 @@ namespace CentralServer.LobbyServer.Matchmaking
         // Called before each scrape, through MatchmakingManager.CollectMetrics
         internal void CollectMetrics()
         {
-            for (int i = 0; i < SubTypeCount; i++)
+            SubTypeSnapshot snapshot = Snapshot;
+            for (int i = 0; i < snapshot.Count; i++)
             {
-                GameSubType subType = GetSubType(i);
-                M(QueueSize, subType).Set(GetRawPlayerCount(i));
+                M(QueueSize, snapshot.GetSubType(i)).Set(GetRawPlayerCount(i));
             }
 
             M(QueueSize).Set(GetPlayerCount());
         }
 
-        private Matchmaker MatchmakerFactory(GameSubType st)
+        // Takes a new snapshot of the sub types in: the queue info the clients are sent, the matchmakers, and the bans
+        // the draft reads (GameModeManager.GetBans, until a game reads them from the snapshot its match was made with)
+        private void UseSnapshot(SubTypeSnapshot snapshot)
+        {
+            MatchmakingQueueInfo.GameConfig.SubTypes = snapshot.SubTypes.ToList();
+            _matchmakers = snapshot.SubTypes.ToDictionary(st => st.LocalizedName, st => MatchmakerFactory(snapshot, st));
+            _matchmakersSnapshot = snapshot;
+            GameModeManager.RememberBans(snapshot);
+        }
+
+        private Matchmaker MatchmakerFactory(SubTypeSnapshot snapshot, GameSubType st)
         {
             return RankedMatchmaking
-                ? new MatchmakerRanked(_accounts, GameType, st, () => GetConf(st.LocalizedName))
+                ? new MatchmakerRanked(_accounts, GameType, st, () => snapshot.GetConf(st.LocalizedName))
                 : st.Mods is not null && st.Mods.Contains(GameSubType.SubTypeMods.AntiSocial)
                     ? new MatchmakerSingleGroup(_accounts, GameType, st)
                     : new MatchmakerFifo(_accounts, GameType, st);
-        }
-
-        // Adds the asymmetric sub type to the sub types and descriptors being loaded (SubTypeLoader). Internal for
-        // MatchmakingQueueTest.
-        internal void RegisterAsymmetricSubType(
-            List<GameSubType> subTypes,
-            Dictionary<string, AsymmetricSubTypeDescriptor> descriptors,
-            AsymmetricSubTypeConfig config)
-        {
-            int registered = descriptors.Count;
-            SubTypeLoader.RegisterAsymmetricSubType(subTypes, descriptors, config, ReportAsymmetricConfigError);
-            // The config is reloaded on every tick, only the sub types the previous load did not have are logged
-            if (descriptors.Count > registered && !AsymmetricDescriptors.ContainsKey(config.LocalizedName))
-            {
-                AsymmetricSubTypeDescriptor descriptor = descriptors[config.LocalizedName];
-                log.Info($"Registered asymmetric subtype '{descriptor.LocalizedName}' "
-                         + $"(N={descriptor.NumControlledCharacters}, skip mm={descriptor.SkipMatchmaking}) "
-                         + $"derived from '{descriptor.BaseSubTypeName}'");
-            }
-        }
-
-        // Until a restart: an entry fixed and broken again the same way is not reported again
-        private void ReportAsymmetricConfigError(string error)
-        {
-            if (_asymmetricConfigErrors.Add(error))
-            {
-                log.Error(error);
-            }
-        }
-
-        // Loads the sub types and the asymmetric descriptors aside and swaps them in at the end: the descriptors
-        // decide which of them owns the matchmaking among themselves, without the previous load's, and other threads
-        // never see a sub type list that is still being filled
-        private void ReloadConfig()
-        {
-            List<GameSubType> subTypes = GameModeManager.LoadSubTypesForGameType(GameType);
-            ReloadMatchmakingConfig(GameType);
-
-            Dictionary<string, AsymmetricSubTypeDescriptor> descriptors = new();
-            foreach (AsymmetricSubTypeConfig config in GameModeManager.LoadAsymmetricSubTypesForGameType(GameType))
-            {
-                RegisterAsymmetricSubType(subTypes, descriptors, config);
-            }
-
-            MatchmakingQueueInfo.GameConfig.SubTypes = subTypes;
-            AsymmetricDescriptors = descriptors;
-        }
-
-        private void ReloadMatchmakingConfig(GameType gameType)
-        {
-            if (!RankedMatchmaking)
-            {
-                return;
-            }
-            
-            JsonReader reader = null;
-            try
-            {
-                reader = new JsonTextReader(new StreamReader(ConfigPath + gameType + ".json"));
-                Conf = new JsonSerializer().Deserialize<MatchmakingConfigBundle>(reader);
-            }
-            catch (Exception e)
-            {
-                log.Error($"Failed to reload matchmaking config", e);
-            }
-            finally
-            {
-                reader?.Close();
-            }
         }
 
         public LobbyMatchmakingQueueInfo AddGroup(long groupId, out bool added)
@@ -436,13 +361,16 @@ namespace CentralServer.LobbyServer.Matchmaking
         {
             log.Debug($"{GetPlayerCount()} players in {GameType} queue ({QueuedGroups.Count} groups)");
 
-            // TODO UpdateSettings when file changes (and only then)
-            ReloadConfig();
+            SubTypeSnapshot snapshot = Snapshot;
+            if (snapshot != _matchmakersSnapshot)
+            {
+                UseSnapshot(snapshot);
+            }
 
             if (_host.Enabled)
             {
                 UpdateQueueInfo();
-                TryMatch();
+                TryMatch(snapshot);
             }
 
             SendQueueStatusNotifications();
@@ -467,19 +395,19 @@ namespace CentralServer.LobbyServer.Matchmaking
             }
         }
 
-        private Dictionary<int, List<Matchmaker.MatchmakingGroup>> GetAndConvertQueuedGroups()
+        private Dictionary<int, List<Matchmaker.MatchmakingGroup>> GetAndConvertQueuedGroups(SubTypeSnapshot snapshot)
         {
             Dictionary<int, List<Matchmaker.MatchmakingGroup>> queuedGroupsBySubtype =
                 new Dictionary<int, List<Matchmaker.MatchmakingGroup>>();
 
             lock (_groups.Lock)
             {
-                for (int i = 0; i < SubTypeCount; i++)
+                for (int i = 0; i < snapshot.Count; i++)
                 {
-                    GameSubType subType = GetSubType(i);
+                    GameSubType subType = snapshot.GetSubType(i);
 
                     List<Matchmaker.MatchmakingGroup> queuedGroups;
-                    if (AsymmetricDescriptors.TryGetValue(subType.LocalizedName, out var descriptor))
+                    if (snapshot.AsymmetricDescriptors.TryGetValue(subType.LocalizedName, out var descriptor))
                     {
                         if (descriptor.SkipMatchmaking)
                         {
@@ -488,15 +416,15 @@ namespace CentralServer.LobbyServer.Matchmaking
                         }
 
                         queuedGroups = [];
-                        foreach (AsymmetricSubTypeDescriptor relDesc in GetDescriptorsForBase(descriptor.BaseSubTypeIndex))
+                        foreach (AsymmetricSubTypeDescriptor relDesc in GetDescriptorsForBase(snapshot, descriptor.BaseSubTypeIndex))
                         {
-                            queuedGroups.AddRange(GetAndConvertRawQueuedGroups(relDesc.SubTypeIndex, relDesc.NumControlledCharacters));
+                            queuedGroups.AddRange(GetAndConvertRawQueuedGroups(snapshot, relDesc.SubTypeIndex, relDesc.NumControlledCharacters));
                         }
-                        queuedGroups.AddRange(GetAndConvertRawQueuedGroups(descriptor.BaseSubTypeIndex, 1));
+                        queuedGroups.AddRange(GetAndConvertRawQueuedGroups(snapshot, descriptor.BaseSubTypeIndex, 1));
                     }
                     else
                     {
-                        queuedGroups = GetAndConvertRawQueuedGroups(i, 1);
+                        queuedGroups = GetAndConvertRawQueuedGroups(snapshot, i, 1);
                     }
                     queuedGroupsBySubtype[i] = queuedGroups;
                 }
@@ -506,12 +434,12 @@ namespace CentralServer.LobbyServer.Matchmaking
         }
 
         // TODO This logic has to be in sync with GetAndConvertQueuedGroups. Unite them.
-        private List<long> GetEffectiveQueuedGroups(int subTypeIndex)
+        private List<long> GetEffectiveQueuedGroups(SubTypeSnapshot snapshot, int subTypeIndex)
         {
-            GameSubType subType = GetSubType(subTypeIndex);
+            GameSubType subType = snapshot.GetSubType(subTypeIndex);
 
             List<long> queuedGroups;
-            if (AsymmetricDescriptors.TryGetValue(subType.LocalizedName, out var descriptor))
+            if (snapshot.AsymmetricDescriptors.TryGetValue(subType.LocalizedName, out var descriptor))
             {
                 if (descriptor.SkipMatchmaking)
                 {
@@ -519,7 +447,7 @@ namespace CentralServer.LobbyServer.Matchmaking
                 }
 
                 queuedGroups = [];
-                foreach (AsymmetricSubTypeDescriptor relDesc in GetDescriptorsForBase(descriptor.BaseSubTypeIndex))
+                foreach (AsymmetricSubTypeDescriptor relDesc in GetDescriptorsForBase(snapshot, descriptor.BaseSubTypeIndex))
                 {
                     queuedGroups.AddRange(GetRawQueuedGroups(relDesc.SubTypeIndex));
                 }
@@ -532,17 +460,22 @@ namespace CentralServer.LobbyServer.Matchmaking
             return queuedGroups;
         }
 
-        private IEnumerable<AsymmetricSubTypeDescriptor> GetDescriptorsForBase(int baseSubTypeIndex)
+        private static IEnumerable<AsymmetricSubTypeDescriptor> GetDescriptorsForBase(
+            SubTypeSnapshot snapshot,
+            int baseSubTypeIndex)
         {
-            return AsymmetricDescriptors.Values.Where(d => d.BaseSubTypeIndex == baseSubTypeIndex);
+            return snapshot.AsymmetricDescriptors.Values.Where(d => d.BaseSubTypeIndex == baseSubTypeIndex);
         }
 
-        private List<Matchmaker.MatchmakingGroup> GetAndConvertRawQueuedGroups(int subTypeIndex, int numControlledCharacters)
+        private List<Matchmaker.MatchmakingGroup> GetAndConvertRawQueuedGroups(
+            SubTypeSnapshot snapshot,
+            int subTypeIndex,
+            int numControlledCharacters)
         {
-            GameSubType subType = GetSubType(subTypeIndex);
+            GameSubType subType = snapshot.GetSubType(subTypeIndex);
             string eloKey = Elo.GetEloKey(GameType, subType);
-            string baseEloKey = AsymmetricDescriptors.TryGetValue(subType.LocalizedName, out AsymmetricSubTypeDescriptor descriptor)
-                ? Elo.GetEloKey(GameType, GetSubType(descriptor.BaseSubTypeIndex))
+            string baseEloKey = snapshot.AsymmetricDescriptors.TryGetValue(subType.LocalizedName, out AsymmetricSubTypeDescriptor descriptor)
+                ? Elo.GetEloKey(GameType, snapshot.GetSubType(descriptor.BaseSubTypeIndex))
                 : null;
             return GetRawQueuedGroups(subTypeIndex)
                 .Select(groupId =>
@@ -571,33 +504,25 @@ namespace CentralServer.LobbyServer.Matchmaking
                 .ToList();
         }
 
+        // The matchmakers are the snapshot's (Update)
         private List<ScoredMatchWithSubType> FindMatches(
+            SubTypeSnapshot snapshot,
             Dictionary<int, List<Matchmaker.MatchmakingGroup>> queuedGroupsBySubtype)
         {
             DateTime matchmakingIterationStartTime = UtcNow;
             List<ScoredMatchWithSubType> matches = new List<ScoredMatchWithSubType>();
             bool hasBaseTypeMatched = false;
-            for (int i = 0; i < SubTypeCount; i++)
+            for (int i = 0; i < snapshot.Count; i++)
             {
-                GameSubType subType = GetSubType(i);
+                GameSubType subType = snapshot.GetSubType(i);
 
                 // If any base subtype formed a match, skip all asymmetric variants
-                if (AsymmetricDescriptors.TryGetValue(subType.LocalizedName, out _) && hasBaseTypeMatched)
+                if (snapshot.IsAsymmetric(subType.LocalizedName) && hasBaseTypeMatched)
                 {
                     continue;
                 }
 
-                // Matchmakers are built with the queue, and the sub types are reloaded from the files on every tick
-                if (!Matchmakers.TryGetValue(subType.LocalizedName, out Matchmaker matchmaker))
-                {
-                    if (_subTypesWithoutMatchmaker.Add(subType.LocalizedName))
-                    {
-                        log.Error($"No matchmaker for {GameType} sub type {subType.LocalizedName} (added after the " +
-                                  "server started?), it is skipped until a restart");
-                    }
-                    continue;
-                }
-
+                Matchmaker matchmaker = _matchmakers[subType.LocalizedName];
                 using (M(MatchmakingTime, subType).NewTimer())
                 {
                     int subTypeIndex = i;
@@ -609,7 +534,7 @@ namespace CentralServer.LobbyServer.Matchmaking
 
                     if (subQueueMatches.Count > 0)
                     {
-                        if (!AsymmetricDescriptors.ContainsKey(subType.LocalizedName))
+                        if (!snapshot.IsAsymmetric(subType.LocalizedName))
                         {
                             hasBaseTypeMatched = true;
                         }
@@ -627,15 +552,15 @@ namespace CentralServer.LobbyServer.Matchmaking
             return matches;
         }
 
-        private void StartBestMatch(List<ScoredMatchWithSubType> matches)
+        private void StartBestMatch(SubTypeSnapshot snapshot, List<ScoredMatchWithSubType> matches)
         {
             foreach (var match in matches.OrderByDescending(m => m))
             {
-                GameSubType subType = GetSubType(match.SubTypeIndex);
-                
+                GameSubType subType = snapshot.GetSubType(match.SubTypeIndex);
+
                 lock (_groups.Lock)
                 {
-                    HashSet<long> stillQueued = GetEffectiveQueuedGroups(match.SubTypeIndex).ToHashSet();
+                    HashSet<long> stillQueued = GetEffectiveQueuedGroups(snapshot, match.SubTypeIndex).ToHashSet();
                     if (match.Match.Groups.Any(g =>
                             !stillQueued.Contains(g.GroupID)
                             || !g.Is(_groups.GetGroup(g.GroupID))))
@@ -659,7 +584,7 @@ namespace CentralServer.LobbyServer.Matchmaking
                     continue;
                 }
 
-                StartMatch(match);
+                StartMatch(snapshot, match);
 
                 DateTime now = UtcNow;
                 foreach (Matchmaker.MatchmakingGroup matchmakingGroup in match.Match.Groups)
@@ -681,15 +606,15 @@ namespace CentralServer.LobbyServer.Matchmaking
             }
         }
 
-        private void TryMatch()
+        private void TryMatch(SubTypeSnapshot snapshot)
         {
-            Dictionary<int, List<Matchmaker.MatchmakingGroup>> queuedGroupsBySubtype = GetAndConvertQueuedGroups();
-            List<ScoredMatchWithSubType> matches = FindMatches(queuedGroupsBySubtype);
-            StartBestMatch(matches);
+            Dictionary<int, List<Matchmaker.MatchmakingGroup>> queuedGroupsBySubtype = GetAndConvertQueuedGroups(snapshot);
+            List<ScoredMatchWithSubType> matches = FindMatches(snapshot, queuedGroupsBySubtype);
+            StartBestMatch(snapshot, matches);
         }
 
         // The match's groups are out of the queue already (TryTakeGroups)
-        private void StartMatch(ScoredMatchWithSubType match)
+        private void StartMatch(SubTypeSnapshot snapshot, ScoredMatchWithSubType match)
         {
             Dictionary<long, DateTime> queueEntryTimes = new();
             foreach (Matchmaker.MatchmakingGroup groupInfo in match.Match.Groups)
@@ -701,17 +626,17 @@ namespace CentralServer.LobbyServer.Matchmaking
             }
 
             var subTypeIndex = match.SubTypeIndex;
-            if (AsymmetricDescriptors.TryGetValue(GetSubType(match.SubTypeIndex).LocalizedName, out var descriptor))
+            if (snapshot.AsymmetricDescriptors.TryGetValue(snapshot.GetSubType(match.SubTypeIndex).LocalizedName, out var descriptor))
             {
                 subTypeIndex = descriptor.BaseSubTypeIndex;
             }
-            
+
             // The matchmaker's order says nothing about who plays which slot, so it is not kept
             _ = _host.StartGameAsync(
                 match.Match.TeamA.MatchPlayerDataList.Shuffle().ToList(),
                 match.Match.TeamB.MatchPlayerDataList.Shuffle().ToList(),
                 GameType,
-                MatchmakingQueueInfo.GameConfig.SubTypes.Select(st => st.Clone()).ToList(),
+                snapshot.CloneSubTypes(),
                 subTypeIndex,
                 queueEntryTimes)
                 .LogError();
@@ -787,45 +712,46 @@ namespace CentralServer.LobbyServer.Matchmaking
 
         public ushort FilterSubTypeMask(GroupInfo groupInfo, ushort selectedSubTypeMask)
         {
-            ushort mask = FilterSubTypeMaskForGroup(groupInfo, selectedSubTypeMask);
-            mask = FilterSubTypeMaskForEligibility(groupInfo, mask);
+            SubTypeSnapshot snapshot = Snapshot;
+            ushort mask = FilterSubTypeMaskForGroup(snapshot, groupInfo, selectedSubTypeMask);
+            mask = FilterSubTypeMaskForEligibility(snapshot, groupInfo, mask);
 
             if (mask == 0)
             {
                 mask = groupInfo.IsSolo()
                     ? (ushort)1
-                    : GetFallbackSubTypeMaskAllowedForGroups(selectedSubTypeMask);
+                    : GetFallbackSubTypeMaskAllowedForGroups(snapshot, selectedSubTypeMask);
 
                 log.Info($"No valid subqueues selected for group {groupInfo.GroupId}, "
-                         + $"falling back to subtype mask {DebugFormatSubTypeMask(mask)}");
+                         + $"falling back to subtype mask {DebugFormatSubTypeMask(snapshot, mask)}");
             }
-            
+
             return mask;
         }
-        
-        public ushort FilterSubTypeMaskForGroup(GroupInfo groupInfo, ushort selectedSubTypeMask)
+
+        private ushort FilterSubTypeMaskForGroup(SubTypeSnapshot snapshot, GroupInfo groupInfo, ushort selectedSubTypeMask)
         {
             if (groupInfo.IsSolo())
             {
                 return selectedSubTypeMask;
             }
 
-            ushort allowedSubTypeMask = GetSubTypeMaskAllowedForGroups();
-            log.Info($"Selected for group {groupInfo.GroupId}: {DebugFormatSubTypeMask(selectedSubTypeMask)}, "
-                     + $"allowed for groups: {DebugFormatSubTypeMask(allowedSubTypeMask)}");
+            ushort allowedSubTypeMask = GetSubTypeMaskAllowedForGroups(snapshot);
+            log.Info($"Selected for group {groupInfo.GroupId}: {DebugFormatSubTypeMask(snapshot, selectedSubTypeMask)}, "
+                     + $"allowed for groups: {DebugFormatSubTypeMask(snapshot, allowedSubTypeMask)}");
 
             return (ushort)(allowedSubTypeMask & selectedSubTypeMask);
         }
 
         // TODO generalize into queue requirement
-        public ushort FilterSubTypeMaskForEligibility(GroupInfo groupInfo, ushort selectedSubTypeMask)
+        private ushort FilterSubTypeMaskForEligibility(SubTypeSnapshot snapshot, GroupInfo groupInfo, ushort selectedSubTypeMask)
         {
             ushort mask = selectedSubTypeMask;
-            List<GameSubType> subTypes = MatchmakingQueueInfo.GameConfig.SubTypes;
+            IReadOnlyList<GameSubType> subTypes = snapshot.SubTypes;
             for (int i = 0; i < subTypes.Count; i++)
             {
                 if ((mask & (1u << i)) != 0
-                    && AsymmetricDescriptors.TryGetValue(subTypes[i].LocalizedName, out var descriptor)
+                    && snapshot.AsymmetricDescriptors.TryGetValue(subTypes[i].LocalizedName, out var descriptor)
                     && descriptor != null)
                 {
                     var account = _accounts.GetAccount(groupInfo.Leader);
@@ -840,11 +766,11 @@ namespace CentralServer.LobbyServer.Matchmaking
             return mask;
         }
 
-        private ushort GetSubTypeMaskAllowedForGroups()
+        private static ushort GetSubTypeMaskAllowedForGroups(SubTypeSnapshot snapshot)
         {
             ushort allowedSubTypeMask = 0;
 
-            List<GameSubType> subTypes = MatchmakingQueueInfo.GameConfig.SubTypes;
+            IReadOnlyList<GameSubType> subTypes = snapshot.SubTypes;
             for (int i = 0; i < subTypes.Count; i++)
             {
                 if (!subTypes[i].Mods.Contains(GameSubType.SubTypeMods.NotAllowedForGroups))
@@ -856,9 +782,9 @@ namespace CentralServer.LobbyServer.Matchmaking
             return allowedSubTypeMask;
         }
 
-        private ushort GetFallbackSubTypeMaskAllowedForGroups(ushort selectedSubTypeMask)
+        private ushort GetFallbackSubTypeMaskAllowedForGroups(SubTypeSnapshot snapshot, ushort selectedSubTypeMask)
         {
-            List<GameSubType> subTypes = MatchmakingQueueInfo.GameConfig.SubTypes;
+            IReadOnlyList<GameSubType> subTypes = snapshot.SubTypes;
             
             bool useAntiSocial = false;
             bool isAntiSocial = true;
@@ -892,17 +818,14 @@ namespace CentralServer.LobbyServer.Matchmaking
             return 0;
         }
 
-        private List<GameSubType> GetSubTypesFromMask(ushort mask)
-        {
-            return MatchmakingQueueInfo.GameConfig.SubTypes
-                .Where((t, i) => (mask & (1u << i)) != 0)
-                .ToList();
-        }
+        public string DebugFormatSubTypeMask(ushort subTypeMask) => DebugFormatSubTypeMask(Snapshot, subTypeMask);
 
-        public string DebugFormatSubTypeMask(ushort subTypeMask)
+        private static string DebugFormatSubTypeMask(SubTypeSnapshot snapshot, ushort subTypeMask)
         {
             return $"<{subTypeMask}> "
-                   + string.Join(", ", GetSubTypesFromMask(subTypeMask).Select(st => st.LocalizedName));
+                   + string.Join(", ", snapshot.SubTypes
+                       .Where((_, i) => (subTypeMask & (1u << i)) != 0)
+                       .Select(st => st.LocalizedName));
         }
 
         // metrics helpers

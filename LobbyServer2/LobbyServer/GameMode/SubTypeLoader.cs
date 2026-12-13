@@ -15,6 +15,8 @@ namespace CentralServer.LobbyServer.Gamemode;
 // - the sub types (GameSubTypes/<file>.json), which it must have;
 // - the asymmetric sub types (GameSubTypes/Asymmetric<game type>.json), if it has any;
 // - the matchmaking config (Matchmaking/<game type>.json), if it has one; the defaults otherwise.
+// A game type that has an asymmetric sub types or matchmaking config file can do without it: missing, it is reported
+// and taken for none.
 public static class SubTypeLoader
 {
     // The game types whose sub types come from config files
@@ -47,8 +49,9 @@ public static class SubTypeLoader
         _ => null,
     };
 
-    // Throws if the game type has no sub types file, or a file it has cannot be read or parsed. An asymmetric sub type
-    // that cannot be registered is left out, and reportError says why.
+    // Throws if the game type has no sub types file, a file it has cannot be read or parsed, or two of its sub types have
+    // one name. reportError is told of an asymmetric sub type that cannot be registered, which is left out, and of a
+    // file the game type can do without that is missing.
     public static SubTypeSnapshot Load(IConfigFiles files, GameType gameType, Action<string> reportError)
     {
         string subTypesFile = SubTypesFile(gameType)
@@ -56,10 +59,20 @@ public static class SubTypeLoader
         string subTypesText = files.ReadText(subTypesFile)
                               ?? throw new FileNotFoundException($"{subTypesFile} not found", subTypesFile);
         List<GameSubType> subTypes = Deserialize<List<GameSubType>>(subTypesText) ?? [];
+        // The matchmakers, the asymmetric sub types and the bans find a sub type by its name
+        string duplicate = subTypes
+            .GroupBy(subType => subType.LocalizedName)
+            .FirstOrDefault(sameName => sameName.Count() > 1)
+            ?.Key;
+        if (duplicate is not null)
+        {
+            throw new InvalidDataException($"{subTypesFile} has two sub types named {duplicate}");
+        }
         IReadOnlySet<string> withBans = ReadBans(subTypesText);
 
         Dictionary<string, AsymmetricSubTypeDescriptor> descriptors = new();
-        string asymmetricText = ReadIfAny(files, AsymmetricSubTypesFile(gameType));
+        string asymmetricText = ReadOptional(
+            files, AsymmetricSubTypesFile(gameType), reportError, $"no asymmetric {gameType} sub types");
         if (asymmetricText is not null)
         {
             foreach (AsymmetricSubTypeConfig config in Deserialize<List<AsymmetricSubTypeConfig>>(asymmetricText) ?? [])
@@ -68,7 +81,8 @@ public static class SubTypeLoader
             }
         }
 
-        string matchmakingConfigText = ReadIfAny(files, MatchmakingConfigFile(gameType));
+        string matchmakingConfigText = ReadOptional(
+            files, MatchmakingConfigFile(gameType), reportError, $"the default {gameType} matchmaking config");
         MatchmakingConfigBundle matchmakingConfig = matchmakingConfigText is null
             ? null
             : Deserialize<MatchmakingConfigBundle>(matchmakingConfigText);
@@ -76,7 +90,21 @@ public static class SubTypeLoader
         return new SubTypeSnapshot(gameType, subTypes, descriptors, withBans, matchmakingConfig);
     }
 
-    private static string ReadIfAny(IConfigFiles files, string path) => path is null ? null : files.ReadText(path);
+    // The text of a file the game type can do without, if it has one; reported if it is missing
+    private static string ReadOptional(IConfigFiles files, string path, Action<string> reportError, string instead)
+    {
+        if (path is null)
+        {
+            return null;
+        }
+
+        string text = files.ReadText(path);
+        if (text is null)
+        {
+            reportError($"{path} not found, using {instead}");
+        }
+        return text;
+    }
 
     private static T Deserialize<T>(string text)
     {
@@ -104,7 +132,7 @@ public static class SubTypeLoader
     }
 
     // Adds the asymmetric sub type to the sub types and descriptors being loaded, or reports why it cannot be. Internal
-    // for MatchmakingQueue, until it loads its sub types from the catalog.
+    // for SubTypeLoaderTest.
     internal static void RegisterAsymmetricSubType(
         List<GameSubType> subTypes,
         Dictionary<string, AsymmetricSubTypeDescriptor> descriptors,

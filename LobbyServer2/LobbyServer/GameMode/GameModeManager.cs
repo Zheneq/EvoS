@@ -17,19 +17,21 @@ namespace CentralServer.LobbyServer.Gamemode
     {
         private static readonly ILog log = LogManager.GetLogger(typeof(GameModeManager));
         private const string ConfigPath = @"Config/GameSubTypes/";
-        private static readonly Dictionary<GameType, string> ConfigFiles = new()
-        {
-            { GameType.PvP, "DeathMatch.json" },
-            { GameType.Custom, "Custom.json" },
-            { GameType.Coop, "Coop.json" }
-        };
-        private static readonly Dictionary<GameType, string> AsymmetricConfigFiles = new()
-        {
-            { GameType.PvP, "AsymmetricPvP.json" },
-        };
+        private const string CustomSubTypesFile = "Custom.json";
 
-        // Filled by every queue that loads its sub types, which they may do at the same time
+        // Filled by the queues, from each snapshot of their sub types (SubTypeCatalog), and by every read of the custom
+        // games' sub types, which they may do at the same time
         private static readonly ConcurrentDictionary<string, bool> LocalizedNameToBans = new();
+
+        // The bans of the queue's sub types, for the draft. Until a game reads them from the snapshot its match was made
+        // with.
+        internal static void RememberBans(SubTypeSnapshot snapshot)
+        {
+            foreach (GameSubType subType in snapshot.SubTypes)
+            {
+                LocalizedNameToBans[subType.LocalizedName] = snapshot.HasBans(subType.LocalizedName);
+            }
+        }
 
         public static bool GetBans(string name)
         {
@@ -118,36 +120,7 @@ namespace CentralServer.LobbyServer.Gamemode
             };
         }
 
-        internal static List<GameSubType> LoadSubTypesForGameType(GameType gameType)
-        {
-            if (ConfigFiles.TryGetValue(gameType, out string filename))
-            {
-                return LoadGameSubTypes(filename);
-            }
-            return [];
-        }
-
-        internal static List<AsymmetricSubTypeConfig> LoadAsymmetricSubTypesForGameType(GameType gameType)
-        {
-            if (!AsymmetricConfigFiles.TryGetValue(gameType, out string filename))
-            {
-                return [];
-            }
-            JsonReader reader = null;
-            try
-            {
-                reader = new JsonTextReader(new StreamReader(ConfigPath + filename));
-                return new JsonSerializer().Deserialize<List<AsymmetricSubTypeConfig>>(reader) ?? [];
-            }
-            catch (Exception e)
-            {
-                log.Error($"Failed to load asymmetric subtypes for {gameType}", e);
-                return [];
-            }
-            finally { reader?.Close(); }
-        }
-
-        /// <summary>
+/// <summary>
         /// Reads a json file that represents a GameSubType
         /// </summary>
         /// <param name="filename">File name inside the folder 'Config/GameSubTypes/'</param>
@@ -198,7 +171,7 @@ namespace CentralServer.LobbyServer.Gamemode
             {
                 IsActive = LobbyConfiguration.GetGameTypeCustomAvailable(),
                 MaxWillFillPerTeam = 5,
-                SubTypes = LoadGameSubTypes(ConfigFiles[GameType.Custom])
+                SubTypes = LoadGameSubTypes(CustomSubTypesFile)
             };
         }
 

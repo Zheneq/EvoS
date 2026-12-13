@@ -77,7 +77,8 @@ public class MatchEventManagerTest : EvosTest
 
         _groups = new GroupManager(_sessions, _notifier, _accounts, _time);
         _availability = new GameTypeAvailabilityManager(_notifier);
-        _queue = new MatchmakingQueue(GameType.PvP, true, new IdleQueueHost(), _groups,
+        _queue = new MatchmakingQueue(GameType.PvP, true, new SubTypeCatalog(TestSubTypeFiles.Repository()),
+            new IdleQueueHost(), _groups,
             new FakeServerPool { Available = true }, new QueuePriorityManager(_time), _notifier, _accounts,
             Mock.Of<MatchHistoryDao>(), _time);
         var matchmaking = new Mock<IMatchmakingManager>();

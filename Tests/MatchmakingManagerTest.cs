@@ -47,6 +47,7 @@ public class MatchmakingManagerTest : EvosTest
         _groups = new GroupManager(_sessions, _notifier, accounts, _time);
         _availability = new GameTypeAvailabilityManager(_notifier);
         _matchmaking = new MatchmakingManager(_sessions, _groups, _penalties.Object, _availability,
+            new SubTypeCatalog(TestSubTypeFiles.Repository()),
             new QueuePriorityManager(_time), Mock.Of<IGameRegistry>(), _servers, _notifier, accounts,
             Mock.Of<MatchHistoryDao>(), _time);
     }

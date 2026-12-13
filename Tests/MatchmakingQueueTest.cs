@@ -1,4 +1,4 @@
-using System.Reflection;
+using CentralServer.LobbyServer.Gamemode;
 using CentralServer.LobbyServer.Group;
 using CentralServer.LobbyServer.Matchmaking;
 using EvoS.Framework.Constants.Enums;
@@ -7,6 +7,7 @@ using EvoS.Framework.DataAccess.Daos;
 using EvoS.Framework.Network.Static;
 using Microsoft.Extensions.Time.Testing;
 using Moq;
+using Newtonsoft.Json.Linq;
 using Tests.Lib;
 using Xunit.Abstractions;
 
@@ -16,7 +17,10 @@ namespace Tests;
 /// Tests for <see cref="MatchmakingQueue"/>, each on a queue of its own: a real <see cref="GroupManager"/> over a
 /// <see cref="FakeSessionRegistry"/>, a <see cref="FakeServerPool"/>, a recording host in place of the
 /// <see cref="MatchmakingManager"/>, an in-memory account store of its own (<see cref="DB.CreateInMemory"/>) and a
-/// fake clock, so that they share no state with other tests. The sub types are the repository's (Config/GameSubTypes), which the build copies next to the tests.
+/// fake clock, so that they share no state with other tests. The sub types are the repository's (Config, which the build
+/// copies next to the tests) in a <see cref="SubTypeCatalog"/> over in-memory copies of the files
+/// (<see cref="TestSubTypeFiles.Repository"/>), which a test can change: the catalog reloads them at once, and the queue
+/// takes the new ones in on its next update.
 /// The recording host does not filter sub types, so each group queues with the mask the test gives it.
 /// </summary>
 public class MatchmakingQueueTest : EvosTest
@@ -37,17 +41,20 @@ public class MatchmakingQueueTest : EvosTest
     private const string Asymmetric3Deathmatch = "Asymmetric3Deathmatch@SubTypes";
     private const string RankedCustom = "RankedCustom@SubTypes"; // Draft
     private const string Asymmetric2Draft = "Asymmetric2Draft@SubTypes";
-    private const string TestAsymmetric = "TestAsymmetric@SubTypes"; // in no config: registered by a test
+    private const string AddedVsBots = "AddedVsBots@SubTypes"; // in no config: added to Coop's by a test
 
     private readonly FakeTimeProvider _time = new(new DateTimeOffset(2026, 1, 1, 12, 0, 0, TimeSpan.Zero));
     private readonly ReadHookAccountDao _accountDao = new(DB.CreateInMemory().AccountDao);
     private readonly FakeServerPool _servers = new() { Available = true };
     private readonly RecordingQueueHost _host = new();
+    private readonly FakeConfigFiles _files = TestSubTypeFiles.Repository();
+    private readonly SubTypeCatalog _catalog;
     private readonly IGroupRegistry _groups;
     private readonly IQueuePriorityManager _priority;
 
     public MatchmakingQueueTest(ITestOutputHelper output) : base(output)
     {
+        _catalog = new SubTypeCatalog(_files);
         _groups = new GroupManager(new FakeSessionRegistry(), new RecordingClientNotifier(), _accountDao, _time);
         _priority = new QueuePriorityManager(_time);
     }
@@ -119,18 +126,33 @@ public class MatchmakingQueueTest : EvosTest
 
     private MatchmakingQueue MakeQueue(GameType gameType, bool isRanked)
     {
-        return new MatchmakingQueue(gameType, isRanked, _host, _groups, _servers, _priority,
+        return new MatchmakingQueue(gameType, isRanked, _catalog, _host, _groups, _servers, _priority,
             new RecordingClientNotifier(), _accountDao, Mock.Of<MatchHistoryDao>(), _time);
     }
 
-    private static int SubTypeIndex(MatchmakingQueue queue, string subType)
+    // In the queue's sub types as the catalog has them now, which the queue takes in on its next update
+    private int SubTypeIndex(MatchmakingQueue queue, string subType)
     {
-        int index = queue.MatchmakingQueueInfo.GameConfig.SubTypes.FindIndex(st => st.LocalizedName == subType);
+        int index = _catalog.Get(queue.GameType).SubTypes
+            .Select(st => st.LocalizedName)
+            .ToList()
+            .IndexOf(subType);
         Assert.True(index >= 0, $"{subType} is not in the {queue.GameType} queue");
         return index;
     }
 
-    private static ushort Mask(MatchmakingQueue queue, params string[] subTypes)
+    // Changes the sub types file, which the catalog reloads at once
+    private void ChangeSubTypes(string file, Action<JArray> change)
+    {
+        JArray subTypes = JArray.Parse(_files.ReadText(file)!);
+        change(subTypes);
+        _files.Write(file, subTypes.ToString());
+    }
+
+    private static JObject Entry(JArray subTypes, string name) =>
+        (JObject)subTypes.First(subType => (string?)subType["LocalizedName"] == name);
+
+    private ushort Mask(MatchmakingQueue queue, params string[] subTypes)
     {
         return (ushort)subTypes.Aggregate(0, (mask, subType) => mask | (1 << SubTypeIndex(queue, subType)));
     }
@@ -415,29 +437,63 @@ public class MatchmakingQueueTest : EvosTest
         Assert.Empty(_host.GroupsLeftQueue);
     }
 
-    // A sub type added to the files while the server runs has no matchmaker (they are built when the queue is): it is
-    // skipped with one error, however many ticks, and the other sub types still match
+    // A sub type added to the file while the server runs is matched from the next update: the queue builds the
+    // matchmakers of each new snapshot of its sub types
     [Fact]
-    public void Update_SubTypeWithoutMatchmaker_SkippedAndOthersStillMatch()
+    public void Update_SubTypeAddedToTheFile_Matched()
     {
         MatchmakingQueue queue = CoopQueue();
-        string orphan = queue.MatchmakingQueueInfo.GameConfig.SubTypes
-            .Select(subType => subType.LocalizedName)
-            .First(name => name != SingleGroupVsBots);
-        var matchmakers = (Dictionary<string, Matchmaker>)typeof(MatchmakingQueue)
-            .GetField("Matchmakers", BindingFlags.NonPublic | BindingFlags.Instance)!
-            .GetValue(queue)!;
-        Assert.True(matchmakers.Remove(orphan));
-        Enqueue(queue, MakeGroup(Mask(queue, SingleGroupVsBots), A));
+        ChangeSubTypes(TestSubTypeFiles.Coop, subTypes =>
+        {
+            JObject added = (JObject)Entry(subTypes, SingleGroupVsBots).DeepClone();
+            added["LocalizedName"] = AddedVsBots;
+            subTypes.Add(added);
+        });
+        Enqueue(queue, MakeGroup(Mask(queue, AddedVsBots), A));
 
-        using LogCapture logs = new();
-        queue.Update();
         queue.Update();
 
-        Assert.Single(_host.StartedGames);
-        Assert.Single(logs.Errors(), e => e.RenderedMessage.Contains(orphan));
+        Assert.Equal(SubTypeIndex(queue, AddedVsBots), Assert.Single(_host.StartedGames).SubTypeIndex);
     }
 
+    // A sub type's new contents reach matching from the next update: against bots, the group that queued first
+    // no longer fits the smaller team, and the one after it plays
+    [Fact]
+    public void Update_SubTypeChangedInTheFile_MatchedByItsNewContents()
+    {
+        MatchmakingQueue queue = CoopQueue();
+        GroupInfo pair = MakeGroup(Mask(queue, SingleGroupVsBots), A, B);
+        Enqueue(queue, pair);
+        _time.Advance(TimeSpan.FromSeconds(10));
+        Enqueue(queue, MakeGroup(Mask(queue, SingleGroupVsBots), C));
+        ChangeSubTypes(TestSubTypeFiles.Coop, subTypes => Entry(subTypes, SingleGroupVsBots)["TeamAPlayers"] = 1);
+
+        queue.Update();
+
+        Assert.Equal([C], Assert.Single(_host.StartedGames).TeamA.Select(player => player.AccountId));
+        Assert.True(queue.IsQueued(pair.GroupId));
+    }
+
+    // The draft reads a sub type's bans from GameModeManager, until a game reads them from the snapshot its match
+    // was made with: the queue puts each new snapshot's there
+    [Fact]
+    public void Update_NewSnapshot_DraftBansFollow()
+    {
+        string name = $"Bans{Guid.NewGuid():N}@SubTypes";
+        MatchmakingQueue queue = PvPQueue();
+        ChangeSubTypes(TestSubTypeFiles.DeathMatch, subTypes =>
+        {
+            JObject added = (JObject)Entry(subTypes, Deathmatch).DeepClone();
+            added["LocalizedName"] = name;
+            added["Bans"] = true;
+            subTypes.Add(added);
+        });
+        Assert.False(GameModeManager.GetBans(name));
+
+        queue.Update();
+
+        Assert.True(GameModeManager.GetBans(name));
+    }
     // ---- FilterSubTypeMask ----
 
     [Fact]
@@ -526,158 +582,11 @@ public class MatchmakingQueueTest : EvosTest
         Assert.Null(CoopQueue().FindAsymmetricDescriptor(Deathmatch, 2));
     }
 
-    // ---- RegisterAsymmetricSubType ----
-
-    // Named like its base, GetConf would follow it to itself forever; named like another sub type, it would pass
-    // that one off as asymmetric. Registered twice as on two ticks, logged once.
-    [Theory]
-    [InlineData(Deathmatch, Deathmatch)]
-    [InlineData(Asymmetric2Deathmatch, RankedCustom)]
-    public void RegisterAsymmetricSubType_NameTaken_IgnoredWithOneError(string name, string baseSubType)
-    {
-        MatchmakingQueue queue = PvPQueue();
-        List<GameSubType> subTypes = queue.MatchmakingQueueInfo.GameConfig.SubTypes.ToList();
-        Dictionary<string, AsymmetricSubTypeDescriptor> descriptors = new();
-        int count = subTypes.Count;
-        AsymmetricSubTypeConfig config = new()
-        {
-            LocalizedName = name,
-            BaseSubTypeName = baseSubType,
-            NumControlledCharacters = 2,
-        };
-
-        using LogCapture logs = new();
-        queue.RegisterAsymmetricSubType(subTypes, descriptors, config);
-        queue.RegisterAsymmetricSubType(subTypes, descriptors, config);
-
-        Assert.Equal(count, subTypes.Count);
-        Assert.Empty(descriptors);
-        Assert.Single(logs.Errors(), e => e.RenderedMessage.Contains($"Cannot register asymmetric subtype {name}"));
-    }
-
-    // After an asymmetric sub type of Deathmatch for 2 characters: one based on it would start its games as an
-    // asymmetric sub type, and another for Deathmatch and 2 characters could not be told apart from it. Registered
-    // twice as on two ticks, logged once; the first one stays.
-    [Theory]
-    [InlineData(TestAsymmetric, 3)]
-    [InlineData(Deathmatch, 2)]
-    public void RegisterAsymmetricSubType_ClashesWithAsymmetricSubType_IgnoredWithOneError(
-        string baseSubType,
-        int numControlledCharacters)
-    {
-        const string name = "TestAsymmetricClash@SubTypes";
-        MatchmakingQueue queue = PvPQueue();
-        List<GameSubType> subTypes = queue.MatchmakingQueueInfo.GameConfig.SubTypes.ToList();
-        Dictionary<string, AsymmetricSubTypeDescriptor> descriptors = new();
-        queue.RegisterAsymmetricSubType(subTypes, descriptors, new AsymmetricSubTypeConfig
-        {
-            LocalizedName = TestAsymmetric,
-            BaseSubTypeName = Deathmatch,
-            NumControlledCharacters = 2,
-        });
-        int count = subTypes.Count;
-        AsymmetricSubTypeConfig config = new()
-        {
-            LocalizedName = name,
-            BaseSubTypeName = baseSubType,
-            NumControlledCharacters = numControlledCharacters,
-        };
-
-        using LogCapture logs = new();
-        queue.RegisterAsymmetricSubType(subTypes, descriptors, config);
-        queue.RegisterAsymmetricSubType(subTypes, descriptors, config);
-
-        Assert.Equal(count, subTypes.Count);
-        Assert.Equal(TestAsymmetric, Assert.Single(descriptors).Key);
-        Assert.Single(logs.Errors(), e => e.RenderedMessage.Contains($"Cannot register asymmetric subtype {name}"));
-    }
-
-    // One character would be recorded like a base filler's games, none would take no slot, and five fit in no team
-    // of Deathmatch (4). PvP's AllFourCharacters has bots, which the game would add on top of the players. Registered
-    // twice as on two ticks, logged once.
-    [Theory]
-    [InlineData(Deathmatch, 1)]
-    [InlineData(Deathmatch, 0)]
-    [InlineData(Deathmatch, -1)]
-    [InlineData(Deathmatch, 5)]
-    [InlineData(AllFourCharacters, 2)]
-    public void RegisterAsymmetricSubType_Misconfigured_IgnoredWithOneError(
-        string baseSubType,
-        int numControlledCharacters)
-    {
-        MatchmakingQueue queue = PvPQueue();
-        List<GameSubType> subTypes = queue.MatchmakingQueueInfo.GameConfig.SubTypes.ToList();
-        Dictionary<string, AsymmetricSubTypeDescriptor> descriptors = new();
-        int count = subTypes.Count;
-        AsymmetricSubTypeConfig config = new()
-        {
-            LocalizedName = TestAsymmetric,
-            BaseSubTypeName = baseSubType,
-            NumControlledCharacters = numControlledCharacters,
-        };
-
-        using LogCapture logs = new();
-        queue.RegisterAsymmetricSubType(subTypes, descriptors, config);
-        queue.RegisterAsymmetricSubType(subTypes, descriptors, config);
-
-        Assert.Equal(count, subTypes.Count);
-        Assert.Empty(descriptors);
-        Assert.Single(logs.Errors(),
-            e => e.RenderedMessage.Contains($"Cannot register asymmetric subtype {TestAsymmetric}"));
-    }
-
-    // A player controlling a whole team fits
-    [Fact]
-    public void RegisterAsymmetricSubType_AsManyCharactersAsATeam_Registered()
-    {
-        MatchmakingQueue queue = PvPQueue();
-        List<GameSubType> subTypes = queue.MatchmakingQueueInfo.GameConfig.SubTypes.ToList();
-        Dictionary<string, AsymmetricSubTypeDescriptor> descriptors = new();
-
-        queue.RegisterAsymmetricSubType(subTypes, descriptors, new AsymmetricSubTypeConfig
-        {
-            LocalizedName = TestAsymmetric,
-            BaseSubTypeName = Deathmatch,
-            NumControlledCharacters = 4,
-        });
-
-        Assert.Equal(TestAsymmetric, Assert.Single(descriptors).Key);
-        Assert.Equal(TestAsymmetric, subTypes[^1].LocalizedName);
-    }
-
-    // An entry with no name, or a null one in the file, is ignored, not thrown on: that would stop the queue's update
-    // on every tick, and its construction
-    [Theory]
-    [InlineData(null)]
-    [InlineData("")]
-    public void RegisterAsymmetricSubType_NoName_IgnoredWithOneError(string? name)
-    {
-        MatchmakingQueue queue = PvPQueue();
-        List<GameSubType> subTypes = queue.MatchmakingQueueInfo.GameConfig.SubTypes.ToList();
-        Dictionary<string, AsymmetricSubTypeDescriptor> descriptors = new();
-        int count = subTypes.Count;
-        AsymmetricSubTypeConfig config = new()
-        {
-            LocalizedName = name,
-            BaseSubTypeName = Deathmatch,
-            NumControlledCharacters = 2,
-        };
-
-        using LogCapture logs = new();
-        queue.RegisterAsymmetricSubType(subTypes, descriptors, config);
-        queue.RegisterAsymmetricSubType(subTypes, descriptors, config);
-        queue.RegisterAsymmetricSubType(subTypes, descriptors, null!);
-
-        Assert.Equal(count, subTypes.Count);
-        Assert.Empty(descriptors);
-        Assert.Equal(2, logs.Errors().Count(e => e.RenderedMessage.Contains("Cannot register an asymmetric subtype")));
-    }
-
     // ---- Asymmetric matchmaking ----
 
-    // The config is reloaded on every tick; the first asymmetric sub type of a base keeps matching the base's pool.
-    // Each one used to see its own copy from the previous tick and step down, so the pool went round to the next one
-    // and, a tick in four, to none.
+    // A reload builds the descriptors anew; the first asymmetric sub type of a base keeps matching the base's pool.
+    // Each one used to see its own copy from the previous load and step down, so the pool went round to the next one
+    // and, a load in four, to none.
     [Theory]
     [InlineData(Deathmatch, Asymmetric2Deathmatch)]
     [InlineData(RankedCustom, Asymmetric2Draft)]
@@ -686,8 +595,9 @@ public class MatchmakingQueueTest : EvosTest
         MatchmakingQueue queue = PvPQueue();
 
         AssertOwner();
-        for (int tick = 0; tick < 4; tick++)
+        for (int reload = 0; reload < 4; reload++)
         {
+            _files.Write(TestSubTypeFiles.AsymmetricPvP, _files.ReadText(TestSubTypeFiles.AsymmetricPvP)!);
             queue.Update();
             AssertOwner();
         }
@@ -725,45 +635,19 @@ public class MatchmakingQueueTest : EvosTest
 
     // ---- GetConf ----
 
-    // Holds until the queue's next update, which reloads the config from the file
-    private static void SetConf(MatchmakingQueue queue, MatchmakingConfigBundle conf)
-    {
-        typeof(MatchmakingQueue)
-            .GetField("Conf", BindingFlags.NonPublic | BindingFlags.Instance)!
-            .SetValue(queue, conf);
-    }
-
+    // The matchmaking config file's, as the catalog last loaded it; an asymmetric sub type without its own has its
+    // base's
     [Fact]
-    public void GetConf_AsymmetricSubType_InheritsBaseSubTypes()
+    public void GetConf_FromTheFile()
     {
         MatchmakingQueue queue = PvPQueue();
-        MatchmakingConfiguration deathmatchConf = new();
-        SetConf(queue, new MatchmakingConfigBundle { subTypes = { [Deathmatch] = deathmatchConf } });
 
-        Assert.Same(deathmatchConf, queue.GetConf(Asymmetric2Deathmatch));
-    }
+        _files.Write(TestSubTypeFiles.PvPMatchmaking,
+            $$"""{ "subTypes": { "{{Deathmatch}}": { "FallbackTime": "00:00:42" } } }""");
 
-    [Fact]
-    public void GetConf_AsymmetricSubTypeWithItsOwn_UsesItsOwn()
-    {
-        MatchmakingQueue queue = PvPQueue();
-        MatchmakingConfiguration asymmetricConf = new();
-        SetConf(queue, new MatchmakingConfigBundle
-        {
-            subTypes = { [Deathmatch] = new MatchmakingConfiguration(), [Asymmetric2Deathmatch] = asymmetricConf }
-        });
-
-        Assert.Same(asymmetricConf, queue.GetConf(Asymmetric2Deathmatch));
-    }
-
-    [Fact]
-    public void GetConf_NeitherHasItsOwn_Default()
-    {
-        MatchmakingQueue queue = PvPQueue();
-        MatchmakingConfigBundle bundle = new();
-        SetConf(queue, bundle);
-
-        Assert.Same(bundle.Default, queue.GetConf(Asymmetric2Deathmatch));
+        Assert.Equal(TimeSpan.FromSeconds(42), queue.GetConf(Deathmatch).FallbackTime);
+        Assert.Equal(TimeSpan.FromSeconds(42), queue.GetConf(Asymmetric2Deathmatch).FallbackTime);
+        Assert.Equal(TimeSpan.FromMinutes(10), queue.GetConf(RankedCustom).FallbackTime);
     }
 
     // ---- Metrics ----

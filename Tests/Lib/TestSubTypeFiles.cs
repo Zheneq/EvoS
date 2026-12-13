@@ -1,3 +1,4 @@
+using CentralServer.LobbyServer.Gamemode;
 using Newtonsoft.Json.Linq;
 
 namespace Tests.Lib;
@@ -49,6 +50,24 @@ public static class TestSubTypeFiles
                 .Cast<object>()
                 .ToArray())
             .ToString();
+    }
+
+    /// <summary>
+    /// In-memory copies of the repository's files (Config, which the build copies next to the tests), for a test to
+    /// change without touching the others'.
+    /// </summary>
+    public static FakeConfigFiles Repository()
+    {
+        FakeConfigFiles files = new();
+        foreach (string file in SubTypeLoader.GameTypes.SelectMany(SubTypeLoader.FilesOf))
+        {
+            string path = Path.Combine("Config", file);
+            if (File.Exists(path))
+            {
+                files.With(file, File.ReadAllText(path));
+            }
+        }
+        return files;
     }
 
     /// <summary>

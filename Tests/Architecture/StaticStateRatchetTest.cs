@@ -59,8 +59,6 @@ public class StaticStateRatchetTest
         "CentralServer.LobbyServer.Discord.DiscordManager._instance",
         "CentralServer.LobbyServer.Friend.FriendManager.PendingUpdate",
         "CentralServer.LobbyServer.Friend.FriendManager.StatusMap",
-        "CentralServer.LobbyServer.Gamemode.GameModeManager.AsymmetricConfigFiles",
-        "CentralServer.LobbyServer.Gamemode.GameModeManager.ConfigFiles",
         "CentralServer.LobbyServer.Gamemode.GameModeManager.LocalizedNameToBans",
         "CentralServer.LobbyServer.Group.GroupManager.Instance",
         "CentralServer.LobbyServer.Group.GroupMessages.AlreadyTheLeader",

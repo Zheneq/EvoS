@@ -19,6 +19,9 @@ public class SubTypeLoaderTest(ITestOutputHelper output) : EvosTest(output)
     private const string Other = "Other@Test";
     private const string Asymmetric2 = "Asymmetric2Base@Test";
 
+    // A matchmaking config file with no sub types' config, for a test about something else to have one
+    private const string NoConfig = """{ "subTypes": {} }""";
+
     private readonly List<string> _errors = [];
 
     private SubTypeSnapshot Load(FakeConfigFiles files, GameType gameType = GameType.PvP) =>
@@ -32,7 +35,8 @@ public class SubTypeLoaderTest(ITestOutputHelper output) : EvosTest(output)
     {
         FakeConfigFiles files = new FakeConfigFiles()
             .With(DeathMatch, SubTypes(SubType(Base), SubType(Other)))
-            .With(AsymmetricPvP, Asymmetric((Asymmetric2, Base, 2)));
+            .With(AsymmetricPvP, Asymmetric((Asymmetric2, Base, 2)))
+            .With(PvPMatchmaking, NoConfig);
 
         SubTypeSnapshot snapshot = Load(files);
 
@@ -78,19 +82,37 @@ public class SubTypeLoaderTest(ITestOutputHelper output) : EvosTest(output)
         Assert.Equal(TimeSpan.FromMinutes(10), snapshot.GetConf(Other).FallbackTime);
     }
 
-    // Coop has no asymmetric sub types or matchmaking config files, and PvP need not have them
-    [Theory]
-    [InlineData(GameType.PvP, DeathMatch)]
-    [InlineData(GameType.Coop, Coop)]
-    public void Load_OnlyTheSubTypesFile_NoAsymmetricSubTypesDefaultConfig(GameType gameType, string subTypesFile)
+    // PvP can do without its asymmetric sub types and matchmaking config files, which are reported missing
+    [Fact]
+    public void Load_OptionalFilesMissing_ReportedNoAsymmetricSubTypesDefaultConfig()
     {
-        FakeConfigFiles files = new FakeConfigFiles().With(subTypesFile, SubTypes(SubType(Base)));
+        FakeConfigFiles files = new FakeConfigFiles().With(DeathMatch, SubTypes(SubType(Base)));
 
-        SubTypeSnapshot snapshot = Load(files, gameType);
+        SubTypeSnapshot snapshot = Load(files);
 
         Assert.Equal([Base], Names(snapshot));
         Assert.Empty(snapshot.AsymmetricDescriptors);
         Assert.Equal(TimeSpan.FromMinutes(10), snapshot.GetConf(Base).FallbackTime);
+        Assert.Equal(
+            [
+                $"{AsymmetricPvP} not found, using no asymmetric PvP sub types",
+                $"{PvPMatchmaking} not found, using the default PvP matchmaking config",
+            ],
+            _errors);
+    }
+
+    // Coop has neither file: nothing is missing
+    [Fact]
+    public void Load_GameTypeWithOnlyASubTypesFile_NothingReported()
+    {
+        FakeConfigFiles files = new FakeConfigFiles().With(Coop, SubTypes(SubType(Base)));
+
+        SubTypeSnapshot snapshot = Load(files, GameType.Coop);
+
+        Assert.Equal([Base], Names(snapshot));
+        Assert.Empty(snapshot.AsymmetricDescriptors);
+        Assert.Equal(TimeSpan.FromMinutes(10), snapshot.GetConf(Base).FallbackTime);
+        Assert.Empty(_errors);
     }
 
     // The others are registered
@@ -99,7 +121,8 @@ public class SubTypeLoaderTest(ITestOutputHelper output) : EvosTest(output)
     {
         FakeConfigFiles files = new FakeConfigFiles()
             .With(DeathMatch, SubTypes(SubType(Base)))
-            .With(AsymmetricPvP, Asymmetric(("Orphan@Test", "Missing@Test", 2), (Asymmetric2, Base, 2)));
+            .With(AsymmetricPvP, Asymmetric(("Orphan@Test", "Missing@Test", 2), (Asymmetric2, Base, 2)))
+            .With(PvPMatchmaking, NoConfig);
 
         SubTypeSnapshot snapshot = Load(files);
 
@@ -166,5 +189,175 @@ public class SubTypeLoaderTest(ITestOutputHelper output) : EvosTest(output)
         copies[0].LocalizedName = Other;
 
         Assert.Equal([Base], Names(snapshot));
+    }
+
+    [Fact]
+    public void Load_TwoSubTypesOfOneName_Throws()
+    {
+        FakeConfigFiles files = new FakeConfigFiles().With(DeathMatch, SubTypes(SubType(Base), SubType(Base)));
+
+        Assert.Throws<InvalidDataException>(() => Load(files));
+    }
+
+    [Fact]
+    public void GetConf_AsymmetricSubTypeWithItsOwn_UsesItsOwn()
+    {
+        FakeConfigFiles files = new FakeConfigFiles()
+            .With(DeathMatch, SubTypes(SubType(Base)))
+            .With(AsymmetricPvP, Asymmetric((Asymmetric2, Base, 2)))
+            .With(PvPMatchmaking, $$"""
+                { "subTypes": {
+                    "{{Base}}": { "FallbackTime": "00:01:00" },
+                    "{{Asymmetric2}}": { "FallbackTime": "00:02:00" }
+                } }
+                """);
+
+        Assert.Equal(TimeSpan.FromMinutes(2), Load(files).GetConf(Asymmetric2).FallbackTime);
+    }
+
+    // ---- RegisterAsymmetricSubType, on the repository's PvP sub types ----
+
+    private const string Deathmatch = "Deathmatch@SubTypes";
+    private const string Asymmetric2Deathmatch = "Asymmetric2Deathmatch@SubTypes";
+    private const string RankedCustom = "RankedCustom@SubTypes";
+    private const string AllFourCharacters = "AllFourCharacters@SubTypes"; // has bots
+    private const string TestAsymmetric = "TestAsymmetric@SubTypes"; // in no config
+
+    // With the asymmetric sub types registered from the file; the descriptors a test registers to start from none
+    private static List<GameSubType> RepositoryPvP() =>
+        SubTypeLoader.Load(Repository(), GameType.PvP, _ => { }).SubTypes.ToList();
+
+    private void Register(
+        List<GameSubType> subTypes,
+        Dictionary<string, AsymmetricSubTypeDescriptor> descriptors,
+        AsymmetricSubTypeConfig? config)
+    {
+        SubTypeLoader.RegisterAsymmetricSubType(subTypes, descriptors, config!, _errors.Add);
+    }
+
+    // Named like its base, GetConf would follow it to itself forever; named like another sub type, it would pass
+    // that one off as asymmetric
+    [Theory]
+    [InlineData(Deathmatch, Deathmatch)]
+    [InlineData(Asymmetric2Deathmatch, RankedCustom)]
+    public void RegisterAsymmetricSubType_NameTaken_LeftOutAndReported(string name, string baseSubType)
+    {
+        List<GameSubType> subTypes = RepositoryPvP();
+        Dictionary<string, AsymmetricSubTypeDescriptor> descriptors = new();
+        int count = subTypes.Count;
+
+        Register(subTypes, descriptors, new AsymmetricSubTypeConfig
+        {
+            LocalizedName = name,
+            BaseSubTypeName = baseSubType,
+            NumControlledCharacters = 2,
+        });
+
+        Assert.Equal(count, subTypes.Count);
+        Assert.Empty(descriptors);
+        Assert.Contains($"Cannot register asymmetric subtype {name}", Assert.Single(_errors));
+    }
+
+    // After an asymmetric sub type of Deathmatch for 2 characters: one based on it would start its games as an
+    // asymmetric sub type, and another for Deathmatch and 2 characters could not be told apart from it. The first one
+    // stays.
+    [Theory]
+    [InlineData(TestAsymmetric, 3)]
+    [InlineData(Deathmatch, 2)]
+    public void RegisterAsymmetricSubType_ClashesWithAsymmetricSubType_LeftOutAndReported(
+        string baseSubType,
+        int numControlledCharacters)
+    {
+        const string name = "TestAsymmetricClash@SubTypes";
+        List<GameSubType> subTypes = RepositoryPvP();
+        Dictionary<string, AsymmetricSubTypeDescriptor> descriptors = new();
+        Register(subTypes, descriptors, new AsymmetricSubTypeConfig
+        {
+            LocalizedName = TestAsymmetric,
+            BaseSubTypeName = Deathmatch,
+            NumControlledCharacters = 2,
+        });
+        int count = subTypes.Count;
+
+        Register(subTypes, descriptors, new AsymmetricSubTypeConfig
+        {
+            LocalizedName = name,
+            BaseSubTypeName = baseSubType,
+            NumControlledCharacters = numControlledCharacters,
+        });
+
+        Assert.Equal(count, subTypes.Count);
+        Assert.Equal(TestAsymmetric, Assert.Single(descriptors).Key);
+        Assert.Contains($"Cannot register asymmetric subtype {name}", Assert.Single(_errors));
+    }
+
+    // One character would be recorded like a base filler's games, none would take no slot, and five fit in no team
+    // of Deathmatch (4). PvP's AllFourCharacters has bots, which the game would add on top of the players.
+    [Theory]
+    [InlineData(Deathmatch, 1)]
+    [InlineData(Deathmatch, 0)]
+    [InlineData(Deathmatch, -1)]
+    [InlineData(Deathmatch, 5)]
+    [InlineData(AllFourCharacters, 2)]
+    public void RegisterAsymmetricSubType_Misconfigured_LeftOutAndReported(
+        string baseSubType,
+        int numControlledCharacters)
+    {
+        List<GameSubType> subTypes = RepositoryPvP();
+        Dictionary<string, AsymmetricSubTypeDescriptor> descriptors = new();
+        int count = subTypes.Count;
+
+        Register(subTypes, descriptors, new AsymmetricSubTypeConfig
+        {
+            LocalizedName = TestAsymmetric,
+            BaseSubTypeName = baseSubType,
+            NumControlledCharacters = numControlledCharacters,
+        });
+
+        Assert.Equal(count, subTypes.Count);
+        Assert.Empty(descriptors);
+        Assert.Contains($"Cannot register asymmetric subtype {TestAsymmetric}", Assert.Single(_errors));
+    }
+
+    // A player controlling a whole team fits
+    [Fact]
+    public void RegisterAsymmetricSubType_AsManyCharactersAsATeam_Registered()
+    {
+        List<GameSubType> subTypes = RepositoryPvP();
+        Dictionary<string, AsymmetricSubTypeDescriptor> descriptors = new();
+
+        Register(subTypes, descriptors, new AsymmetricSubTypeConfig
+        {
+            LocalizedName = TestAsymmetric,
+            BaseSubTypeName = Deathmatch,
+            NumControlledCharacters = 4,
+        });
+
+        Assert.Equal(TestAsymmetric, Assert.Single(descriptors).Key);
+        Assert.Equal(TestAsymmetric, subTypes[^1].LocalizedName);
+        Assert.Empty(_errors);
+    }
+
+    // An entry with no name, or a null one in the file, is left out, not thrown on: that would fail the whole load
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    public void RegisterAsymmetricSubType_NoName_LeftOutAndReported(string? name)
+    {
+        List<GameSubType> subTypes = RepositoryPvP();
+        Dictionary<string, AsymmetricSubTypeDescriptor> descriptors = new();
+        int count = subTypes.Count;
+
+        Register(subTypes, descriptors, new AsymmetricSubTypeConfig
+        {
+            LocalizedName = name,
+            BaseSubTypeName = Deathmatch,
+            NumControlledCharacters = 2,
+        });
+        Register(subTypes, descriptors, null);
+
+        Assert.Equal(count, subTypes.Count);
+        Assert.Empty(descriptors);
+        Assert.Equal(2, _errors.Count(error => error.Contains("Cannot register an asymmetric subtype")));
     }
 }
