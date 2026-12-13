@@ -1,3 +1,4 @@
+using CentralServer.LobbyServer.Gamemode;
 using CentralServer.BridgeServer;
 using CentralServer.LobbyServer.CustomGames;
 using CentralServer.LobbyServer.Matchmaking;
@@ -93,7 +94,7 @@ public class StartFlowTest(ITestOutputHelper output) : EvosTest(output)
             TeamAPlayers = 1,
             TeamBPlayers = 1,
             SubTypes = [new GameSubType { Mods = [] }],
-        });
+        }, TestSubTypeFiles.Catalog().Get(GameType.Custom));
         game.Join(other, false);
         Exception failure = FailOnAssignment(other);
         int raised = 0;

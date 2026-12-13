@@ -1,3 +1,4 @@
+using CentralServer.LobbyServer.Gamemode;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -23,7 +24,11 @@ namespace CentralServer.LobbyServer.CustomGames
 
         public static CustomGameInvites Invites { get; } = new();
 
-        public static Game CreateGame(long accountId, LobbyGameConfig gameConfig, out LocalizationPayload error)
+        public static Game CreateGame(
+            long accountId,
+            LobbyGameConfig gameConfig,
+            SubTypeSnapshot subTypes,
+            out LocalizationPayload error)
         {
             error = LocalizationPayload.Create("UnknownErrorTryAgain@Frontend");
             CustomGame game;
@@ -38,7 +43,7 @@ namespace CentralServer.LobbyServer.CustomGames
                 }
                 try
                 {
-                    game = new CustomGame(accountId, gameConfig);
+                    game = new CustomGame(accountId, gameConfig, subTypes);
                     Games.Add(accountId, game);
                     GamesByCode.Add(game.ProcessCode, game);
                     if (!GameManager.RegisterGame(game.ProcessCode, game))

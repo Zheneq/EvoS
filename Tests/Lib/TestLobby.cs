@@ -49,7 +49,15 @@ public sealed class TestLobby
     /// manager of its own with the block manager it blocks through, as <c>MatchmakingManagerTest</c> does. Until the
     /// per-test graph (doc 12, Stage 3c), which shares one block manager as the server does.
     /// </summary>
-    public GameTypeAvailabilityManager Availability { get; } = new(ClientNotifier.Ambient, TestSubTypeFiles.Catalog());
+    public GameTypeAvailabilityManager Availability { get; }
+
+    /// <summary>The repository's sub types, of this lobby only (<see cref="TestSubTypeFiles.Catalog"/>).</summary>
+    public SubTypeCatalog SubTypes { get; } = TestSubTypeFiles.Catalog();
+
+    public TestLobby()
+    {
+        Availability = new GameTypeAvailabilityManager(ClientNotifier.Ambient, SubTypes);
+    }
 
     public RecordingClientConnection Connect(long accountId, string? userName = null)
     {
@@ -95,7 +103,8 @@ public sealed class TestLobby
     public GroupModule GroupModule(IClientConnection conn) => new(conn, Sessions, Groups, Games, Availability);
     public FriendModule FriendModule(IClientConnection conn) => new(conn);
     public MatchmakingModule MatchmakingModule(IClientConnection conn) => new(conn, Sessions, Groups, Matchmaking, Penalties, Availability);
-    public GameLifecycleModule GameLifecycleModule(IClientConnection conn) => new(conn, Sessions, Groups, Games, Notifier, Availability);
+    public GameLifecycleModule GameLifecycleModule(IClientConnection conn) =>
+        new(conn, Sessions, Groups, Games, Notifier, Availability, SubTypes);
     public DraftModule DraftModule(IClientConnection conn) => new(conn);
     public AdminModule AdminModule(IClientConnection conn) => new(conn, Games);
 
@@ -115,5 +124,6 @@ public sealed class TestLobby
             gameLifecycle ?? GameLifecycleModule(conn));
     }
 
-    public LobbyServerProtocol Protocol() => new(Sessions, Groups, Games, Matchmaking, Penalties, Notifier, Availability);
+    public LobbyServerProtocol Protocol() =>
+        new(Sessions, Groups, Games, Matchmaking, Penalties, Notifier, Availability, SubTypes);
 }

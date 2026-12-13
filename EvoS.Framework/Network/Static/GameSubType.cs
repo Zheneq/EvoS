@@ -55,8 +55,6 @@ namespace EvoS.Framework.Network.Static
         public PersistedStatBucket PersistedStatBucket;
         public GameBalanceVars.GameRewardBucketType RewardBucket = GameBalanceVars.GameRewardBucketType.NoRewards;
         public TimeSpan LoadoutSelectionTimeoutOverride;
-        [NonSerialized]
-        public bool Bans;
 
         // Keeps requirements out of LobbyGameInfo sent to the game server: serializing them there used to break it
         // TODO remove?

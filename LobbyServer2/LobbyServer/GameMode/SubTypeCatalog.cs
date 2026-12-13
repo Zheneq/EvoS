@@ -55,8 +55,6 @@ public sealed class SubTypeCatalog : IDisposable
     private SubTypeSnapshot Load(GameType gameType)
     {
         SubTypeSnapshot snapshot = SubTypeLoader.Load(_files, gameType, error => log.Error(error));
-        // For the draft, until a game reads its bans from the snapshot its match was made with
-        GameModeManager.RememberBans(snapshot);
         log.Info($"Loaded {snapshot.Count} {gameType} sub types: "
                  + string.Join(", ", snapshot.SubTypes.Select(subType => subType.LocalizedName)));
         foreach (var descriptor in snapshot.AsymmetricDescriptors.Values)

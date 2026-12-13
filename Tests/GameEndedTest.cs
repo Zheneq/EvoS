@@ -133,7 +133,7 @@ public class GameEndedTest(ITestOutputHelper output) : EvosTest(output)
             TeamAPlayers = 1,
             TeamBPlayers = 1,
             SubTypes = [new GameSubType()],
-        });
+        }, TestSubTypeFiles.Catalog().Get(GameType.Custom));
         game.GameInfo.GameStatus = status;
         IGameRegistry registry = new GameManager(new ServerManager());
         registry.RegisterGame(game.ProcessCode, game);

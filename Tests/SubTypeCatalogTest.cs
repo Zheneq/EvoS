@@ -186,18 +186,4 @@ public class SubTypeCatalogTest(ITestOutputHelper output) : EvosTest(output)
             Assert.Equal(expectedOwner, Assert.Single(owners));
         }
     }
-
-    // The draft reads a sub type's bans from GameModeManager, until a game reads them from the snapshot its match was
-    // made with: the catalog puts each snapshot's there, custom games' too
-    [Fact]
-    public void Reload_DraftBansFollow()
-    {
-        string name = $"Bans{Guid.NewGuid():N}@Test";
-        NewCatalog();
-        Assert.False(GameModeManager.GetBans(name));
-
-        _files.Write(Custom, SubTypes(SubType("Custom@Test"), SubType(name, bans: true)));
-
-        Assert.True(GameModeManager.GetBans(name));
-    }
 }

@@ -112,7 +112,7 @@ public static class SubTypeLoader
         return new JsonSerializer().Deserialize<T>(reader);
     }
 
-    // GameSubType.Bans is not serialized, as the client does not have it, so the entries are read again for it
+    // Bans is not a field of GameSubType, which the client has: the entries are read again for it
     private static IReadOnlySet<string> ReadBans(string subTypesText)
     {
         HashSet<string> withBans = [];

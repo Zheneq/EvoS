@@ -1,3 +1,4 @@
+using CentralServer.LobbyServer.Gamemode;
 using CentralServer.BridgeServer;
 using CentralServer.LobbyServer.CustomGames;
 using CharacterManager = EvoS.DirectoryServer.Character.CharacterManager;
@@ -59,7 +60,7 @@ public class CustomGameLeaveTest(ITestOutputHelper output) : EvosTest(output)
             TeamBPlayers = 1,
             Spectators = 1,
             SubTypes = [new GameSubType { Mods = [] }],
-        });
+        }, TestSubTypeFiles.Catalog().Get(GameType.Custom));
         long teamA = owner;
         long spectator;
         if (ownerSpectates)

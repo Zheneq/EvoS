@@ -1,3 +1,4 @@
+using CentralServer.LobbyServer.Gamemode;
 using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
@@ -31,9 +32,12 @@ public class CustomGame : Game
     // Guards taking a spectator who leaves a started game out of the roster
     private readonly Lock _rosterLock = new();
     
-    public CustomGame(long accountId, LobbyGameConfig gameConfig) : base(FinalizationPolicy.Custom)
+    // subTypes: the catalog's custom sub types, which have the settings of the game's sub type the client is not sent; the
+    // client sends the sub type back with the game's config, and the game finds them by its name
+    public CustomGame(long accountId, LobbyGameConfig gameConfig, SubTypeSnapshot subTypes) : base(FinalizationPolicy.Custom)
     {
         Owner = accountId;
+        SubTypeSnapshot = subTypes;
         // Name = $"CG-{LobbyServerUtils.GetHandle(accountId)}";
         // Read once: the group may change while the game is being set up
         ImmutableList<long> teamA = GroupManager.GetPlayerGroup(accountId).Members;

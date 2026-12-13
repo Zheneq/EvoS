@@ -282,6 +282,7 @@ public class GameLifecycleModuleTest : EvosTest
                 Spectators = spectators,
                 SubTypes = new List<GameSubType> { new GameSubType() }
             },
+            TestSubTypeFiles.Catalog().Get(GameType.Custom),
             out LocalizationPayload error);
         Assert.True(game is not null, error?.ToString());
         return game;

@@ -26,6 +26,7 @@ public class GameLifecycleModule : ILobbyModule
     private readonly IGameRegistry _gameRegistry;
     private readonly IClientNotifier _notifier;
     private readonly GameTypeAvailabilityManager _availability;
+    private readonly SubTypeCatalog _subTypes;
 
     private Game _currentGame;
 
@@ -55,7 +56,8 @@ public class GameLifecycleModule : ILobbyModule
         IGroupRegistry groupRegistry,
         IGameRegistry gameRegistry,
         IClientNotifier notifier,
-        GameTypeAvailabilityManager availability)
+        GameTypeAvailabilityManager availability,
+        SubTypeCatalog subTypes)
     {
         _conn = conn;
         _sessionRegistry = sessionRegistry;
@@ -63,6 +65,7 @@ public class GameLifecycleModule : ILobbyModule
         _gameRegistry = gameRegistry;
         _notifier = notifier;
         _availability = availability;
+        _subTypes = subTypes;
     }
 
     public void Register(IHandlerRegistry registry)
@@ -242,7 +245,11 @@ public class GameLifecycleModule : ILobbyModule
             }
         }
 
-        Game game = CustomGameManager.CreateGame(_conn.AccountId, createGameRequest.GameConfig, out LocalizationPayload error);
+        Game game = CustomGameManager.CreateGame(
+            _conn.AccountId,
+            createGameRequest.GameConfig,
+            _subTypes.Get(GameType.Custom),
+            out LocalizationPayload error);
         if (game == null)
         {
             _conn.Send(new CreateGameResponse

@@ -52,6 +52,7 @@ public class CustomGameManagerTest(ITestOutputHelper output) : EvosTest(output)
                 Spectators = 1,
                 SubTypes = [new GameSubType()],
             },
+            TestSubTypeFiles.Catalog().Get(GameType.Custom),
             out LocalizationPayload error);
         Assert.True(game is not null, error?.ToString());
         return game;

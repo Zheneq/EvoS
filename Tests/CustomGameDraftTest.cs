@@ -1,11 +1,11 @@
 using CentralServer.BridgeServer;
 using CentralServer.LobbyServer.CustomGames;
-using CharacterManager = EvoS.DirectoryServer.Character.CharacterManager;
 using EvoS.Framework.Constants.Enums;
 using EvoS.Framework.DataAccess;
 using EvoS.Framework.Network.Static;
 using Tests.Lib;
 using Xunit.Abstractions;
+using CharacterManager = EvoS.DirectoryServer.Character.CharacterManager;
 
 namespace Tests;
 
@@ -61,7 +61,7 @@ public class CustomGameDraftTest(ITestOutputHelper output) : EvosTest(output)
             TeamBPlayers = 2,
             Spectators = 1,
             SubTypes = [new GameSubType { Mods = [] }],
-        });
+        }, TestSubTypeFiles.Catalog().Get(GameType.Custom));
 
         // As the client sends it: team A, team B, the spectators
         game.UpdateGameInfo(game.GameInfo, new LobbyTeamInfo
