@@ -28,6 +28,7 @@ public abstract class SoloGame : Game
         string map,
         List<GameSubType> subTypes,
         List<LobbyServerPlayerInfo> players)
+        : base(FinalizationPolicy.Solo)
     {
         Owner = owner;
         GameSubType = subTypes[0];
@@ -146,12 +147,6 @@ public abstract class SoloGame : Game
     {
         SendGameAssignmentNotification(data.AccountId, reconnection);
     }
-
-    protected override TimeSpan GetFinalizeGameDelay() => TimeSpan.Zero;
-
-    protected override bool ShouldProcessAccolades() => false;
-
-    protected override bool ShouldSendStats() => false;
 
     protected override void LogDodge(string dodgerHandle) { }
 

@@ -91,7 +91,8 @@ public class TrustWarManagerTest(ITestOutputHelper output) : EvosTest(output)
         game.AddNpcBot(Team.TeamB);
         game.AddPlayer(spectator, Team.Spectator);
 
-        TrustWarManager.CalculateTrustWar(game, new LobbyGameSummary { GameResult = GameResult.TeamAWon });
+        TrustWarManager.CalculateTrustWar(
+            game.GameInfo, game.GetHumanPlayerInfos(), new LobbyGameSummary { GameResult = GameResult.TeamAWon });
 
         Assert.Equal(LobbyConfiguration.GetTrustWarGameWonPoints(), FactionXp(winner));
         Assert.Equal(LobbyConfiguration.GetTrustWarGamePlayedPoints(), FactionXp(loser));

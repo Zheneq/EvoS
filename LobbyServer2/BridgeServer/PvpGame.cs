@@ -17,7 +17,7 @@ public class PvpGame: Game
 {
     private static readonly ILog log = LogManager.GetLogger(typeof(PvpGame));
 
-    public PvpGame(BridgeServerProtocol server)
+    public PvpGame(BridgeServerProtocol server) : base(FinalizationPolicy.Pvp)
     {
         AssignServer(server);
     }

@@ -5,7 +5,6 @@ using EvoS.Framework.Network.NetworkMessages;
 using EvoS.Framework.Network.Static;
 using EvoS.Framework;
 using System.Collections.Generic;
-using CentralServer.BridgeServer;
 using static EvoS.Framework.DataAccess.Daos.MiscDao;
 using System.Linq;
 
@@ -69,11 +68,16 @@ namespace CentralServer.LobbyServer.TrustWar
         }
 
 
-        public static void CalculateTrustWar(Game game, LobbyGameSummary gameSummary)
+        // humanPlayers: the game's humans: no bots, no characters controlled by another player, no spectators
+        // (Game.GetHumanPlayerInfos)
+        public static void CalculateTrustWar(
+            LobbyGameInfo gameInfo,
+            IEnumerable<LobbyServerPlayerInfo> humanPlayers,
+            LobbyGameSummary gameSummary)
         {
             if (!LobbyConfiguration.IsTrustWarEnabled()) return;
 
-            if (game.GameInfo.GameConfig.GameType != GameType.PvP) return;
+            if (gameInfo.GameConfig.GameType != GameType.PvP) return;
 
             Dictionary<int, long> factionScores = new();
             List<PlayerFactionContributionChangeNotification> notificationsToSend = new();
@@ -82,7 +86,7 @@ namespace CentralServer.LobbyServer.TrustWar
             {
                 TrustWarEntry trustWar = getTrustWarEntry();
 
-                foreach (LobbyServerPlayerInfo player in game.GetHumanPlayerInfos())
+                foreach (LobbyServerPlayerInfo player in humanPlayers)
                 {
                     PersistedAccountData account = DB.Get().AccountDao.GetAccount(player.AccountId);
                     if (RibbonToFaction.TryGetValue(account.AccountComponent.SelectedRibbonID, out int factionId))

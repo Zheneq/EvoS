@@ -1,12 +1,14 @@
 using CentralServer.BridgeServer;
 using CentralServer.LobbyServer.CustomGames;
 using CentralServer.LobbyServer.Matchmaking;
+using EvoS.Framework;
 using EvoS.Framework.Constants.Enums;
 using EvoS.Framework.DataAccess;
 using EvoS.Framework.DataAccess.Daos;
 using EvoS.Framework.Misc;
 using EvoS.Framework.Network.NetworkMessages;
 using EvoS.Framework.Network.Static;
+using Microsoft.Extensions.Time.Testing;
 using Tests.Lib;
 using Xunit.Abstractions;
 
@@ -15,9 +17,9 @@ namespace Tests;
 /// <summary>
 /// Tests for the real <c>Game.OnGameEnded</c>, on a 1v1 game with no server that ends with a summary, and for the
 /// other ends that raise <c>Game.OnGameFinished</c> (a cancelled match, the lobby shutting down; not a custom game
-/// still in its lobby). What follows the reported end is parked: the results to the players wait for a GG window
-/// that never ends, and shutting the server down waits forever, unless a test shortens them. The reports (Trust War,
-/// stats, Discord) are not sent: a test's game stands in for them.
+/// still in its lobby). What follows the reported end waits on a fake clock that only a test advances: the results to
+/// the players wait for the GG window unless a test's policy has none, and shutting the server down waits until a test
+/// lets the wait pass. The reports (Trust War, stats, Discord) are not sent: a test's game stands in for them.
 /// The game reaches the process-wide managers (<see cref="MatchmakingManager"/> for Elo,
 /// <see cref="QueuePenaltyManager"/>, the session registry, <c>DB.Get()</c>), so each test uses accounts of its own.
 /// Joined to [Collection("ClientNotifierSeam")]: issuing a penalty notifies through the global notifier.
@@ -38,10 +40,25 @@ public class GameEndedTest(ITestOutputHelper output) : EvosTest(output)
     // The connections of the players this test logged in
     private readonly Dictionary<long, RecordingClientConnection> _connections = [];
 
+    // No accolades: a test's summary has none of what they are made of
+    private static readonly FinalizationPolicy Pvp = FinalizationPolicy.Pvp with { ProcessAccolades = false };
+
+    // The results go out at the end, with no GG window
+    private static readonly FinalizationPolicy NoGGWindow = Pvp with { HasGGWindow = false };
+
     private sealed class EndingGame : PvpGame
     {
-        public EndingGame() : base(null)
+        // history: the database's match history unless a test stands one in
+        public EndingGame(FinalizationPolicy? policy = null, MatchHistoryDao? history = null) : base(null)
         {
+            Finalizer = new MatchFinalizer(
+                this,
+                policy ?? Pvp,
+                history ?? DB.Get().MatchHistoryDao,
+                MatchmakingManager.Instance,
+                new StandInReports(this),
+                Time);
+
             // Map configs, as every queue sub type has: the game's config is cloned with them
             GameSubType = new GameSubType
             {
@@ -83,41 +100,41 @@ public class GameEndedTest(ITestOutputHelper output) : EvosTest(output)
         // As a dodge in the draft, or a player or the server lost before launch
         public void Cancel() => CancelMatch();
 
-        // From the end to the results to the players
-        public TimeSpan GGDelay { get; set; } = Timeout.InfiniteTimeSpan;
-
-        // From the results to shutting the game server down
-        public TimeSpan ShutdownDelay { get; set; } = Timeout.InfiniteTimeSpan;
+        // The clock the end of the game waits on, from the results to shutting the game server down
+        public FakeTimeProvider Time { get; } = new(DateTimeOffset.UtcNow);
 
         // Stands in for Trust War, stats and the Discord reports
         public Task Reports { get; set; } = Task.CompletedTask;
 
         public int ReportsStarted { get; private set; }
 
-        public int Terminations { get; private set; }
+        private int _terminations;
 
-        // Stands in for the database's match history; null for the database's
-        public MatchHistoryDao? History { get; set; }
-
-        protected override MatchHistoryDao MatchHistory => History ?? base.MatchHistory;
-
-        protected override bool ShouldProcessAccolades() => false;
-
-        protected override TimeSpan GetFinalizeGameDelay() => GGDelay;
-
-        protected override TimeSpan GetServerShutdownDelay() => ShutdownDelay;
-
-        protected override Task SendReports()
-        {
-            ReportsStarted++;
-            return Reports;
-        }
+        // Counted on whichever thread the end of the game carries on
+        public int Terminations => Volatile.Read(ref _terminations);
 
         public override void Terminate()
         {
-            Terminations++;
+            Interlocked.Increment(ref _terminations);
             base.Terminate();
         }
+
+        private sealed class StandInReports(EndingGame game) : IGameReports
+        {
+            public Task SendAsync(IFinalizationHost _, LobbyGameSummary summary, bool sendStats)
+            {
+                game.ReportsStarted++;
+                return game.Reports;
+            }
+        }
+    }
+
+    // Lets the wait between the results and shutting the game server down pass. The end of the game carries on after it
+    // on another thread, so the test waits for the termination.
+    private static void PassShutdownWait(EndingGame game)
+    {
+        game.Time.Advance(LobbyConfiguration.GetServerShutdownTime());
+        Assert.True(SpinWait.SpinUntil(() => game.Terminations > 0, TimeSpan.FromSeconds(5)), "The game was not terminated");
     }
 
     // A match history that is down
@@ -154,9 +171,11 @@ public class GameEndedTest(ITestOutputHelper output) : EvosTest(output)
             subTypeIndex, [Character], []);
     }
 
-    private (EndingGame Game, MatchPlayerData TeamA, MatchPlayerData TeamB) StartGame()
+    private (EndingGame Game, MatchPlayerData TeamA, MatchPlayerData TeamB) StartGame(
+        FinalizationPolicy? policy = null,
+        MatchHistoryDao? history = null)
     {
-        EndingGame game = new();
+        EndingGame game = new(policy, history);
         MatchPlayerData teamA = MakePlayer();
         MatchPlayerData teamB = MakePlayer();
         game.Fill(teamA, teamB);
@@ -361,8 +380,7 @@ public class GameEndedTest(ITestOutputHelper output) : EvosTest(output)
     public void End_ResultsSentBeforeElo()
     {
         using ClientNotifierScope _ = new();
-        (EndingGame game, MatchPlayerData teamA, MatchPlayerData teamB) = StartGame();
-        game.GGDelay = TimeSpan.Zero;
+        (EndingGame game, MatchPlayerData teamA, MatchPlayerData teamB) = StartGame(NoGGWindow);
         List<bool> resultsSent = [];
         game.OnGameFinished += _ => resultsSent.AddRange(
             new[] { teamA, teamB }.Select(p => _connections[p.AccountId].Sent.OfType<MatchResultsNotification>().Any()));
@@ -382,8 +400,8 @@ public class GameEndedTest(ITestOutputHelper output) : EvosTest(output)
         DateTime raisedAt = default;
         game.OnGameFinished += _ =>
         {
-            raisedAt = DateTime.UtcNow;
-            Thread.Sleep(50);
+            raisedAt = game.Time.GetUtcNow().UtcDateTime;
+            game.Time.Advance(TimeSpan.FromSeconds(1));
         };
 
         game.End(Won(teamA, teamB));
@@ -398,12 +416,11 @@ public class GameEndedTest(ITestOutputHelper output) : EvosTest(output)
     public void End_ReportsNeverFinish_GameStillTerminated()
     {
         using ClientNotifierScope _ = new();
-        (EndingGame game, MatchPlayerData teamA, MatchPlayerData teamB) = StartGame();
-        game.GGDelay = TimeSpan.Zero;
-        game.ShutdownDelay = TimeSpan.Zero;
+        (EndingGame game, MatchPlayerData teamA, MatchPlayerData teamB) = StartGame(NoGGWindow);
         game.Reports = new TaskCompletionSource().Task;
 
         game.End(Won(teamA, teamB));
+        PassShutdownWait(game);
 
         Assert.Equal(1, game.ReportsStarted);
         Assert.Equal(1, game.Terminations);
@@ -414,12 +431,11 @@ public class GameEndedTest(ITestOutputHelper output) : EvosTest(output)
     public void End_ReportsFail_GameStillTerminated()
     {
         using ClientNotifierScope _ = new();
-        (EndingGame game, MatchPlayerData teamA, MatchPlayerData teamB) = StartGame();
-        game.GGDelay = TimeSpan.Zero;
-        game.ShutdownDelay = TimeSpan.Zero;
+        (EndingGame game, MatchPlayerData teamA, MatchPlayerData teamB) = StartGame(NoGGWindow);
         game.Reports = Task.FromException(new InvalidOperationException("report failed"));
 
         game.End(Won(teamA, teamB));
+        PassShutdownWait(game);
 
         Assert.Equal(1, game.ReportsStarted);
         Assert.Equal(1, game.Terminations);
@@ -431,10 +447,8 @@ public class GameEndedTest(ITestOutputHelper output) : EvosTest(output)
     public void End_HistorySaveFails_RestOfTheEndStillRuns()
     {
         using ClientNotifierScope _ = new();
-        (EndingGame game, MatchPlayerData teamA, MatchPlayerData teamB) = StartGame();
-        game.History = new FailingMatchHistoryDao();
-        game.GGDelay = TimeSpan.Zero;
-        game.ShutdownDelay = TimeSpan.Zero;
+        (EndingGame game, MatchPlayerData teamA, MatchPlayerData teamB) =
+            StartGame(NoGGWindow, new FailingMatchHistoryDao());
         LobbyServerPlayerInfo leaver = game.GetPlayerInfo(teamA.AccountId);
         leaver.ReplacedWithBots = true;
         Lobby.Penalties.IssueQueuePenalties(teamA.AccountId, game);
@@ -444,6 +458,7 @@ public class GameEndedTest(ITestOutputHelper output) : EvosTest(output)
         game.OnGameFinished += _ => raised++;
 
         game.End(Won(teamA, teamB));
+        PassShutdownWait(game);
 
         Assert.True(CurrentElo(teamA) > 1500);
         Assert.Equal(1, raised);
@@ -457,9 +472,7 @@ public class GameEndedTest(ITestOutputHelper output) : EvosTest(output)
     public void End_PardonFails_GameStillFinalized()
     {
         using ClientNotifierScope _ = new();
-        (EndingGame game, MatchPlayerData teamA, MatchPlayerData teamB) = StartGame();
-        game.GGDelay = TimeSpan.Zero;
-        game.ShutdownDelay = TimeSpan.Zero;
+        (EndingGame game, MatchPlayerData teamA, MatchPlayerData teamB) = StartGame(NoGGWindow);
         LobbyServerPlayerInfo leaver = game.GetPlayerInfo(teamA.AccountId);
         leaver.ReplacedWithBots = true;
         Lobby.Penalties.IssueQueuePenalties(teamA.AccountId, game);
@@ -480,6 +493,7 @@ public class GameEndedTest(ITestOutputHelper output) : EvosTest(output)
         {
             Lobby.Penalties.OnPardon -= handler;
         }
+        PassShutdownWait(game);
 
         Assert.Equal(1, pardons);
         Assert.Equal(1, game.Terminations);

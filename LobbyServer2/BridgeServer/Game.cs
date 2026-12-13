@@ -11,13 +11,10 @@ using CentralServer.LobbyServer.Friend;
 using CentralServer.LobbyServer.Gamemode;
 using CentralServer.LobbyServer.Matchmaking;
 using CentralServer.LobbyServer.Session;
-using CentralServer.LobbyServer.Stats;
-using CentralServer.LobbyServer.TrustWar;
 using CentralServer.LobbyServer.Utils;
 using EvoS.Framework;
 using EvoS.Framework.Constants.Enums;
 using EvoS.Framework.DataAccess;
-using EvoS.Framework.DataAccess.Daos;
 using EvoS.Framework.GameData;
 using EvoS.Framework.Misc;
 using EvoS.Framework.Network.NetworkMessages;
@@ -27,11 +24,26 @@ using MoreLinq;
 
 namespace CentralServer.BridgeServer;
 
-public abstract class Game : IDraftHost
+public abstract class Game : IDraftHost, IFinalizationHost
 {
     private static readonly ILog log = LogManager.GetLogger(typeof(Game));
     public static readonly object characterSelectionLock = new object();
     private readonly Lock ggPackLock = new();
+
+    // finalizationPolicy: how this kind of game ends
+    protected Game(FinalizationPolicy finalizationPolicy)
+    {
+        Finalizer = new MatchFinalizer(
+            this,
+            finalizationPolicy,
+            DB.Get().MatchHistoryDao,
+            MatchmakingManager.Instance,
+            new GameReports(),
+            TimeProvider.System);
+    }
+
+    // The end of the game. A test's game can set one of its own, with fakes, in its constructor.
+    protected MatchFinalizer Finalizer { get; init; }
 
     /// <summary>
     /// Raised once when the game ends, whichever way it does: the game server reports the end of the game or is lost,
@@ -47,10 +59,6 @@ public abstract class Game : IDraftHost
 
     // Set when OnGameFinished is raised, so that it is raised once (Interlocked)
     private bool _finished;
-
-    // The results on their way to the players (SendMatchResultsAfterGG), started when the game server reports the end
-    // with a summary. FinalizeGame waits for them before the shutdown wait.
-    private Task _matchResultsSent = Task.CompletedTask;
 
     public bool IsControlAllBots => GameSubType?.Mods.Contains(GameSubType.SubTypeMods.ControlAllBots) ?? false;
 
@@ -158,96 +166,7 @@ public abstract class Game : IDraftHost
 
     protected void OnGameEnded(BridgeServerProtocol server, LobbyGameSummary summary, LobbyGameSummaryOverrides overrides)
     {
-        DateTime matchEndTime = DateTime.UtcNow;
-        // Counted from the end, as the results are, however long the history save and the Elo update below take
-        StopTime = matchEndTime.Add(TimeSpan.FromSeconds(8));
-        if (GameInfo is not null) // we can end up here before the game started assembling
-        {
-            GameInfo.GameResult = summary?.GameResult ?? GameResult.TieGame;
-            
-            if (GameInfo.GameResult is GameResult.NoResult or GameResult.TieGame)
-            {
-                GrantQueuePriorityToInnocents(null);
-            }
-        }
-
-        GameSummary = summary;
-
-        if (GameSummary != null)
-        {
-            log.Info($"Game {GameInfo?.Name} at {GameSummary.GameServerAddress} finished " +
-                     $"({GameSummary.NumOfTurns} turns), " +
-                     $"{GameSummary.GameResult} {GameSummary.TeamAPoints}-{GameSummary.TeamBPoints}");
-
-            bool hasGameResult = GameSummary.GameResult is >= GameResult.TieGame and <= GameResult.TeamBWon;
-            if (hasGameResult && ShouldProcessAccolades())
-            {
-                try
-                {
-                    GameSummary.BadgeAndParticipantsInfo = AccoladeUtils.ProcessGameSummary(GameSummary);
-                }
-                catch (Exception ex)
-                {
-                    log.Error("Failed to process game summary", ex);
-                }
-            }
-
-            // Once the accolades are in, which the results carry. Started before the history save and the Elo update,
-            // so that they don't hold the results up: the client gives up waiting for them soon after the GG window.
-            _matchResultsSent = SendMatchResultsAfterGG();
-
-            if (hasGameResult)
-            {
-                try
-                {
-                    MatchHistory.Save(MatchHistoryDao.MatchEntry.Cons(
-                        GameInfo,
-                        GameSummary,
-                        matchEndTime,
-                        Players
-                            .DistinctBy(data => data.AccountId)
-                            .ToDictionary(data => data.AccountId, data => data.GetSubType(GameInfo.GameConfig)),
-                        unrated: SkipEloUpdate));
-                }
-                catch (Exception e)
-                {
-                    log.Error($"Failed to save the match history of {ProcessCode}", e);
-                }
-            }
-        }
-        else
-        {
-            log.Info($"Game {GameInfo?.Name} at {server.Name} ({server.URI}) finished abruptly");
-        }
-        if (!SkipEloUpdate)
-        {
-            try
-            {
-                MatchmakingManager.OnGameEnded(GameInfo, GameSummary, GameSubType, Players.ToList());
-            }
-            catch (Exception e)
-            {
-                log.Error("Failed to update elo", e);
-            }
-        }
-
-        RaiseGameFinished();
-
-        if (GameInfo is not null) // we can end up here before the game started assembling
-        {
-            GameInfo.GameStatus = GameStatus.Stopped;
-        }
-
-        try
-        {
-            QueuePenaltyManager.OnGameEnded(this);
-        }
-        catch (Exception e)
-        {
-            log.Error($"Failed to pardon the queue penalties of {ProcessCode}", e);
-        }
-
-        _ = FinalizeGame();
+        Finalizer.End(summary);
     }
 
     // The game server only ends a running match on an admin's request, so a game that isn't running is shut down.
@@ -787,107 +706,6 @@ public abstract class Game : IDraftHost
 
     // Whether the game has begun: one that has not ends without raising OnGameFinished
     protected virtual bool HasBegun => true;
-
-    // From the end of the game to the results: the GG window
-    protected virtual TimeSpan GetFinalizeGameDelay()
-    {
-        return LobbyConfiguration.GetServerGGTime();
-    }
-
-    // From the results to shutting the game server down
-    protected virtual TimeSpan GetServerShutdownDelay()
-    {
-        return LobbyConfiguration.GetServerShutdownTime();
-    }
-
-    protected virtual bool ShouldProcessAccolades()
-    {
-        return true;
-    }
-
-    protected virtual bool ShouldSendStats()
-    {
-        return true;
-    }
-
-    // The match history the game is saved to; a test's game can stand a failing one in
-    protected virtual MatchHistoryDao MatchHistory => DB.Get().MatchHistoryDao;
-
-    // Sends the results to the players when the GG window ends. Nothing observes a failure but the log: FinalizeGame
-    // waits for this and carries on.
-    private async Task SendMatchResultsAfterGG()
-    {
-        try
-        {
-            //Wait 5 seconds for gg Usages
-            // TODO game server is supposed to send game summary after GGs (see ObjectivePoints.EndGame)
-            await Task.Delay(GetFinalizeGameDelay());
-
-            foreach (IClientConnection client in GetClients())
-            {
-                MatchResultsNotification response = new MatchResultsNotification
-                {
-                    BadgeAndParticipantsInfo = GameSummary.BadgeAndParticipantsInfo,
-                    //Todo xp and stuff
-                    BaseXpGained = 0,
-                    CurrencyRewards = new List<MatchResultsNotification.CurrencyReward>()
-                };
-                client?.Send(response);
-            }
-        }
-        catch (Exception e)
-        {
-            log.Error($"Failed to send the match results of {ProcessCode}", e);
-        }
-    }
-
-    // Trust War, stats and the Discord game reports. Nothing in the end of the game waits for them, so a slow stats API
-    // or a failing report does not hold it up; a failure is logged.
-    protected virtual async Task SendReports()
-    {
-        // Off the bridge receive loop, which starts FinalizeGame: Trust War reads and writes accounts
-        await Task.Yield();
-
-        try
-        {
-            TrustWarManager.CalculateTrustWar(this, GameSummary);
-        }
-        catch (Exception e)
-        {
-            log.Error($"Failed to count the Trust War points of {ProcessCode}", e);
-        }
-
-        try
-        {
-            // Send stats to api, no longer rely on discord
-            if (ShouldSendStats())
-            {
-                await StatsApi.Get().ParseStats(GameInfo, Server?.Name, Server?.BuildVersion, GameSummary);
-            }
-
-            DiscordManager.Get().SendGameReport(GameInfo, Server?.Name, Server?.BuildVersion, GameSummary);
-            DiscordManager.Get().SendAdminGameReport(GameInfo, Server?.Name, Server?.BuildVersion, GameSummary);
-        }
-        catch (Exception e)
-        {
-            log.Error($"Failed to send the reports of {ProcessCode}", e);
-        }
-    }
-
-    public async Task FinalizeGame()
-    {
-        if (GameSummary != null)
-        {
-            _ = SendReports();
-
-            await _matchResultsSent;
-
-            //Wait a bit so people can look at stuff but we do have to send it so server can restart
-            await Task.Delay(GetServerShutdownDelay());
-        }
-        SendGameInfoNotifications(); // sending GameStatus.Stopped to the client triggers leaving the game
-        Terminate();
-    }
 
     protected bool FillTeam(List<MatchPlayerData> players, Team team, GameSubType gameSubType)
     {
@@ -1517,6 +1335,32 @@ public abstract class Game : IDraftHost
 
         return InitializeDefaultCharacterInfo(characterType);
     }
+
+    IEnumerable<MatchPlayerData> IFinalizationHost.Players => Players;
+
+    string IFinalizationHost.ServerName => Server?.Name;
+
+    string IFinalizationHost.ServerAddress => Server?.URI;
+
+    string IFinalizationHost.ServerBuildVersion => Server?.BuildVersion;
+
+    LobbyGameSummary IFinalizationHost.GameSummary
+    {
+        get => GameSummary;
+        set => GameSummary = value;
+    }
+
+    DateTime IFinalizationHost.StopTime
+    {
+        get => StopTime;
+        set => StopTime = value;
+    }
+
+    void IFinalizationHost.RaiseGameFinished() => RaiseGameFinished();
+
+    void IFinalizationHost.GrantQueuePriorityToInnocents() => GrantQueuePriorityToInnocents(null);
+
+    void IFinalizationHost.PardonQueuePenalties() => QueuePenaltyManager.OnGameEnded(this);
 
     protected void UpdateFriendStatuses()
     {

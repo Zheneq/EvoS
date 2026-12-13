@@ -31,7 +31,7 @@ public class CustomGame : Game
     // Guards taking a spectator who leaves a started game out of the roster
     private readonly Lock _rosterLock = new();
     
-    public CustomGame(long accountId, LobbyGameConfig gameConfig)
+    public CustomGame(long accountId, LobbyGameConfig gameConfig) : base(FinalizationPolicy.Custom)
     {
         Owner = accountId;
         // Name = $"CG-{LobbyServerUtils.GetHandle(accountId)}";
@@ -151,11 +151,6 @@ public class CustomGame : Game
         };
 
         ClientNotifier.Get().Send(data.AccountId, notification);
-    }
-
-    protected override TimeSpan GetFinalizeGameDelay()
-    {
-        return TimeSpan.Zero;
     }
 
     // TODO merge with MatchOrchestrator
