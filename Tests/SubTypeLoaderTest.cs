@@ -10,8 +10,8 @@ namespace Tests;
 
 /// <summary>
 /// Tests for <see cref="SubTypeLoader.Load"/> over a <see cref="FakeConfigFiles"/> written by each test, and once over
-/// the repository's config (Config, which the build copies next to the tests). The asymmetric sub types' checks are
-/// <c>MatchmakingQueueTest</c>'s.
+/// the repository's config (Config, which the build copies next to the tests), and for the asymmetric sub types' checks
+/// (<see cref="SubTypeLoader.RegisterAsymmetricSubType"/>) and descriptors.
 /// </summary>
 public class SubTypeLoaderTest(ITestOutputHelper output) : EvosTest(output)
 {
