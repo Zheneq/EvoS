@@ -186,4 +186,51 @@ public class SubTypeCatalogTest(ITestOutputHelper output) : EvosTest(output)
             Assert.Equal(expectedOwner, Assert.Single(owners));
         }
     }
+
+    // ---- ChangedBits ----
+
+    // PvP's sub types before the change: A, B, C; with an asymmetric one of A for 2 characters after them, if asked
+    private SubTypeChange ChangeOfPvP(string[] after, bool asymmetric = false)
+    {
+        _files.With(DeathMatch, SubTypes(SubType("A@Test"), SubType("B@Test"), SubType("C@Test")));
+        if (asymmetric)
+        {
+            _files.With(AsymmetricPvP, Asymmetric(("Asymmetric2A@Test", "A@Test", 2)));
+        }
+        NewCatalog();
+
+        _files.Write(DeathMatch, SubTypes(after.Select(name => SubType(name)).ToArray()));
+
+        return Assert.Single(_changes);
+    }
+
+    [Theory]
+    [InlineData(new[] { "A@Test", "B@Test", "C@Test", "D@Test" }, 0)] // appended
+    [InlineData(new[] { "B@Test", "A@Test", "C@Test" }, 0b011)] // moved
+    [InlineData(new[] { "A@Test", "C@Test" }, 0b110)] // removed: C moved, and nothing at its place
+    [InlineData(new[] { "A@Test", "X@Test", "C@Test" }, 0b010)] // renamed
+    [InlineData(new[] { "A@Test", "B@Test" }, 0b100)] // the last removed
+    public void ChangedBits_SubTypesWhoseIndexMeansAnotherOne(string[] after, int expected)
+    {
+        Assert.Equal(expected, ChangeOfPvP(after).ChangedBits);
+    }
+
+    // The asymmetric sub types come after the file's: one more there moves them
+    [Fact]
+    public void ChangedBits_SubTypeAdded_AsymmetricOnesMoved()
+    {
+        Assert.Equal(0b1000, ChangeOfPvP(["A@Test", "B@Test", "C@Test", "D@Test"], asymmetric: true).ChangedBits);
+    }
+
+    // Contents are no index
+    [Fact]
+    public void ChangedBits_ContentsChanged_None()
+    {
+        _files.With(DeathMatch, SubTypes(SubType("A@Test")));
+        NewCatalog();
+
+        _files.Write(DeathMatch, SubTypes(SubType("A@Test", bans: true, teamPlayers: 2)));
+
+        Assert.Equal(0, Assert.Single(_changes).ChangedBits);
+    }
 }

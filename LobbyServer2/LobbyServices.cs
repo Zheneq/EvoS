@@ -38,6 +38,7 @@ public static class LobbyServices
         services.AddSingleton<IMatchmakingManager, MatchmakingManager>();
         services.AddSingleton<IClientNotifier, SessionManagerClientNotifier>();
         services.AddSingleton<GameTypeAvailabilityManager>();
+        services.AddSingleton<QueueStatusUpdates>();
         services.AddSingleton<MatchEventManager>();
         services.AddSingleton<ServiceTokenManager>();
         services.AddSingleton<IWebhookTransport, HttpWebhookTransport>();

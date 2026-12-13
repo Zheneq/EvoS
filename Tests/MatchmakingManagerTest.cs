@@ -1,3 +1,4 @@
+using Newtonsoft.Json.Linq;
 using CentralServer.BridgeServer;
 using CentralServer.LobbyServer.Gamemode;
 using CentralServer.LobbyServer.Group;
@@ -40,14 +41,17 @@ public class MatchmakingManagerTest : EvosTest
     private readonly IMatchmakingManager _matchmaking;
     private readonly FakeServerPool _servers = new();
     private readonly AccountDao _accounts = DB.CreateInMemory().AccountDao;
+    // The repository's sub types, which a test can change
+    private readonly FakeConfigFiles _files = TestSubTypeFiles.Repository();
+    private readonly SubTypeCatalog _subTypes;
 
     public MatchmakingManagerTest(ITestOutputHelper output) : base(output)
     {
         AccountDao accounts = _accounts;
+        _subTypes = new SubTypeCatalog(_files);
         _groups = new GroupManager(_sessions, _notifier, accounts, _time);
-        _availability = new GameTypeAvailabilityManager(_notifier, TestSubTypeFiles.Catalog());
-        _matchmaking = new MatchmakingManager(_sessions, _groups, _penalties.Object, _availability,
-            new SubTypeCatalog(TestSubTypeFiles.Repository()),
+        _availability = new GameTypeAvailabilityManager(_notifier, _subTypes);
+        _matchmaking = new MatchmakingManager(_sessions, _groups, _penalties.Object, _availability, _subTypes,
             new QueuePriorityManager(_time), Mock.Of<IGameRegistry>(), _servers, _notifier, accounts,
             Mock.Of<MatchHistoryDao>(), _time);
     }
@@ -445,5 +449,62 @@ public class MatchmakingManagerTest : EvosTest
         List<GameSubType> subTypes = _matchmaking.GetQueue(GameType.PvP).MatchmakingQueueInfo.GameConfig.SubTypes;
 
         Assert.Null(_matchmaking.StartGame([], [], GameType.PvP, subTypes, null!, 0, MatchParameters.Default));
+    }
+
+    // ---- A change of the sub types ----
+
+    // A solo player queued for PvP, with the first sub type (Deathmatch), as a player who selected none is
+    private GroupInfo QueueForDeathmatch(long accountId)
+    {
+        _accounts.CreateAccount(TestAccountHelper.MakeAccount(accountId, $"changed{accountId}", 1500, 0, "elo"));
+        GroupInfo group = MakeGroup(accountId);
+        Assert.True(_groups.SetGameType(accountId, GameType.PvP));
+        Assert.True(_matchmaking.AddGroupToQueue(group));
+        Assert.Equal(PvPMask(Deathmatch), group.SubTypeMask);
+        _notifier.ClearRecorded();
+        return group;
+    }
+
+    // Changes PvP's sub types file, which the catalog reloads at once
+    private void ChangeDeathMatchFile(Action<JArray> change)
+    {
+        JArray subTypes = JArray.Parse(_files.ReadText(TestSubTypeFiles.DeathMatch)!);
+        change(subTypes);
+        _files.Write(TestSubTypeFiles.DeathMatch, subTypes.ToString());
+    }
+
+    // Deathmatch's bit is RankedCustom's now: the group leaves the queue, and is told why
+    [Fact]
+    public void SubTypesMoved_GroupQueuedForAMovedOneLeavesTheQueue()
+    {
+        GroupInfo group = QueueForDeathmatch(A);
+
+        ChangeDeathMatchFile(subTypes =>
+        {
+            JToken deathmatch = subTypes[0];
+            deathmatch.Remove();
+            subTypes.Insert(1, deathmatch);
+        });
+
+        Assert.False(_matchmaking.IsQueued(group));
+        Assert.Contains(_notifier.SystemMessageTexts,
+            message => message.AccountId == A && message.Text.Contains("PvP game modes have changed"));
+    }
+
+    // A sub type added after the others moves only the asymmetric ones: Deathmatch's bit still means Deathmatch
+    [Fact]
+    public void SubTypesChanged_GroupOfUnchangedBitsStaysQueued()
+    {
+        GroupInfo group = QueueForDeathmatch(A);
+
+        ChangeDeathMatchFile(subTypes =>
+        {
+            JObject added = (JObject)subTypes[0].DeepClone();
+            added["LocalizedName"] = "AddedDeathmatch@SubTypes";
+            subTypes.Add(added);
+        });
+
+        Assert.True(_matchmaking.IsQueued(group));
+        Assert.Empty(_notifier.SystemMessageTexts);
     }
 }

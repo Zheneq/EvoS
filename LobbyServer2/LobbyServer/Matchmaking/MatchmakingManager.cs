@@ -65,6 +65,7 @@ namespace CentralServer.LobbyServer.Matchmaking
             groups.OnGameTypeChanged += UnqueueGroupWithNewGameType;
             penalties.QueueBlockApplied += UnqueueBlockedPlayer;
             availability.GamesBlocked += UnqueueBlockedPlayer;
+            subTypes.Changed += UnqueueGroupsOfChangedSubTypes;
 
             MatchmakingQueue CreateQueue(GameType gameType, bool isRanked) =>
                 new(gameType, isRanked, subTypes, this, groups, servers, priority, notifier, accounts, matchHistory, time);
@@ -368,6 +369,35 @@ namespace CentralServer.LobbyServer.Matchmaking
             if (_queues.TryGetValue(gameInfo.GameConfig.GameType, out var queue))
             {
                 queue.OnGameEnded(gameInfo, gameSummary, gameSubType, players, subTypes);
+            }
+        }
+
+        // A change of a game type's sub types that moves or removes some changes what the bits of a mask mean (on the
+        // catalog's thread). The groups queued with such a bit leave the queue, and their members are told why; their
+        // masks are not translated, as the client keeps its own bits for a solo player or a group's leader. The other
+        // groups stay queued. Every online player gets the new sub types (QueueStatusUpdates).
+        private void UnqueueGroupsOfChangedSubTypes(SubTypeChange change)
+        {
+            ushort changedBits = change.ChangedBits;
+            if (changedBits == 0 || !_queues.TryGetValue(change.GameType, out MatchmakingQueue queue))
+            {
+                return;
+            }
+
+            foreach (long groupId in queue.GetRawQueuedGroups().ToList())
+            {
+                GroupInfo group = _groups.GetGroup(groupId);
+                if (group is null || (group.SubTypeMask & changedBits) == 0 || !RemoveGroupFromQueue(group, true))
+                {
+                    continue;
+                }
+
+                log.Info($"Group {groupId} left the {change.GameType} queue: the sub types it was queued for changed");
+                foreach (long member in group.Members)
+                {
+                    _notifier.SendSystemMessage(member,
+                        $"The {change.GameType} game modes have changed. Check your selection and join the queue again.");
+                }
             }
         }
 

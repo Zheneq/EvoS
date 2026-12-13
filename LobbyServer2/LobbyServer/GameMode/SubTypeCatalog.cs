@@ -98,4 +98,24 @@ public sealed class SubTypeCatalog : IDisposable
     }
 }
 
-public readonly record struct SubTypeChange(GameType GameType, SubTypeSnapshot Old, SubTypeSnapshot New);
+public readonly record struct SubTypeChange(GameType GameType, SubTypeSnapshot Old, SubTypeSnapshot New)
+{
+    // The bits of a sub type mask that mean another sub type now: the old sub types that are not at the same index, by
+    // name, in the new ones (moved, removed, renamed). Sub types added after the others, or changed in what they are,
+    // change no bit. A sub type mask holds the first 16.
+    public ushort ChangedBits
+    {
+        get
+        {
+            ushort bits = 0;
+            for (int i = 0; i < Old.Count && i < 16; i++)
+            {
+                if (i >= New.Count || New.GetSubType(i).LocalizedName != Old.GetSubType(i).LocalizedName)
+                {
+                    bits |= (ushort)(1 << i);
+                }
+            }
+            return bits;
+        }
+    }
+}
