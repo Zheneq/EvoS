@@ -73,10 +73,17 @@ public static class ServiceApiPromptController
                 $"{(int)ConfirmationPromptManager.MaxLifetime.TotalMinutes} (7 days), and " +
                 $"{(int)ConfirmationPromptManager.DefaultLifetime.TotalMinutes} (a day) if left out; one not answered " +
                 "in time is `Expired`.\n\n" +
+                "A token may have only so many prompts pending: " +
+                $"{ConfirmationPromptManager.DefaultServiceMaxPendingPerPlayer} for each player and " +
+                $"{ConfirmationPromptManager.DefaultServiceMaxPending} in all, unless the lobby is configured " +
+                "otherwise. Prompts an admin or another token created do not count.\n\n" +
                 "Refused with 400 for no text, a text too long or a lifetime out of range (`InvalidRequest`), or no " +
-                $"such player (`UnknownPlayer`). {Scope}")
+                "such player (`UnknownPlayer`); and 409 if the token has as many prompts pending for the player as " +
+                "it may (`TooManyPendingForPlayer`), or in all (`TooManyPending`), until one of them is finished. " +
+                Scope)
             .Produces<PromptModel>()
-            .Produces<ServiceApiErrorModel>(StatusCodes.Status400BadRequest);
+            .Produces<ServiceApiErrorModel>(StatusCodes.Status400BadRequest)
+            .Produces<ServiceApiErrorModel>(StatusCodes.Status409Conflict);
 
         app.MapPost("/api/service/prompt/{id:guid}/cancel", CancelPrompt)
             .RequireScope(ServiceScope.Prompts)

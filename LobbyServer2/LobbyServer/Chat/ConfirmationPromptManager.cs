@@ -19,6 +19,8 @@ public enum ConfirmationPromptError
     UnknownPlayer,  // no such account
     NotFound,       // no such prompt, or it finished more than FinishedLifetime ago
     NotPending,     // the prompt was answered, cancelled or expired already
+    TooManyPendingForPlayer, // the service token has as many prompts pending for the player as it may
+    TooManyPending,          // the service token has as many prompts pending as it may, for all players
 }
 
 /// <summary>What an operation on a confirmation prompt did: the prompt after it, or why it did nothing.</summary>
@@ -45,7 +47,9 @@ public sealed record ConfirmationPromptResult(
 /// Their next prompt is shown <see cref="NextDelay"/> after that. The prompts are stored, so a pending one lasts
 /// across restarts; which one each player is shown is kept in memory. A finished prompt is kept for
 /// <see cref="ConfirmationPromptDao.FinishedLifetime"/>. It tells of each finished prompt (<see cref="PromptFinished"/>)
-/// for the service API's webhooks.
+/// for the service API's webhooks. A service token may have only so many prompts pending, for each player and in all
+/// (<see cref="ServiceMaxPendingPerPlayer"/>, <see cref="ServiceMaxPending"/>), so that one that runs away cannot pile
+/// them up; an admin's are not counted.
 /// </summary>
 public sealed class ConfirmationPromptManager : IChatBot
 {
@@ -58,6 +62,12 @@ public sealed class ConfirmationPromptManager : IChatBot
     public static readonly TimeSpan MinLifetime = TimeSpan.FromMinutes(1);
     public static readonly TimeSpan MaxLifetime = TimeSpan.FromDays(7);
     public const int MaxTextLength = 500;
+    /// <summary>
+    /// The configuration's <c>ConfirmationPromptServiceMaxPendingPerPlayer</c> unless it sets another.
+    /// </summary>
+    public const int DefaultServiceMaxPendingPerPlayer = 3;
+    /// <summary>The configuration's <c>ConfirmationPromptServiceMaxPending</c> unless it sets another.</summary>
+    public const int DefaultServiceMaxPending = 1000;
 
     private readonly ConfirmationPromptDao _prompts;
     private readonly AccountDao _accounts;
@@ -65,9 +75,9 @@ public sealed class ConfirmationPromptManager : IChatBot
     private readonly IChatBotPlatform _chat;
     private readonly TimeProvider _time;
 
-    // Every change to a prompt is made under it, along with what it does to the player, so that an answer, a
-    // cancellation and an expiry cannot cross. Prompts change only on an admin's or a service's request, a player's
-    // whisper, a login or the expiry, so one lock does.
+    // Every change to a prompt, its creation included, is made under it, along with what it does to the player, so
+    // that an answer, a cancellation and an expiry cannot cross, nor two creations both pass a cap. Prompts change only
+    // on an admin's or a service's request, a player's whisper, a login or the expiry, so one lock does.
     private readonly Lock _lock = new();
     // The prompt each player is shown, which their whispers to the bot answer. Kept when they log out, until it is
     // finished or they log in again.
@@ -76,13 +86,18 @@ public sealed class ConfirmationPromptManager : IChatBot
     private readonly Dictionary<long, DateTime> _waiting = new();
 
     /// <param name="nextDelay"><c>ConfirmationPromptNextDelay</c>, unless a test gives its own</param>
+    /// <param name="serviceMaxPendingPerPlayer"><c>ConfirmationPromptServiceMaxPendingPerPlayer</c>, unless a test
+    /// gives its own</param>
+    /// <param name="serviceMaxPending"><c>ConfirmationPromptServiceMaxPending</c>, unless a test gives its own</param>
     public ConfirmationPromptManager(
         ConfirmationPromptDao prompts,
         AccountDao accounts,
         ISessionRegistry sessions,
         IChatBotPlatform chat,
         TimeProvider time,
-        TimeSpan? nextDelay = null)
+        TimeSpan? nextDelay = null,
+        int? serviceMaxPendingPerPlayer = null,
+        int? serviceMaxPending = null)
     {
         _prompts = prompts;
         _accounts = accounts;
@@ -90,6 +105,9 @@ public sealed class ConfirmationPromptManager : IChatBot
         _chat = chat;
         _time = time;
         NextDelay = nextDelay ?? LobbyConfiguration.GetConfirmationPromptNextDelay();
+        ServiceMaxPendingPerPlayer =
+            serviceMaxPendingPerPlayer ?? LobbyConfiguration.GetConfirmationPromptServiceMaxPendingPerPlayer();
+        ServiceMaxPending = serviceMaxPending ?? LobbyConfiguration.GetConfirmationPromptServiceMaxPending();
         // Once the client has logged in, so that it gets the whisper
         _sessions.OnSessionReady += OnSessionReady;
         _chat.RegisterBot(this);
@@ -100,6 +118,12 @@ public sealed class ConfirmationPromptManager : IChatBot
     /// cancel the prompts it made moot.
     /// </summary>
     public TimeSpan NextDelay { get; }
+
+    /// <summary>How many prompts a service token may have pending for one player.</summary>
+    public int ServiceMaxPendingPerPlayer { get; }
+
+    /// <summary>How many prompts a service token may have pending, for all players.</summary>
+    public int ServiceMaxPending { get; }
 
     /// <summary>
     /// A prompt was finished, whichever way: confirmed, declined, cancelled or expired. The argument is the prompt as it
@@ -141,7 +165,9 @@ public sealed class ConfirmationPromptManager : IChatBot
 
     /// <summary>
     /// <see cref="Create(long, string?, TimeSpan?, long)"/> for a service: the prompt is the token's
-    /// (<see cref="ConfirmationPromptDao.ConfirmationPrompt.Owner"/>).
+    /// (<see cref="ConfirmationPromptDao.ConfirmationPrompt.Owner"/>). Refused if the token has
+    /// <see cref="ServiceMaxPendingPerPlayer"/> prompts pending for the player already, or
+    /// <see cref="ServiceMaxPending"/> in all.
     /// </summary>
     public ConfirmationPromptResult Create(
         long accountId,
@@ -191,16 +217,40 @@ public sealed class ConfirmationPromptManager : IChatBot
             Owner = owner,
             ExpiresAt = now + life,
         };
-        _prompts.Insert(prompt);
-        string creator = owner is null ? $"{adminAccountId}" : $"service token {owner.Id} '{owner.Name}'";
-        log.Info($"Confirmation prompt {prompt.Id} for {Who(accountId)} created by {creator}, "
-                 + $"expires at {prompt.ExpiresAt:u}");
-
+        // Counted and inserted under the lock, so that two requests at once cannot both pass a cap
         lock (_lock)
         {
+            if (owner is not null && RefuseOverCap(accountId, owner) is { } refused)
+            {
+                return refused;
+            }
+            _prompts.Insert(prompt);
+            string creator = owner is null ? $"{adminAccountId}" : $"service token {owner.Id} '{owner.Name}'";
+            log.Info($"Confirmation prompt {prompt.Id} for {Who(accountId)} created by {creator}, "
+                     + $"expires at {prompt.ExpiresAt:u}");
+
             ShowNext(accountId, now);
         }
         return ConfirmationPromptResult.Of(prompt);
+    }
+
+    // Under the lock. The refusal of one more prompt of the token's for the player; null if it may have one.
+    private ConfirmationPromptResult? RefuseOverCap(long accountId, ConfirmationPromptDao.PromptOwner owner)
+    {
+        if (_prompts.FindPending(accountId).Count(p => p.Owner?.Id == owner.Id) >= ServiceMaxPendingPerPlayer)
+        {
+            return ConfirmationPromptResult.Fail(
+                ConfirmationPromptError.TooManyPendingForPlayer,
+                $"The token has {ServiceMaxPendingPerPlayer} prompts pending for player {accountId} already, "
+                + "the most it may");
+        }
+        if (_prompts.CountPending(owner.Id) >= ServiceMaxPending)
+        {
+            return ConfirmationPromptResult.Fail(
+                ConfirmationPromptError.TooManyPending,
+                $"The token has {ServiceMaxPending} prompts pending already, the most it may");
+        }
+        return null;
     }
 
     /// <summary>Cancels a pending prompt. The player is told if it was the one shown.</summary>

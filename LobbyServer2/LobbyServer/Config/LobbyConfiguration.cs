@@ -1,5 +1,6 @@
 ﻿using System;
 using System.IO;
+using CentralServer.LobbyServer.Chat;
 using CentralServer.LobbyServer.Discord;
 using CentralServer.LobbyServer.Group;
 using CentralServer.LobbyServer.Stats;
@@ -48,6 +49,11 @@ namespace EvoS.Framework
         public bool AllOnlineAreFriends = true;
         // How long after a player's confirmation prompt finished their next one is shown
         public TimeSpan ConfirmationPromptNextDelay = TimeSpan.FromSeconds(5);
+        // How many confirmation prompts a service token may have pending for one player, and in all; an admin's prompts
+        // are not counted
+        public int ConfirmationPromptServiceMaxPendingPerPlayer =
+            ConfirmationPromptManager.DefaultServiceMaxPendingPerPlayer;
+        public int ConfirmationPromptServiceMaxPending = ConfirmationPromptManager.DefaultServiceMaxPending;
 
         private static LobbyConfiguration GetInstance()
         {
@@ -235,6 +241,16 @@ namespace EvoS.Framework
         public static TimeSpan GetConfirmationPromptNextDelay()
         {
             return GetInstance().ConfirmationPromptNextDelay;
+        }
+
+        public static int GetConfirmationPromptServiceMaxPendingPerPlayer()
+        {
+            return GetInstance().ConfirmationPromptServiceMaxPendingPerPlayer;
+        }
+
+        public static int GetConfirmationPromptServiceMaxPending()
+        {
+            return GetInstance().ConfirmationPromptServiceMaxPending;
         }
     }
 }

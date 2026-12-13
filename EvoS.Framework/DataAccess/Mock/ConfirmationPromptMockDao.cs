@@ -61,6 +61,14 @@ public class ConfirmationPromptMockDao : ConfirmationPromptDao
         }
     }
 
+    public int CountPending(string ownerId)
+    {
+        lock (_lock)
+        {
+            return _store.Values.Count(p => p.Owner?.Id == ownerId && p.State == ConfirmationPromptState.Pending);
+        }
+    }
+
     public void Insert(ConfirmationPromptDao.ConfirmationPrompt prompt)
     {
         lock (_lock)

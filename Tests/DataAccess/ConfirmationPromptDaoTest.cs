@@ -46,6 +46,15 @@ public class ConfirmationPromptDaoTest(ITestOutputHelper output) : EvosTest(outp
         return prompt;
     }
 
+    // Created minutes after Start, for a player of its own, by the service token of that id
+    private static ConfirmationPromptDao.ConfirmationPrompt TokensPrompt(string tokenId, int minutes = 0)
+    {
+        ConfirmationPromptDao.ConfirmationPrompt prompt = Prompt(TestIds.Next(), minutes);
+        prompt.CreatedByAccountId = null;
+        prompt.Owner = new ConfirmationPromptDao.PromptOwner { Id = tokenId, Name = "site" };
+        return prompt;
+    }
+
     // The test's own prompts among those found, in the order found
     private static List<Guid> Ids(IEnumerable<ConfirmationPromptDao.ConfirmationPrompt> found, params Guid[] own)
     {
@@ -227,17 +236,10 @@ public class ConfirmationPromptDaoTest(ITestOutputHelper output) : EvosTest(outp
     {
         ConfirmationPromptDao dao = MakeDao(kind);
         string tokenId = $"token {Guid.NewGuid()}";
-        ConfirmationPromptDao.ConfirmationPrompt Owned(string ownerId, int minutes)
-        {
-            ConfirmationPromptDao.ConfirmationPrompt prompt = Prompt(TestIds.Next(), minutes);
-            prompt.CreatedByAccountId = null;
-            prompt.Owner = new ConfirmationPromptDao.PromptOwner { Id = ownerId, Name = "site" };
-            return prompt;
-        }
-        ConfirmationPromptDao.ConfirmationPrompt finishedLongAgo = Owned(tokenId, 0);
-        ConfirmationPromptDao.ConfirmationPrompt finishedJustNow = Owned(tokenId, 1);
-        ConfirmationPromptDao.ConfirmationPrompt pending = Owned(tokenId, 2);
-        ConfirmationPromptDao.ConfirmationPrompt anotherTokens = Owned($"token {Guid.NewGuid()}", 3);
+        ConfirmationPromptDao.ConfirmationPrompt finishedLongAgo = TokensPrompt(tokenId, 0);
+        ConfirmationPromptDao.ConfirmationPrompt finishedJustNow = TokensPrompt(tokenId, 1);
+        ConfirmationPromptDao.ConfirmationPrompt pending = TokensPrompt(tokenId, 2);
+        ConfirmationPromptDao.ConfirmationPrompt anotherTokens = TokensPrompt($"token {Guid.NewGuid()}", 3);
         ConfirmationPromptDao.ConfirmationPrompt anAdmins = Prompt(TestIds.Next(), 4);
         foreach (ConfirmationPromptDao.ConfirmationPrompt prompt in
                  new[] { finishedJustNow, anAdmins, pending, anotherTokens, finishedLongAgo })
@@ -250,6 +252,28 @@ public class ConfirmationPromptDaoTest(ITestOutputHelper output) : EvosTest(outp
         Assert.Equal(
             [pending.Id, finishedJustNow.Id],
             dao.FindRecent(Start.AddMinutes(10), tokenId).Select(p => p.Id));
+    }
+
+    // Not its finished ones, another token's, nor an admin's
+    [Theory]
+    [MemberData(nameof(Daos))]
+    public void CountPending_ATokensPendingOnly(string kind)
+    {
+        ConfirmationPromptDao dao = MakeDao(kind);
+        string tokenId = $"token {Guid.NewGuid()}";
+        ConfirmationPromptDao.ConfirmationPrompt answered = TokensPrompt(tokenId);
+        foreach (ConfirmationPromptDao.ConfirmationPrompt prompt in new[]
+                 {
+                     TokensPrompt(tokenId), TokensPrompt(tokenId), answered, TokensPrompt($"token {Guid.NewGuid()}"),
+                     Prompt(TestIds.Next(), 0),
+                 })
+        {
+            dao.Insert(prompt);
+        }
+        dao.Finish(answered.Id, ConfirmationPromptState.Declined, Start.AddMinutes(1));
+
+        Assert.Equal(2, dao.CountPending(tokenId));
+        Assert.Equal(0, dao.CountPending($"token {Guid.NewGuid()}"));
     }
 
     [Theory]

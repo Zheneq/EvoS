@@ -31,6 +31,7 @@ public class ServiceApiPromptControllerTest : EvosTest
     private static readonly long AdminId = TestIds.Next();
 
     private readonly long Player = TestIds.Next();
+    private readonly long SecondPlayer = TestIds.Next();
 
     private readonly FakeTimeProvider _time = new(new DateTimeOffset(2026, 1, 1, 12, 0, 0, TimeSpan.Zero));
     private readonly AccountDao _accounts;
@@ -38,13 +39,16 @@ public class ServiceApiPromptControllerTest : EvosTest
     private readonly RecordingChatBotPlatform _chat = new();
     private readonly ConfirmationPromptManager _prompts;
 
+    // With caps of a token's pending prompts low enough to reach
     public ServiceApiPromptControllerTest(ITestOutputHelper output) : base(output)
     {
         DB db = DB.CreateInMemory();
         _accounts = db.AccountDao;
         _accounts.CreateAccount(TestAccountHelper.MakeAccount(Player, "player", 1500, 0, ""));
+        _accounts.CreateAccount(TestAccountHelper.MakeAccount(SecondPlayer, "second", 1500, 0, ""));
         _prompts = new ConfirmationPromptManager(
-            db.ConfirmationPromptDao, _accounts, _sessions, _chat, _time, TimeSpan.FromSeconds(5));
+            db.ConfirmationPromptDao, _accounts, _sessions, _chat, _time, TimeSpan.FromSeconds(5),
+            serviceMaxPendingPerPlayer: 2, serviceMaxPending: 3);
     }
 
     // A request as a token with the Prompts scope makes it
@@ -232,5 +236,18 @@ public class ServiceApiPromptControllerTest : EvosTest
         Cancel(id, Site);
         Assert.Equal("The prompt is cancelled already",
             Refusal<Conflict<ServiceApiErrorModel>>(Cancel(id, Site), ConfirmationPromptError.NotPending).message);
+
+        // The cancelled one does not count: 2 pending for the player, then 3 in all
+        CreateQuestion(Site);
+        CreateQuestion(Site);
+        Assert.Equal($"The token has 2 prompts pending for player {Player} already, the most it may",
+            Refusal<Conflict<ServiceApiErrorModel>>(
+                Create(Site, new CreatePromptRequest { accountId = Player, text = Question }),
+                ConfirmationPromptError.TooManyPendingForPlayer).message);
+        Answered<PromptModel>(Create(Site, new CreatePromptRequest { accountId = SecondPlayer, text = Question }));
+        Assert.Equal("The token has 3 prompts pending already, the most it may",
+            Refusal<Conflict<ServiceApiErrorModel>>(
+                Create(Site, new CreatePromptRequest { accountId = SecondPlayer, text = Question }),
+                ConfirmationPromptError.TooManyPending).message);
     }
 }

@@ -170,7 +170,9 @@ public static class ConfirmationPromptController
         {
             ConfirmationPromptError.InvalidRequest or ConfirmationPromptError.UnknownPlayer => Results.BadRequest(body),
             ConfirmationPromptError.NotFound => Results.NotFound(body),
-            ConfirmationPromptError.NotPending => Results.Conflict(body),
+            ConfirmationPromptError.NotPending
+                or ConfirmationPromptError.TooManyPendingForPlayer
+                or ConfirmationPromptError.TooManyPending => Results.Conflict(body),
             // Not an ArgumentException, which the API server answers 400
             _ => throw new InvalidOperationException($"No answer for {kind}"),
         };

@@ -19,7 +19,7 @@ public class ConfirmationPromptMongoDao() :
             Builders<ConfirmationPromptDao.ConfirmationPrompt>.IndexKeys
                 .Ascending(p => p.State)
                 .Ascending(p => p.ExpiresAt)),
-        // FindRecent of a service token: its pending ones by the state
+        // FindRecent of a service token, its pending ones by the state, and CountPending
         new CreateIndexModel<ConfirmationPromptDao.ConfirmationPrompt>(
             Builders<ConfirmationPromptDao.ConfirmationPrompt>.IndexKeys
                 .Ascending(p => p.Owner.Id)
@@ -62,6 +62,12 @@ public class ConfirmationPromptMongoDao() :
         return c.Find(recent)
             .Sort(s.Descending(p => p.CreatedAt))
             .ToList();
+    }
+
+    public int CountPending(string ownerId)
+    {
+        return (int)c.CountDocuments(
+            f.Eq(p => p.Owner.Id, ownerId) & f.Eq(p => p.State, ConfirmationPromptState.Pending));
     }
 
     public void Insert(ConfirmationPromptDao.ConfirmationPrompt prompt)

@@ -19,8 +19,15 @@ public class ConfirmationPromptManagerTest : EvosTest
     private const long Admin = 7;
     private const string Question = "Play for team A?";
     private static readonly TimeSpan NextDelay = TimeSpan.FromSeconds(5);
+    // The caps of a service token's pending prompts, low enough to reach
+    private const int MaxPendingPerPlayer = 2;
+    private const int MaxPending = 3;
+
+    private static readonly ConfirmationPromptDao.PromptOwner Site = new() { Id = "site id", Name = "site" };
+    private static readonly ConfirmationPromptDao.PromptOwner OtherSite = new() { Id = "other id", Name = "other" };
 
     private readonly long Player = TestIds.Next();
+    private readonly long SecondPlayer = TestIds.Next();
 
     private readonly FakeTimeProvider _time = new(new DateTimeOffset(2026, 1, 1, 12, 0, 0, TimeSpan.Zero));
     private readonly ConfirmationPromptDao _prompts;
@@ -33,7 +40,10 @@ public class ConfirmationPromptManagerTest : EvosTest
         DB db = DB.CreateInMemory();
         _prompts = db.ConfirmationPromptDao;
         db.AccountDao.CreateAccount(TestAccountHelper.MakeAccount(Player, $"prompt{Player}", 1500, 0, ""));
-        _manager = new ConfirmationPromptManager(_prompts, db.AccountDao, _sessions, _chat, _time, NextDelay);
+        db.AccountDao.CreateAccount(
+            TestAccountHelper.MakeAccount(SecondPlayer, $"prompt{SecondPlayer}", 1500, 0, ""));
+        _manager = new ConfirmationPromptManager(
+            _prompts, db.AccountDao, _sessions, _chat, _time, NextDelay, MaxPendingPerPlayer, MaxPending);
     }
 
     private DateTime Now => _time.GetUtcNow().UtcDateTime;
@@ -397,6 +407,76 @@ public class ConfirmationPromptManagerTest : EvosTest
         Assert.Null(_manager.GetPrompt(answered.Id));
         Assert.Equal(ConfirmationPromptError.NotFound, _manager.Cancel(answered.Id).Error);
         Assert.NotNull(_manager.GetPrompt(pending.Id));
+    }
+
+    // ---- A service token's caps ----
+
+    private ConfirmationPromptResult CreateAs(ConfirmationPromptDao.PromptOwner owner, long accountId) =>
+        _manager.Create(accountId, Question, null, owner);
+
+    private void AssertCreatedAs(ConfirmationPromptDao.PromptOwner owner, long accountId, int times = 1)
+    {
+        for (int i = 0; i < times; i++)
+        {
+            ConfirmationPromptResult result = CreateAs(owner, accountId);
+            Assert.True(result.Succeeded, result.Message);
+        }
+    }
+
+    [Fact]
+    public void ServiceCreate_UpToTheCapForThePlayer()
+    {
+        LogIn();
+        AssertCreatedAs(Site, Player, MaxPendingPerPlayer);
+        int whispered = _chat.Whispers.Count;
+
+        ConfirmationPromptResult refused = CreateAs(Site, Player);
+
+        Assert.Equal(ConfirmationPromptError.TooManyPendingForPlayer, refused.Error);
+        Assert.Null(refused.Prompt);
+        Assert.Equal(MaxPendingPerPlayer, _manager.GetPrompts(Site.Id).Count);
+        Assert.Equal(whispered, _chat.Whispers.Count);
+        // Another token's, an admin's, and the token's for another player are not refused
+        AssertCreatedAs(OtherSite, Player);
+        Create();
+        AssertCreatedAs(Site, SecondPlayer);
+    }
+
+    [Fact]
+    public void ServiceCreate_UpToTheCapInAll()
+    {
+        AssertCreatedAs(Site, Player, MaxPendingPerPlayer);
+        AssertCreatedAs(Site, SecondPlayer, MaxPending - MaxPendingPerPlayer);
+
+        ConfirmationPromptResult refused = CreateAs(Site, SecondPlayer);
+
+        Assert.Equal(ConfirmationPromptError.TooManyPending, refused.Error);
+        Assert.Null(refused.Prompt);
+        Assert.Equal(MaxPending, _manager.GetPrompts(Site.Id).Count);
+        // Another token's and an admin's are not refused
+        AssertCreatedAs(OtherSite, SecondPlayer);
+        Assert.True(_manager.Create(SecondPlayer, Question, null, Admin).Succeeded);
+        Assert.Equal(MaxPending + 2, _manager.GetPrompts().Count);
+    }
+
+    // A finished prompt no longer counts: one answered, then one cancelled
+    [Fact]
+    public void ServiceCreate_APromptFinished_FreesItsPlace()
+    {
+        LogIn();
+        ConfirmationPromptDao.ConfirmationPrompt shown = CreateAs(Site, Player).Prompt!;
+        ConfirmationPromptDao.ConfirmationPrompt cancelled = CreateAs(Site, Player).Prompt!;
+        AssertCreatedAs(Site, SecondPlayer, MaxPending - MaxPendingPerPlayer);
+        Assert.Equal(ConfirmationPromptError.TooManyPendingForPlayer, CreateAs(Site, Player).Error);
+
+        _chat.WhisperToBot(Player, Bot, "yes");
+        AssertCreatedAs(Site, Player);
+        Assert.Equal(ConfirmationPromptError.TooManyPending, CreateAs(Site, SecondPlayer).Error);
+
+        _manager.Cancel(cancelled.Id);
+        AssertCreatedAs(Site, SecondPlayer);
+
+        Assert.Equal(ConfirmationPromptState.Confirmed, StateOf(shown));
     }
 
     // ---- Telling of the ends ----

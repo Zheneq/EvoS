@@ -44,6 +44,9 @@ public interface ConfirmationPromptDao
     /// null for every prompt</param>
     public List<ConfirmationPrompt> FindRecent(DateTime finishedSince, string? ownerId);
 
+    /// <summary>How many prompts of the service token with that id are pending.</summary>
+    public int CountPending(string ownerId);
+
     public void Insert(ConfirmationPrompt prompt);
 
     /// <summary>
