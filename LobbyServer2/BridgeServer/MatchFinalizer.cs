@@ -15,8 +15,9 @@ using log4net;
 namespace CentralServer.BridgeServer;
 
 // The end of a game: its result recorded (match history, Elo, accolades), the results and the reports sent, the leavers
-// pardoned, the game server shut down. Reaches the game through IFinalizationHost, whose comment says which of its
-// members are transitional.
+// pardoned, the game server shut down. One entry point for each way a game ends: the game server reports the end or is
+// lost (End), the match is cancelled (EndCancelled), the lobby shuts down (StopForShutdown). Reaches the game through
+// IFinalizationHost, whose comment says which of its members are transitional.
 // matchmaking: the Elo update (IMatchmakingManager.OnGameEnded); in 3d it subscribes to Game.OnGameFinished instead.
 public class MatchFinalizer(
     IFinalizationHost game,
@@ -124,6 +125,37 @@ public class MatchFinalizer(
         }
 
         _ = FinalizeGame(summary, matchResultsSent);
+    }
+
+    // The match is cancelled (Game.CancelMatch), which has told the players and blamed the dodger: there is no result to
+    // record
+    public void EndCancelled()
+    {
+        game.RaiseGameFinished();
+        game.Terminate();
+    }
+
+    // The lobby shuts down (IGameRegistry.StopAllGames): a game still running ends now, with no result
+    public void StopForShutdown()
+    {
+        game.RaiseGameFinished();
+        LobbyGameInfo gameInfo = game.GameInfo;
+        if (gameInfo is not null)
+        {
+            bool wasRunning = gameInfo.GameStatus != GameStatus.Stopped;
+            gameInfo.GameStatus = GameStatus.Stopped;
+            if (wasRunning)
+            {
+                // Stopped before the game server could send the summary, so the game has no result
+                game.PardonQueuePenalties();
+            }
+            game.SendGameInfoNotifications();
+            foreach (IClientConnection conn in game.GetClients())
+            {
+                conn?.SendGameUnassignmentNotification();
+            }
+        }
+        game.Terminate();
     }
 
     // Sends the results to the players when the GG window ends. Nothing observes a failure but the log: FinalizeGame

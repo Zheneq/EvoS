@@ -623,8 +623,7 @@ public abstract class Game : IDraftHost, IFinalizationHost
         GrantQueuePriorityToInnocents(dodgerAccountId);
 
         UpdateFriendStatuses();
-        RaiseGameFinished();
-        Terminate();
+        Finalizer.EndCancelled();
     }
 
     // Match "formation" time; used to decide whether a cancellation happened early enough to
@@ -690,8 +689,11 @@ public abstract class Game : IDraftHost, IFinalizationHost
         GameManager.UnregisterGame(ProcessCode);
     }
 
-    // Internal for IGameRegistry.StopAllGames
-    internal void RaiseGameFinished()
+    // The lobby shuts down (IGameRegistry.StopAllGames)
+    internal void StopForShutdown() => Finalizer.StopForShutdown();
+
+    // Protected for a test's game that stands in for its game server (EventGame)
+    protected void RaiseGameFinished()
     {
         if (!HasBegun)
         {

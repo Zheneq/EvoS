@@ -1,5 +1,4 @@
 using CentralServer.BridgeServer;
-using CentralServer.LobbyServer.Matchmaking;
 using EvoS.Framework.Constants.Enums;
 using EvoS.Framework.Network.Static;
 using Moq;
@@ -17,7 +16,7 @@ public class GameManagerTest(ITestOutputHelper output) : EvosTest(output)
     [Fact]
     public void CollectMetrics_CountsRunningGamesPerSubTypeAndInTotal()
     {
-        IGameRegistry games = new GameManager(Mock.Of<IServerPool>(), Mock.Of<IQueuePenaltyManager>());
+        IGameRegistry games = new GameManager(Mock.Of<IServerPool>());
         string subType = $"Test{Guid.NewGuid():N}@SubType";
         Game game = new RunningGame(subType);
         games.RegisterGame(game.ProcessCode, game);

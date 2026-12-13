@@ -1,9 +1,7 @@
+using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
-using CentralServer.LobbyServer;
-using CentralServer.LobbyServer.Matchmaking;
-using CentralServer.LobbyServer.Session;
 using CentralServer.Utils;
 using EvoS.Framework.Constants.Enums;
 using log4net;
@@ -16,10 +14,9 @@ public class GameManager : IGameRegistry
     private static readonly ILog log = LogManager.GetLogger(typeof(GameManager));
 
     public static GameManager Instance { get; internal set; } =
-        new GameManager(ServerManager.Instance, QueuePenaltyManager.Instance);
+        new GameManager(ServerManager.Instance);
 
     private readonly IServerPool _serverPool;
-    private readonly IQueuePenaltyManager _queuePenalties;
     private readonly ConcurrentDictionary<string, Game> _games = new ConcurrentDictionary<string, Game>();
 
     internal static readonly Gauge GameNum = Metrics
@@ -31,12 +28,11 @@ public class GameManager : IGameRegistry
 
     private static readonly GameType[] GameTypesForStats = { GameType.PvP, GameType.Custom, GameType.Coop };
 
-    public event System.Action OnGameUnregistered;
+    public event Action OnGameUnregistered;
 
-    public GameManager(IServerPool serverPool, IQueuePenaltyManager queuePenalties)
+    public GameManager(IServerPool serverPool)
     {
         _serverPool = serverPool;
-        _queuePenalties = queuePenalties;
         _serverPool.OnServerReconnected += ReconnectServerCore;
     }
 
@@ -174,23 +170,7 @@ public class GameManager : IGameRegistry
     {
         foreach (Game game in _games.Values)
         {
-            game.RaiseGameFinished();
-            if (game.GameInfo is not null)
-            {
-                bool wasRunning = game.GameStatus != GameStatus.Stopped;
-                game.GameInfo.GameStatus = GameStatus.Stopped;
-                if (wasRunning)
-                {
-                    // Stopped before the game server could send the summary, so the game has no result
-                    _queuePenalties.OnGameEnded(game);
-                }
-                game.SendGameInfoNotifications();
-                foreach (IClientConnection conn in game.GetClients())
-                {
-                    conn?.SendGameUnassignmentNotification();
-                }
-            }
-            game.Terminate();
+            game.StopForShutdown();
         }
     }
 }
