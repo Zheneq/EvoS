@@ -1,3 +1,4 @@
+using CentralServer.LobbyServer.Gamemode;
 using CentralServer.BridgeServer;
 using CentralServer.LobbyServer.Matchmaking;
 using EvoS.Framework;
@@ -78,7 +79,8 @@ public class MatchFinalizerTest : EvosTest
             It.IsAny<LobbyGameInfo>(),
             It.IsAny<LobbyGameSummary>(),
             It.IsAny<GameSubType>(),
-            It.IsAny<List<MatchPlayerData>>()));
+            It.IsAny<List<MatchPlayerData>>(),
+            It.IsAny<SubTypeSnapshot>()));
 
     private static LobbyGameSummary Summary(GameResult result) => new() { GameResult = result };
 
@@ -204,6 +206,19 @@ public class MatchFinalizerTest : EvosTest
         Assert.Equal(["history", "event", "pardon", "reports"], _game.Steps);
     }
 
+    // The Elo update takes its config from the sub types the game's match was made with
+    [Fact]
+    public void End_EloUpdateGetsTheGamesSnapshot()
+    {
+        _game.SubTypeSnapshot = TestSubTypeFiles.Catalog().Get(GameType.PvP);
+
+        Finalizer().End(Summary(GameResult.TeamAWon));
+
+        _matchmaking.Verify(matchmaking => matchmaking.OnGameEnded(
+            _game.GameInfo, It.IsAny<LobbyGameSummary>(), _game.GameSubType, It.IsAny<List<MatchPlayerData>>(),
+            _game.SubTypeSnapshot));
+    }
+
     // The game server is lost: the game ends as a tie with no summary, which is not saved to the history nor reported.
     // The players get no results, and the game ends without the shutdown wait.
     [Fact]
@@ -218,7 +233,7 @@ public class MatchFinalizerTest : EvosTest
         Assert.Null(_game.GameSummary);
         Assert.Equal(["queue priority", "elo", "event", "pardon", "game info", "terminate"], _game.Steps);
         _matchmaking.Verify(matchmaking => matchmaking.OnGameEnded(
-            gameInfo, null, _game.GameSubType, It.IsAny<List<MatchPlayerData>>()));
+            gameInfo, null, _game.GameSubType, It.IsAny<List<MatchPlayerData>>(), It.IsAny<SubTypeSnapshot>()));
     }
 
     // The game server can be lost before the game started assembling, when the game has no game info

@@ -84,10 +84,11 @@ public class MatchEventManagerTest : EvosTest
                 It.IsAny<List<MatchPlayerData>>(),
                 It.IsAny<GameType>(),
                 It.IsAny<List<GameSubType>>(),
+                It.IsAny<SubTypeSnapshot>(),
                 It.IsAny<int>(),
                 It.IsAny<MatchParameters>()))
             .Returns((List<MatchPlayerData> teamA, List<MatchPlayerData> teamB, GameType gameType,
-                List<GameSubType> subTypes, int subTypeIndex, MatchParameters parameters) =>
+                List<GameSubType> subTypes, SubTypeSnapshot _, int subTypeIndex, MatchParameters parameters) =>
             {
                 EventGame? game = NextGame();
                 _started.Add(new StartedMatch(teamA, teamB, gameType, subTypes, subTypeIndex, parameters, game));

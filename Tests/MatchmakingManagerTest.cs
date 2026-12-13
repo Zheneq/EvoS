@@ -444,6 +444,6 @@ public class MatchmakingManagerTest : EvosTest
     {
         List<GameSubType> subTypes = _matchmaking.GetQueue(GameType.PvP).MatchmakingQueueInfo.GameConfig.SubTypes;
 
-        Assert.Null(_matchmaking.StartGame([], [], GameType.PvP, subTypes, 0, MatchParameters.Default));
+        Assert.Null(_matchmaking.StartGame([], [], GameType.PvP, subTypes, null!, 0, MatchParameters.Default));
     }
 }

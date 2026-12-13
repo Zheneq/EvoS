@@ -608,6 +608,7 @@ namespace CentralServer.LobbyServer.Matchmaking
                 match.Match.TeamB.MatchPlayerDataList.Shuffle().ToList(),
                 GameType,
                 snapshot.CloneSubTypes(),
+                snapshot,
                 subTypeIndex,
                 queueEntryTimes)
                 .LogError();
@@ -647,13 +648,20 @@ namespace CentralServer.LobbyServer.Matchmaking
             return selected;
         }
 
-        public void OnGameEnded(LobbyGameInfo gameInfo, LobbyGameSummary gameSummary, GameSubType gameSubType, List<MatchPlayerData> players)
+        // subTypes: the sub types the game's match was made with, whose matchmaking config the update takes; the
+        // queue's now if null
+        public void OnGameEnded(
+            LobbyGameInfo gameInfo,
+            LobbyGameSummary gameSummary,
+            GameSubType gameSubType,
+            List<MatchPlayerData> players,
+            SubTypeSnapshot subTypes)
         {
             Elo.OnGameEnded(
                 gameInfo,
                 gameSummary,
                 players,
-                GetConf(gameSubType.LocalizedName),
+                (subTypes ?? Snapshot).GetConf(gameSubType.LocalizedName),
                 UtcNow,
                 _accounts.GetAccount,
                 _matchHistory.FindBySubType,

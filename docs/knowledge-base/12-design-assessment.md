@@ -207,6 +207,17 @@ still pulls the concrete classes in; narrow these as their consumers are convert
 many subsystems, then saved wholesale or per-component. No unit of work, no optimistic
 concurrency; lost updates are possible when two handlers touch the same account.
 
+The sub type catalog's snapshots (`SubTypeSnapshot`) are immutable by convention only. Their
+sub types are the client's `GameSubType`, with mutable fields and lists (mods, maps,
+requirements, game overrides), and their asymmetric descriptors and matchmaking config are
+mutable classes too. They are handed out by reference: the queue's info sent to clients, each
+queue status's availabilities, a match event's sub types, the matchmakers, and a match's
+snapshot. Nothing changes them now (a game gets copies, `SubTypeSnapshot.CloneSubTypes`, and
+`Game.BuildGameInfo` writes the turn time into its copy; `ProtocolPatcher` patches copies), but
+one change through any of those references would change the sub type for every later reader
+until the next reload, a match's snapshot included, which is meant to stay what the match was
+made with. Fix: hand out copies only, or give the server side read-only types of its own.
+
 ### B7. Config sprawl
 
 Five formats/loaders, only one hot-reloadable, all static, all CWD-relative (doc 10).

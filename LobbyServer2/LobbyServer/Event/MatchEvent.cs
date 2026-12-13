@@ -1,4 +1,5 @@
 #nullable enable
+using CentralServer.LobbyServer.Gamemode;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -181,6 +182,7 @@ internal sealed class MatchEvent(
     EventTeam teamA,
     EventTeam teamB,
     IReadOnlyList<GameSubType> subTypes,
+    SubTypeSnapshot subTypeSnapshot,
     DateTime createdAt,
     ServiceTokenOwner? owner)
 {
@@ -191,6 +193,10 @@ internal sealed class MatchEvent(
 
     // As MatchEventStatus.SubTypes; the first is the one its matches are played as
     public IReadOnlyList<GameSubType> SubTypes { get; } = subTypes;
+
+    // The sub types it was created from, which have the settings of its sub types the client is not sent (its matches'
+    // Game.SubTypeSnapshot)
+    public SubTypeSnapshot SubTypeSnapshot { get; } = subTypeSnapshot;
 
     public DateTime CreatedAt { get; } = createdAt;
 

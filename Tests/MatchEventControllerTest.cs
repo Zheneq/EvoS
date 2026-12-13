@@ -62,10 +62,11 @@ public class MatchEventControllerTest : EvosTest
                 It.IsAny<List<MatchPlayerData>>(),
                 It.IsAny<GameType>(),
                 It.IsAny<List<GameSubType>>(),
+                It.IsAny<SubTypeSnapshot>(),
                 It.IsAny<int>(),
                 It.IsAny<MatchParameters>()))
-            .Returns((List<MatchPlayerData> _, List<MatchPlayerData> _, GameType _, List<GameSubType> _, int _,
-                MatchParameters parameters) =>
+            .Returns((List<MatchPlayerData> _, List<MatchPlayerData> _, GameType _, List<GameSubType> _,
+                SubTypeSnapshot _, int _, MatchParameters parameters) =>
             {
                 _started.Add(parameters);
                 return new EventGame();

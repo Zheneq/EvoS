@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using CentralServer.LobbyServer.Gamemode;
 using CentralServer.LobbyServer.Matchmaking;
 using CentralServer.LobbyServer.Session;
 using EvoS.Framework.Network.Static;
@@ -18,7 +19,8 @@ namespace CentralServer.BridgeServer;
 //   - Queue priority compensation also runs when a match is cancelled, so 4c makes it a small component that both
 //     MatchCancellation and the finalizer call.
 // - RaiseGameFinished stays. In 3d the Elo update subscribes to OnGameFinished instead of being called by the
-//   finalizer; check then that no handler needs Elo updated first.
+//   finalizer; check then that no handler needs Elo updated first. SubTypeSnapshot stays: the Elo update reads its
+//   config from it, wherever the update is.
 // - The finalizer's services (MatchFinalizer's other parameters) come from the game factory in 3d, not from statics.
 // - The rest stays: what the game is, the summary and stop time it ends with, its own notifications and termination.
 //   GetClients narrows when the connection gets role interfaces (doc 12, B4).
@@ -32,6 +34,9 @@ public interface IFinalizationHost
     bool SkipEloUpdate { get; }
     // The players the match was made with; none for a custom or solo game
     IEnumerable<MatchPlayerData> Players { get; }
+    // The sub types the match was made with, whose matchmaking config the Elo update takes; null for a game of sub types
+    // that are not the catalog's
+    SubTypeSnapshot SubTypeSnapshot { get; }
 
     // The game server, for the logs and the reports; null if the game has none
     string ServerName { get; }

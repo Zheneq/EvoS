@@ -106,6 +106,11 @@ public abstract class Game : IDraftHost, IFinalizationHost
 
     public GameSubType GameSubType { protected set; get; } // can be null
 
+    // The sub types the game's match was made with (SubTypeCatalog), which have the settings of its sub type the client
+    // is not sent: the draft's bans, the Elo update's config. Null for a game of sub types that are not the catalog's
+    // (solo games), and for a custom game until it gets the catalog's custom sub types.
+    public SubTypeSnapshot SubTypeSnapshot { protected set; get; }
+
     protected IReadOnlyDictionary<long, DateTime> QueueEntryTimes { get; set; } = new Dictionary<long, DateTime>();
 
     public string ProcessCode => GameInfo?.GameServerProcessCode;
@@ -1280,7 +1285,9 @@ public abstract class Game : IDraftHost, IFinalizationHost
 
     CancellationToken IDraftHost.CancellationToken => _cancellation.Token;
 
-    bool IDraftHost.HasBans => GameModeManager.GetBans(GameSubType.LocalizedName);
+    // GameModeManager's for a custom game, until it gets the catalog's custom sub types
+    bool IDraftHost.HasBans => SubTypeSnapshot?.HasBans(GameSubType.LocalizedName)
+                               ?? GameModeManager.GetBans(GameSubType.LocalizedName);
 
     DraftTimeouts IDraftHost.Timeouts => new(
         Ban1: GameInfo.SelectSubPhaseBan1Timeout,

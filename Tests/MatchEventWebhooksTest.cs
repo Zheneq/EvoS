@@ -63,6 +63,7 @@ public class MatchEventWebhooksTest : EvosTest
                 It.IsAny<List<MatchPlayerData>>(),
                 It.IsAny<GameType>(),
                 It.IsAny<List<GameSubType>>(),
+                It.IsAny<SubTypeSnapshot>(),
                 It.IsAny<int>(),
                 It.IsAny<MatchParameters>()))
             .Returns(() =>

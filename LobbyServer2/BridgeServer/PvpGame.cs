@@ -1,3 +1,4 @@
+using CentralServer.LobbyServer.Gamemode;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -43,17 +44,20 @@ public class PvpGame: Game
         }
     }
 
+    // gameSubTypes: the game's own, which it may change
+    // subTypeSnapshot: the sub types the match was made with (Game.SubTypeSnapshot)
     public Task StartGameAsync(
         List<MatchPlayerData> teamA,
         List<MatchPlayerData> teamB,
         GameType gameType,
         List<GameSubType> gameSubTypes,
+        SubTypeSnapshot subTypeSnapshot,
         int subTypeIndex,
         Dictionary<long, DateTime> queueEntryTimes = null,
         MatchParameters parameters = null)
     {
         return RunStartFlow(() => StartGameFlowAsync(
-            teamA, teamB, gameType, gameSubTypes, subTypeIndex, queueEntryTimes, parameters));
+            teamA, teamB, gameType, gameSubTypes, subTypeSnapshot, subTypeIndex, queueEntryTimes, parameters));
     }
 
     private async Task StartGameFlowAsync(
@@ -61,6 +65,7 @@ public class PvpGame: Game
         List<MatchPlayerData> teamB,
         GameType gameType,
         List<GameSubType> gameSubTypes,
+        SubTypeSnapshot subTypeSnapshot,
         int subTypeIndex,
         Dictionary<long, DateTime> queueEntryTimes,
         MatchParameters parameters)
@@ -69,6 +74,7 @@ public class PvpGame: Game
         SkipEloUpdate = parameters.SkipEloUpdate;
         SkipQueuePenalties = parameters.SkipQueuePenalties;
         GameSubType = gameSubTypes[subTypeIndex];
+        SubTypeSnapshot = subTypeSnapshot;
         QueueEntryTimes = queueEntryTimes ?? new Dictionary<long, DateTime>();
 
         // Fill Teams

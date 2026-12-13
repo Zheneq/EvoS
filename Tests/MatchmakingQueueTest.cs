@@ -66,6 +66,7 @@ public class MatchmakingQueueTest : EvosTest
             List<MatchPlayerData> TeamA,
             List<MatchPlayerData> TeamB,
             GameType GameType,
+            SubTypeSnapshot SubTypeSnapshot,
             int SubTypeIndex,
             Dictionary<long, DateTime> QueueEntryTimes,
             List<long> GroupsLeftQueueBefore);
@@ -81,9 +82,11 @@ public class MatchmakingQueueTest : EvosTest
         public bool IsBlockedFromMatch(long accountId, GameType gameType) => BlockedFromMatch.Contains(accountId);
 
         public Task StartGameAsync(List<MatchPlayerData> teamA, List<MatchPlayerData> teamB, GameType gameType,
-            List<GameSubType> gameSubTypes, int subTypeIndex, Dictionary<long, DateTime> queueEntryTimes)
+            List<GameSubType> gameSubTypes, SubTypeSnapshot subTypeSnapshot, int subTypeIndex,
+            Dictionary<long, DateTime> queueEntryTimes)
         {
-            StartedGames.Add(new StartedGame(teamA, teamB, gameType, subTypeIndex, queueEntryTimes, [..GroupsLeftQueue]));
+            StartedGames.Add(new StartedGame(
+                teamA, teamB, gameType, subTypeSnapshot, subTypeIndex, queueEntryTimes, [..GroupsLeftQueue]));
             return Task.CompletedTask;
         }
 
@@ -321,6 +324,7 @@ public class MatchmakingQueueTest : EvosTest
         Assert.True(queue.IsQueued(second.GroupId));
         Assert.Equal(new[] { first.GroupId }, game.GroupsLeftQueueBefore);
         Assert.Equal(new[] { first.GroupId }, _host.GroupsLeftQueue);
+        Assert.Same(_catalog.Get(GameType.Coop), game.SubTypeSnapshot);
     }
 
     // The queue shuffles each team before handing it to the host, which keeps the order it is given

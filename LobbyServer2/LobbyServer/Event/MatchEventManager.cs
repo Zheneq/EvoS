@@ -162,7 +162,7 @@ public sealed class MatchEventManager
                     $"Players are in another event: {string.Join(", ", busy)}");
             }
 
-            MatchEvent ev = new(Guid.NewGuid(), name, eventTeamA, eventTeamB, subTypes, UtcNow, owner);
+            MatchEvent ev = new(Guid.NewGuid(), name, eventTeamA, eventTeamB, subTypes, snapshot, UtcNow, owner);
             _events[ev.Id] = ev;
             foreach (EventPlayer player in ev.Players)
             {
@@ -272,6 +272,7 @@ public sealed class MatchEventManager
                 teamB,
                 EventGameType,
                 ev.SubTypes.Select(st => st.Clone()).ToList(),
+                ev.SubTypeSnapshot,
                 0,
                 new MatchParameters(SkipEloUpdate: true, SkipQueuePenalties: true, PreselectedMap: map));
             if (game is null)

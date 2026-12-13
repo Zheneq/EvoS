@@ -132,7 +132,7 @@ namespace CentralServer.LobbyServer.Matchmaking
         private bool IsBlockedFromMatch(long accountId, GameType gameType)
             => _availability.GetBlockReason(accountId, DisableFlags.Games) is not null
                || _penalties.IsBlockedFromQueue(accountId, gameType);
-        void IMatchmakingManager.OnGameEnded(LobbyGameInfo gameInfo, LobbyGameSummary gameSummary, GameSubType gameSubType, List<MatchPlayerData> players) => OnGameEndedCore(gameInfo, gameSummary, gameSubType, players);
+        void IMatchmakingManager.OnGameEnded(LobbyGameInfo gameInfo, LobbyGameSummary gameSummary, GameSubType gameSubType, List<MatchPlayerData> players, SubTypeSnapshot subTypes) => OnGameEndedCore(gameInfo, gameSummary, gameSubType, players, subTypes);
 
         // --- Instance methods ---
 
@@ -313,6 +313,7 @@ namespace CentralServer.LobbyServer.Matchmaking
             List<MatchPlayerData> teamB,
             GameType gameType,
             List<GameSubType> gameSubTypes,
+            SubTypeSnapshot subTypeSnapshot,
             int subTypeIndex,
             Dictionary<long, DateTime> queueEntryTimes = null,
             MatchParameters parameters = null)
@@ -324,7 +325,8 @@ namespace CentralServer.LobbyServer.Matchmaking
                 log.Info($"Failed to create {gameType} game");
                 return;
             }
-            await game.StartGameAsync(teamA, teamB, gameType, gameSubTypes, subTypeIndex, queueEntryTimes, parameters);
+            await game.StartGameAsync(
+                teamA, teamB, gameType, gameSubTypes, subTypeSnapshot, subTypeIndex, queueEntryTimes, parameters);
         }
 
         /// <inheritdoc cref="IMatchmakingManager.StartGame"/>
@@ -333,6 +335,7 @@ namespace CentralServer.LobbyServer.Matchmaking
             List<MatchPlayerData> teamB,
             GameType gameType,
             List<GameSubType> gameSubTypes,
+            SubTypeSnapshot subTypeSnapshot,
             int subTypeIndex,
             MatchParameters parameters)
         {
@@ -344,7 +347,7 @@ namespace CentralServer.LobbyServer.Matchmaking
                 return null;
             }
             // Returns at the flow's first wait; the task does not fault (Game.RunStartFlow)
-            _ = game.StartGameAsync(teamA, teamB, gameType, gameSubTypes, subTypeIndex, null, parameters);
+            _ = game.StartGameAsync(teamA, teamB, gameType, gameSubTypes, subTypeSnapshot, subTypeIndex, null, parameters);
             return game;
         }
 
@@ -353,17 +356,18 @@ namespace CentralServer.LobbyServer.Matchmaking
             List<MatchPlayerData> teamB,
             GameType gameType,
             List<GameSubType> gameSubTypes,
+            SubTypeSnapshot subTypeSnapshot,
             int subTypeIndex,
             Dictionary<long, DateTime> queueEntryTimes)
         {
-            return StartGameAsync(teamA, teamB, gameType, gameSubTypes, subTypeIndex, queueEntryTimes, null);
+            return StartGameAsync(teamA, teamB, gameType, gameSubTypes, subTypeSnapshot, subTypeIndex, queueEntryTimes, null);
         }
 
-        private void OnGameEndedCore(LobbyGameInfo gameInfo, LobbyGameSummary gameSummary, GameSubType gameSubType, List<MatchPlayerData> players)
+        private void OnGameEndedCore(LobbyGameInfo gameInfo, LobbyGameSummary gameSummary, GameSubType gameSubType, List<MatchPlayerData> players, SubTypeSnapshot subTypes)
         {
             if (_queues.TryGetValue(gameInfo.GameConfig.GameType, out var queue))
             {
-                queue.OnGameEnded(gameInfo, gameSummary, gameSubType, players);
+                queue.OnGameEnded(gameInfo, gameSummary, gameSubType, players, subTypes);
             }
         }
 

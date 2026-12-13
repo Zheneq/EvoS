@@ -1,3 +1,4 @@
+using CentralServer.LobbyServer.Gamemode;
 using CentralServer.BridgeServer;
 using CentralServer.LobbyServer.Matchmaking;
 using CentralServer.LobbyServer.Session;
@@ -23,6 +24,7 @@ public class FakeFinalizationHost : IFinalizationHost
     public bool SkipEloUpdate { get; set; }
     public List<MatchPlayerData> Players { get; } = [];
     IEnumerable<MatchPlayerData> IFinalizationHost.Players => Players;
+    public SubTypeSnapshot? SubTypeSnapshot { get; set; }
 
     public string ServerName { get; set; } = "Fake server";
     public string ServerAddress { get; set; } = "ws://fake:6061";

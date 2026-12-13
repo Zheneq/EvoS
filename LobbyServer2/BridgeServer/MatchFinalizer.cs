@@ -107,7 +107,7 @@ public class MatchFinalizer(
         {
             try
             {
-                matchmaking.OnGameEnded(gameInfo, summary, game.GameSubType, game.Players.ToList());
+                matchmaking.OnGameEnded(gameInfo, summary, game.GameSubType, game.Players.ToList(), game.SubTypeSnapshot);
             }
             catch (Exception e)
             {

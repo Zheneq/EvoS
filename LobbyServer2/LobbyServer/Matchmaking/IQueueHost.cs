@@ -1,3 +1,4 @@
+using CentralServer.LobbyServer.Gamemode;
 using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
@@ -20,8 +21,14 @@ internal interface IQueueHost
     /// Starts a queue match, with the teams in the order given (the queue shuffles them) and the default
     /// <see cref="MatchParameters"/>.
     /// </summary>
-    Task StartGameAsync(List<MatchPlayerData> teamA, List<MatchPlayerData> teamB, GameType gameType,
-        List<GameSubType> gameSubTypes, int subTypeIndex, Dictionary<long, DateTime> queueEntryTimes);
+    Task StartGameAsync(
+        List<MatchPlayerData> teamA,
+        List<MatchPlayerData> teamB,
+        GameType gameType,
+        List<GameSubType> gameSubTypes,
+        SubTypeSnapshot subTypeSnapshot,
+        int subTypeIndex,
+        Dictionary<long, DateTime> queueEntryTimes);
 
     /// <summary>
     /// Whether the player is blocked from games (<see cref="Gamemode.GameTypeAvailabilityManager"/>) or has a queue

@@ -1,3 +1,4 @@
+using CentralServer.LobbyServer.Gamemode;
 using CentralServer.BridgeServer;
 using CentralServer.LobbyServer.CustomGames;
 using CentralServer.LobbyServer.Matchmaking;
@@ -84,6 +85,9 @@ public class GameEndedTest(ITestOutputHelper output) : EvosTest(output)
         }
 
         public void SetSkipEloUpdate(bool skip) => SkipEloUpdate = skip;
+
+        // As the queue or a match event starts it
+        public void SetSubTypeSnapshot(SubTypeSnapshot subTypes) => SubTypeSnapshot = subTypes;
 
         // As BridgeServerProtocol does when the game server reports the end
         public void End(LobbyGameSummary summary) => OnGameEnded(null, summary, null);
@@ -292,6 +296,23 @@ public class GameEndedTest(ITestOutputHelper output) : EvosTest(output)
 
         Assert.True(CurrentElo(teamA) > 1500);
         Assert.True(CurrentElo(teamB) < 1500);
+    }
+
+    // With the matchmaking config of the sub types the match was made with, whatever the queue has now: here one whose
+    // Elo pot is empty
+    [Fact]
+    public void GameEnded_EloWithTheConfigOfTheGamesSnapshot()
+    {
+        using ClientNotifierScope _ = new();
+        (EndingGame game, MatchPlayerData teamA, MatchPlayerData teamB) = StartGame();
+        FakeConfigFiles files = TestSubTypeFiles.Repository()
+            .With(TestSubTypeFiles.PvPMatchmaking, """{ "subTypes": { "default": { "EloBasePot": 0 } } }""");
+        game.SetSubTypeSnapshot(new SubTypeCatalog(files).Get(GameType.PvP));
+
+        game.End(Won(teamA, teamB));
+
+        Assert.Equal(1500, CurrentElo(teamA));
+        Assert.Equal(1500, CurrentElo(teamB));
     }
 
     // A player is shown the game as the sub type they queued for, which the game's own config does not take: the game

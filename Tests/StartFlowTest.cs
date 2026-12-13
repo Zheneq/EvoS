@@ -121,7 +121,7 @@ public class StartFlowTest(ITestOutputHelper output) : EvosTest(output)
         int raised = 0;
         game.OnGameFinished += _ => raised++;
 
-        await game.StartGameAsync([teamA], [teamB], GameType.PvP, [OneVsOne()], 0);
+        await game.StartGameAsync([teamA], [teamB], GameType.PvP, [OneVsOne()], null!, 0);
 
         Assert.True(game.IsCancelled);
         Assert.Equal(1, raised);
@@ -140,7 +140,7 @@ public class StartFlowTest(ITestOutputHelper output) : EvosTest(output)
         MatchPlayerData teamA = MakePlayer();
         MatchPlayerData teamB = MakePlayer(online: false);
 
-        Task start = game.StartGameAsync([teamA], [teamB], GameType.PvP, [OneVsOne()], 0);
+        Task start = game.StartGameAsync([teamA], [teamB], GameType.PvP, [OneVsOne()], null!, 0);
 
         Assert.True(start.IsCompleted);
         Assert.True(game.IsCancelled);

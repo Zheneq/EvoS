@@ -1,3 +1,4 @@
+using CentralServer.LobbyServer.Gamemode;
 using CentralServer.LobbyServer.Group;
 using CentralServer.LobbyServer.Matchmaking;
 using EvoS.Framework.Network.Static;
@@ -13,7 +14,8 @@ internal sealed class IdleQueueHost : IQueueHost
     public bool Enabled => false;
 
     public Task StartGameAsync(List<MatchPlayerData> teamA, List<MatchPlayerData> teamB, GameType gameType,
-        List<GameSubType> gameSubTypes, int subTypeIndex, Dictionary<long, DateTime> queueEntryTimes) =>
+        List<GameSubType> gameSubTypes, SubTypeSnapshot subTypeSnapshot, int subTypeIndex,
+        Dictionary<long, DateTime> queueEntryTimes) =>
         throw new InvalidOperationException("The queue does not start games in these tests");
 
     public bool IsBlockedFromMatch(long accountId, GameType gameType) => false;
