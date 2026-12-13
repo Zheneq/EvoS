@@ -11,6 +11,7 @@ using CentralServer.LobbyServer.Gamemode;
 using CentralServer.LobbyServer.Group;
 using CentralServer.LobbyServer.Matchmaking;
 using CentralServer.LobbyServer.Session;
+using CentralServer.LobbyServer.Utils;
 using EvoS.Framework.DataAccess;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -24,6 +25,9 @@ public static class LobbyServices
         int first = services.Count;
         services.AddDaos(db);
         services.AddSingleton(TimeProvider.System);
+        // Built by the container rather than handed to it, so that the container disposes it at shutdown: its watches stop
+        services.AddSingleton<IConfigFiles>(_ => new ConfigFiles());
+        services.AddSingleton<SubTypeCatalog>();
         services.AddSingleton<AccountPenaltyExpiry>();
         services.AddSingleton<ISessionRegistry, SessionManager>();
         services.AddSingleton<IGroupRegistry, GroupManager>();

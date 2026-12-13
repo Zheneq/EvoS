@@ -241,114 +241,20 @@ namespace CentralServer.LobbyServer.Matchmaking
                     : new MatchmakerFifo(_accounts, GameType, st);
         }
 
-        // Adds the asymmetric sub type to the sub types and descriptors being loaded. Internal for MatchmakingQueueTest.
+        // Adds the asymmetric sub type to the sub types and descriptors being loaded (SubTypeLoader). Internal for
+        // MatchmakingQueueTest.
         internal void RegisterAsymmetricSubType(
             List<GameSubType> subTypes,
             Dictionary<string, AsymmetricSubTypeDescriptor> descriptors,
             AsymmetricSubTypeConfig config)
         {
-            // Descriptors are found by name, and the sub types by the client: a nameless one would break both
-            if (string.IsNullOrEmpty(config?.LocalizedName))
-            {
-                ReportAsymmetricConfigError("Cannot register an asymmetric subtype with no name "
-                                            + $"(base subtype '{config?.BaseSubTypeName}')");
-                return;
-            }
-
-            // Its players' games, controlling one character, would be recorded as the base's fillers' are (the base sub
-            // type, one actor), so the two would build each other's confidence (Elo.UpdateConfidence); with none, its
-            // players would take no slot in a team
-            if (config.NumControlledCharacters < 2)
-            {
-                ReportAsymmetricConfigError($"Cannot register asymmetric subtype {config.LocalizedName}: "
-                                            + $"{config.NumControlledCharacters} controlled characters, "
-                                            + "it takes at least 2");
-                return;
-            }
-
-            // Descriptors are found by name, so one named like a sub type before it would pass that sub type off as
-            // asymmetric. GetConf follows a descriptor to its base: one named like its base would loop forever,
-            // overflowing the stack, which can't be caught and takes the lobby down.
-            if (subTypes.Any(st => st.LocalizedName == config.LocalizedName))
-            {
-                ReportAsymmetricConfigError($"Cannot register asymmetric subtype {config.LocalizedName}: "
-                                            + "there already is a subtype with that name");
-                return;
-            }
-
-            int baseIndex = subTypes.FindIndex(st => st.LocalizedName == config.BaseSubTypeName);
-            if (baseIndex < 0)
-            {
-                ReportAsymmetricConfigError($"Cannot register asymmetric subtype {config.LocalizedName}: "
-                                            + $"base subtype '{config.BaseSubTypeName}' not found");
-                return;
-            }
-
-            // The game is started as the base, and the base's groups join the pool as fillers controlling one character
-            // each: an asymmetric base would start it as an advertised sub type (ControlAllBots, no bots), and take its
-            // players in as fillers.
-            if (descriptors.ContainsKey(config.BaseSubTypeName))
-            {
-                ReportAsymmetricConfigError($"Cannot register asymmetric subtype {config.LocalizedName}: "
-                                            + $"base subtype '{config.BaseSubTypeName}' is asymmetric");
-                return;
-            }
-
-            // The advertised sub type has no bots, so its matchmaker fills each team with players, and the game, started
-            // as the base, would add the base's bots on top of them
-            GameSubType baseSubType = subTypes[baseIndex];
-            if (baseSubType.TeamABots > 0 || baseSubType.TeamBBots > 0)
-            {
-                ReportAsymmetricConfigError($"Cannot register asymmetric subtype {config.LocalizedName}: "
-                                            + $"base subtype '{config.BaseSubTypeName}' has bots");
-                return;
-            }
-
-            // A player who fits in neither team would never be matched
-            int teamSize = Math.Max(baseSubType.TeamAPlayers, baseSubType.TeamBPlayers);
-            if (config.NumControlledCharacters > teamSize)
-            {
-                ReportAsymmetricConfigError($"Cannot register asymmetric subtype {config.LocalizedName}: "
-                                            + $"{config.NumControlledCharacters} controlled characters, "
-                                            + $"a team of base subtype '{config.BaseSubTypeName}' has {teamSize}");
-                return;
-            }
-
-            // FindAsymmetricDescriptor looks them up by base and number of characters, and so did the match history
-            // for the matches saved before MatchEntry.SubType (MatchHistoryMongoDao.AsymmetricSubTypes)
-            AsymmetricSubTypeDescriptor sameRole = descriptors.Values.FirstOrDefault(d =>
-                d.BaseSubTypeIndex == baseIndex && d.NumControlledCharacters == config.NumControlledCharacters);
-            if (sameRole is not null)
-            {
-                ReportAsymmetricConfigError($"Cannot register asymmetric subtype {config.LocalizedName}: "
-                                            + $"{sameRole.LocalizedName} already has {config.NumControlledCharacters} "
-                                            + $"controlled characters on '{config.BaseSubTypeName}'");
-                return;
-            }
-
-            // The first descriptor registered for a given base owns the active matchmaker pool.
-            bool hasPrimary = descriptors.Values.Any(d => d.BaseSubTypeIndex == baseIndex && !d.SkipMatchmaking);
-
-            var descriptor = new AsymmetricSubTypeDescriptor
-            {
-                LocalizedName = config.LocalizedName,
-                BaseSubTypeName = config.BaseSubTypeName,
-                NumControlledCharacters = config.NumControlledCharacters,
-                BaseSubTypeIndex = baseIndex,
-                SkipMatchmaking = hasPrimary,
-                TurnTime = config.TurnTime,
-                Requirements = config.Requirements,
-            };
-            GameSubType advertised = descriptor.CreateAdvertisedSubType(baseSubType);
-            subTypes.Add(advertised);
-            descriptor.SubTypeIndex = subTypes.Count - 1;
-            //
-            // Matchmakers[advertised.LocalizedName] = MatchmakerFactory(advertised);
-            descriptors[advertised.LocalizedName] = descriptor;
+            int registered = descriptors.Count;
+            SubTypeLoader.RegisterAsymmetricSubType(subTypes, descriptors, config, ReportAsymmetricConfigError);
             // The config is reloaded on every tick, only the sub types the previous load did not have are logged
-            if (!AsymmetricDescriptors.ContainsKey(advertised.LocalizedName))
+            if (descriptors.Count > registered && !AsymmetricDescriptors.ContainsKey(config.LocalizedName))
             {
-                log.Info($"Registered asymmetric subtype '{advertised.LocalizedName}' "
+                AsymmetricSubTypeDescriptor descriptor = descriptors[config.LocalizedName];
+                log.Info($"Registered asymmetric subtype '{descriptor.LocalizedName}' "
                          + $"(N={descriptor.NumControlledCharacters}, skip mm={descriptor.SkipMatchmaking}) "
                          + $"derived from '{descriptor.BaseSubTypeName}'");
             }
