@@ -102,10 +102,7 @@ public static class ServiceApiPromptController
         }
         return Results.Ok(new PromptsResponse
         {
-            prompts = prompts.GetPrompts()
-                .Where(prompt => IsOwn(prompt, token))
-                .Select(prompt => ToModel(prompt, accounts))
-                .ToList(),
+            prompts = prompts.GetPrompts(token.Id).Select(prompt => ToModel(prompt, accounts)).ToList(),
         });
     }
 

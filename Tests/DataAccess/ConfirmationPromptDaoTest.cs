@@ -70,7 +70,7 @@ public class ConfirmationPromptDaoTest(ITestOutputHelper output) : EvosTest(outp
         ConfirmationPromptDao.ConfirmationPrompt prompt = Prompt(accountId, 0);
         dao.Insert(prompt);
 
-        ConfirmationPromptDao.ConfirmationPrompt found = dao.Find(prompt.Id);
+        ConfirmationPromptDao.ConfirmationPrompt found = dao.Find(prompt.Id)!;
 
         Assert.Equal(accountId, found.AccountId);
         Assert.Equal("Play for team A?", found.Text);
@@ -91,10 +91,10 @@ public class ConfirmationPromptDaoTest(ITestOutputHelper output) : EvosTest(outp
         ConfirmationPromptDao.ConfirmationPrompt prompt = ServicesPrompt(TestIds.Next());
         dao.Insert(prompt);
 
-        ConfirmationPromptDao.ConfirmationPrompt found = dao.Find(prompt.Id);
+        ConfirmationPromptDao.ConfirmationPrompt found = dao.Find(prompt.Id)!;
 
         Assert.Null(found.CreatedByAccountId);
-        Assert.Equal(("token id", "site"), (found.Owner.Id, found.Owner.Name));
+        Assert.Equal(("token id", "site"), (found.Owner!.Id, found.Owner.Name));
     }
 
     // Changing a prompt that was found, or one after inserting it, changes nothing stored
@@ -106,16 +106,16 @@ public class ConfirmationPromptDaoTest(ITestOutputHelper output) : EvosTest(outp
         ConfirmationPromptDao.ConfirmationPrompt prompt = ServicesPrompt(TestIds.Next());
         dao.Insert(prompt);
         prompt.Text = "changed after inserting";
-        prompt.Owner.Name = "changed after inserting";
-        ConfirmationPromptDao.ConfirmationPrompt changed = dao.Find(prompt.Id);
+        prompt.Owner!.Name = "changed after inserting";
+        ConfirmationPromptDao.ConfirmationPrompt changed = dao.Find(prompt.Id)!;
         changed.State = ConfirmationPromptState.Confirmed;
-        changed.Owner.Name = "changed after finding";
+        changed.Owner!.Name = "changed after finding";
 
-        ConfirmationPromptDao.ConfirmationPrompt found = dao.Find(prompt.Id);
+        ConfirmationPromptDao.ConfirmationPrompt found = dao.Find(prompt.Id)!;
 
         Assert.Equal("Play for team A?", found.Text);
         Assert.Equal(ConfirmationPromptState.Pending, found.State);
-        Assert.Equal("site", found.Owner.Name);
+        Assert.Equal("site", found.Owner!.Name);
     }
 
     // The owner's fields by their names: its Id is not a document id
@@ -214,10 +214,42 @@ public class ConfirmationPromptDaoTest(ITestOutputHelper output) : EvosTest(outp
         dao.Finish(finishedJustNow.Id, ConfirmationPromptState.Confirmed, Start.AddMinutes(10));
 
         List<Guid> recent = Ids(
-            dao.FindRecent(Start.AddMinutes(10)),
+            dao.FindRecent(Start.AddMinutes(10), null),
             finishedLongAgo.Id, finishedJustNow.Id, pending.Id, someoneElses.Id);
 
         Assert.Equal([someoneElses.Id, pending.Id, finishedJustNow.Id], recent);
+    }
+
+    // As every prompt's are found, of that token only: not another token's, nor an admin's
+    [Theory]
+    [MemberData(nameof(Daos))]
+    public void FindRecent_OfAToken_OnlyItsOwn(string kind)
+    {
+        ConfirmationPromptDao dao = MakeDao(kind);
+        string tokenId = $"token {Guid.NewGuid()}";
+        ConfirmationPromptDao.ConfirmationPrompt Owned(string ownerId, int minutes)
+        {
+            ConfirmationPromptDao.ConfirmationPrompt prompt = Prompt(TestIds.Next(), minutes);
+            prompt.CreatedByAccountId = null;
+            prompt.Owner = new ConfirmationPromptDao.PromptOwner { Id = ownerId, Name = "site" };
+            return prompt;
+        }
+        ConfirmationPromptDao.ConfirmationPrompt finishedLongAgo = Owned(tokenId, 0);
+        ConfirmationPromptDao.ConfirmationPrompt finishedJustNow = Owned(tokenId, 1);
+        ConfirmationPromptDao.ConfirmationPrompt pending = Owned(tokenId, 2);
+        ConfirmationPromptDao.ConfirmationPrompt anotherTokens = Owned($"token {Guid.NewGuid()}", 3);
+        ConfirmationPromptDao.ConfirmationPrompt anAdmins = Prompt(TestIds.Next(), 4);
+        foreach (ConfirmationPromptDao.ConfirmationPrompt prompt in
+                 new[] { finishedJustNow, anAdmins, pending, anotherTokens, finishedLongAgo })
+        {
+            dao.Insert(prompt);
+        }
+        dao.Finish(finishedLongAgo.Id, ConfirmationPromptState.Expired, Start.AddMinutes(5));
+        dao.Finish(finishedJustNow.Id, ConfirmationPromptState.Confirmed, Start.AddMinutes(10));
+
+        Assert.Equal(
+            [pending.Id, finishedJustNow.Id],
+            dao.FindRecent(Start.AddMinutes(10), tokenId).Select(p => p.Id));
     }
 
     [Theory]
@@ -232,7 +264,7 @@ public class ConfirmationPromptDaoTest(ITestOutputHelper output) : EvosTest(outp
         Assert.False(dao.Finish(prompt.Id, ConfirmationPromptState.Cancelled, Start.AddMinutes(2)));
         Assert.False(dao.Finish(Guid.NewGuid(), ConfirmationPromptState.Cancelled, Start.AddMinutes(2)));
 
-        ConfirmationPromptDao.ConfirmationPrompt found = dao.Find(prompt.Id);
+        ConfirmationPromptDao.ConfirmationPrompt found = dao.Find(prompt.Id)!;
         Assert.Equal(ConfirmationPromptState.Confirmed, found.State);
         Assert.Equal(Start.AddMinutes(1), found.FinishedAt);
     }
@@ -251,5 +283,20 @@ public class ConfirmationPromptDaoTest(ITestOutputHelper output) : EvosTest(outp
 
         Assert.Equal(new BsonDocument("FinishedAt", 1), ttl["key"].AsBsonDocument);
         Assert.Equal(ConfirmationPromptDao.FinishedLifetime.TotalSeconds, ttl["expireAfterSeconds"].ToDouble());
+    }
+
+    // So that a token's prompts are found without reading everyone's
+    [Fact]
+    public void TokensPromptsAreIndexed()
+    {
+        _ = new ConfirmationPromptMongoDao();
+
+        List<BsonDocument> keys = EvoS.Framework.DataAccess.Mongo.MongoDB.GetDatabase()
+            .GetCollection<BsonDocument>(Collection)
+            .Indexes.List().ToList()
+            .Select(index => index["key"].AsBsonDocument)
+            .ToList();
+
+        Assert.Contains(new BsonDocument { { "Owner.Id", 1 }, { "State", 1 } }, keys);
     }
 }

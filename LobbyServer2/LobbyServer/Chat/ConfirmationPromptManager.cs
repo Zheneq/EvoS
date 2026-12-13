@@ -113,9 +113,10 @@ public sealed class ConfirmationPromptManager : IChatBot
     /// The pending prompts and the ones finished in the last <see cref="ConfirmationPromptDao.FinishedLifetime"/>,
     /// newest first.
     /// </summary>
-    public IReadOnlyList<ConfirmationPromptDao.ConfirmationPrompt> GetPrompts()
+    /// <param name="ownerId">Only the ones of the service token with that id; null for every prompt</param>
+    public IReadOnlyList<ConfirmationPromptDao.ConfirmationPrompt> GetPrompts(string? ownerId = null)
     {
-        return _prompts.FindRecent(UtcNow - ConfirmationPromptDao.FinishedLifetime);
+        return _prompts.FindRecent(UtcNow - ConfirmationPromptDao.FinishedLifetime, ownerId);
     }
 
     /// <summary>

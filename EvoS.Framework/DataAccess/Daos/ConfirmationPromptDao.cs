@@ -1,3 +1,4 @@
+#nullable enable
 using System;
 using System.Collections.Generic;
 using MongoDB.Bson;
@@ -28,7 +29,7 @@ public interface ConfirmationPromptDao
     public static readonly TimeSpan FinishedLifetime = TimeSpan.FromDays(1);
 
     /// <summary>The prompt; null if there is none, which a finished one is once it is deleted.</summary>
-    public ConfirmationPrompt Find(Guid id);
+    public ConfirmationPrompt? Find(Guid id);
 
     /// <summary>The player's pending prompts, oldest first.</summary>
     public List<ConfirmationPrompt> FindPending(long accountId);
@@ -39,7 +40,9 @@ public interface ConfirmationPromptDao
     /// <summary>
     /// The pending prompts and the ones that finished at or after <paramref name="finishedSince"/>, newest first.
     /// </summary>
-    public List<ConfirmationPrompt> FindRecent(DateTime finishedSince);
+    /// <param name="ownerId">Only the ones of the service token with that id (<see cref="ConfirmationPrompt.Owner"/>);
+    /// null for every prompt</param>
+    public List<ConfirmationPrompt> FindRecent(DateTime finishedSince, string? ownerId);
 
     public void Insert(ConfirmationPrompt prompt);
 
@@ -62,7 +65,7 @@ public interface ConfirmationPromptDao
         // The admin who created it; null for a service's
         public long? CreatedByAccountId;
         // The service token it was created with on the service API; null for an admin's
-        public PromptOwner Owner;
+        public PromptOwner? Owner;
         public required DateTime ExpiresAt;
         public DateTime? FinishedAt;
 

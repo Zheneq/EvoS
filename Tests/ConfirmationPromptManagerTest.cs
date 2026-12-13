@@ -58,7 +58,7 @@ public class ConfirmationPromptManagerTest : EvosTest
     }
 
     private ConfirmationPromptState StateOf(ConfirmationPromptDao.ConfirmationPrompt prompt) =>
-        _prompts.Find(prompt.Id).State;
+        _prompts.Find(prompt.Id)!.State;
 
     // Whether the bot takes the player's answers: one it does not understand gets the prompt again
     private bool TakesAnswers() => _chat.Answers(Bot, Player, "maybe");
@@ -105,9 +105,9 @@ public class ConfirmationPromptManagerTest : EvosTest
             new ConfirmationPromptDao.PromptOwner { Id = "token id", Name = "site" });
 
         Assert.True(result.Succeeded, result.Message);
-        ConfirmationPromptDao.ConfirmationPrompt stored = _prompts.Find(result.Prompt!.Id);
+        ConfirmationPromptDao.ConfirmationPrompt stored = _prompts.Find(result.Prompt!.Id)!;
         Assert.Null(stored.CreatedByAccountId);
-        Assert.Equal(("token id", "site"), (stored.Owner.Id, stored.Owner.Name));
+        Assert.Equal(("token id", "site"), (stored.Owner!.Id, stored.Owner.Name));
         AssertShows(Question, Assert.Single(Whispers()));
         Assert.True(TakesAnswers());
     }
@@ -313,7 +313,7 @@ public class ConfirmationPromptManagerTest : EvosTest
 
         Wait(TimeSpan.FromSeconds(1));
         Assert.Equal(ConfirmationPromptState.Expired, StateOf(first));
-        Assert.Equal(Now, _prompts.Find(first.Id).FinishedAt);
+        Assert.Equal(Now, _prompts.Find(first.Id)!.FinishedAt);
         Assert.Equal("This request has expired.", Whispers().Last());
         Assert.False(TakesAnswers());
 

@@ -19,6 +19,11 @@ public class ConfirmationPromptMongoDao() :
             Builders<ConfirmationPromptDao.ConfirmationPrompt>.IndexKeys
                 .Ascending(p => p.State)
                 .Ascending(p => p.ExpiresAt)),
+        // FindRecent of a service token: its pending ones by the state
+        new CreateIndexModel<ConfirmationPromptDao.ConfirmationPrompt>(
+            Builders<ConfirmationPromptDao.ConfirmationPrompt>.IndexKeys
+                .Ascending(p => p.Owner.Id)
+                .Ascending(p => p.State)),
         // Deletes a finished prompt once it has been finished for FinishedLifetime (Mongo looks once a minute), and
         // finds the recently finished ones for FindRecent. A pending prompt has no FinishedAt and is kept.
         new CreateIndexModel<ConfirmationPromptDao.ConfirmationPrompt>(
@@ -46,9 +51,15 @@ public class ConfirmationPromptMongoDao() :
             .ToList();
     }
 
-    public List<ConfirmationPromptDao.ConfirmationPrompt> FindRecent(DateTime finishedSince)
+    public List<ConfirmationPromptDao.ConfirmationPrompt> FindRecent(DateTime finishedSince, string ownerId)
     {
-        return c.Find(f.Eq(p => p.State, ConfirmationPromptState.Pending) | f.Gte(p => p.FinishedAt, finishedSince))
+        FilterDefinition<ConfirmationPromptDao.ConfirmationPrompt> recent =
+            f.Eq(p => p.State, ConfirmationPromptState.Pending) | f.Gte(p => p.FinishedAt, finishedSince);
+        if (ownerId is not null)
+        {
+            recent = f.Eq(p => p.Owner.Id, ownerId) & recent;
+        }
+        return c.Find(recent)
             .Sort(s.Descending(p => p.CreatedAt))
             .ToList();
     }

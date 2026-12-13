@@ -48,11 +48,12 @@ public class ConfirmationPromptMockDao : ConfirmationPromptDao
         }
     }
 
-    public List<ConfirmationPromptDao.ConfirmationPrompt> FindRecent(DateTime finishedSince)
+    public List<ConfirmationPromptDao.ConfirmationPrompt> FindRecent(DateTime finishedSince, string ownerId)
     {
         lock (_lock)
         {
             return _store.Values
+                .Where(p => ownerId is null || p.Owner?.Id == ownerId)
                 .Where(p => p.State == ConfirmationPromptState.Pending || p.FinishedAt >= finishedSince)
                 .OrderByDescending(p => p.CreatedAt)
                 .Select(p => p.Copy())
