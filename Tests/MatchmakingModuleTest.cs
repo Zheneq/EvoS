@@ -240,8 +240,8 @@ public class MatchmakingModuleTest : EvosTest
     [Fact]
     public void GetQueue_NotQueuedGameType_ReturnsNull()
     {
-        Assert.Null(MatchmakingManager.GetQueue(GameType.Practice));
-        Assert.NotNull(MatchmakingManager.GetQueue(GameType.PvP));
+        Assert.Null(_lobby.Matchmaking.GetQueue(GameType.Practice));
+        Assert.NotNull(_lobby.Matchmaking.GetQueue(GameType.PvP));
     }
 
     // The manager can still refuse the group once the handler's checks pass (a member blocked meanwhile, or the group

@@ -40,7 +40,7 @@ public class MatchEventControllerTest : EvosTest
     private readonly FakeTimeProvider _time = new(new DateTimeOffset(2026, 1, 1, 12, 0, 0, TimeSpan.Zero));
     private readonly AccountDao _accounts = DB.CreateInMemory().AccountDao;
     private readonly FakeSessionRegistry _sessions = new();
-    private readonly MatchmakingQueue _queue;
+    private readonly SubTypeCatalog _subTypes = TestSubTypeFiles.Catalog();
     private readonly MatchEventManager _events;
 
     // The parameters of the matches started, oldest first
@@ -55,12 +55,7 @@ public class MatchEventControllerTest : EvosTest
 
         RecordingClientNotifier notifier = new();
         IGroupRegistry groups = new GroupManager(_sessions, notifier, _accounts, _time);
-        _queue = new MatchmakingQueue(GameType.PvP, true, new SubTypeCatalog(TestSubTypeFiles.Repository()),
-            new IdleQueueHost(), groups,
-            new FakeServerPool { Available = true }, new QueuePriorityManager(_time), notifier, _accounts,
-            Mock.Of<MatchHistoryDao>(), _time);
         var matchmaking = new Mock<IMatchmakingManager>();
-        matchmaking.Setup(m => m.GetQueue(GameType.PvP)).Returns(_queue);
         matchmaking
             .Setup(m => m.StartGame(
                 It.IsAny<List<MatchPlayerData>>(),
@@ -76,7 +71,7 @@ public class MatchEventControllerTest : EvosTest
                 return new EventGame();
             });
         _events = new MatchEventManager(_sessions, groups, Mock.Of<IGameRegistry>(), matchmaking.Object,
-            new GameTypeAvailabilityManager(notifier), notifier, _accounts, _time);
+            new GameTypeAvailabilityManager(notifier, _subTypes), _subTypes, notifier, _accounts, _time);
     }
 
     private static string Handle(long accountId) => $"api{accountId}#{accountId}";
@@ -311,7 +306,7 @@ public class MatchEventControllerTest : EvosTest
         LogInEveryone();
         EventModel ev = CreatePending();
         ActivateEvent(ev.id, Admin, _events);
-        string poolMap = _queue.MatchmakingQueueInfo.GameConfig.SubTypes
+        string poolMap = _subTypes.Get(GameType.PvP).SubTypes
             .Single(st => st.LocalizedName == Deathmatch).GameMapConfigs.First(conf => conf.IsActive).Map;
 
         IResult result = StartMatch(ev.id, new StartMatchRequest { map = given == "pool" ? poolMap : given }, Admin, _events);
@@ -354,7 +349,7 @@ public class MatchEventControllerTest : EvosTest
         EventSubTypeModel deathmatch = subTypes.Single(st => st.name == Deathmatch);
         Assert.Equal((4, 4), (deathmatch.teamACharacters, deathmatch.teamBCharacters));
         Assert.Equal([1, 2, 3, 4], deathmatch.charactersPerPlayer);
-        GameSubType queued = _queue.MatchmakingQueueInfo.GameConfig.SubTypes.Single(st => st.LocalizedName == Deathmatch);
+        GameSubType queued = _subTypes.Get(GameType.PvP).SubTypes.Single(st => st.LocalizedName == Deathmatch);
         Assert.Equal(
             queued.GameMapConfigs.Where(conf => conf.IsActive).Select(conf => conf.Map),
             deathmatch.maps.Select(map => map.name));

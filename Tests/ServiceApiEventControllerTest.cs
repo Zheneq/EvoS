@@ -59,12 +59,8 @@ public class ServiceApiEventControllerTest : EvosTest
 
         RecordingClientNotifier notifier = new();
         IGroupRegistry groups = new GroupManager(_sessions, notifier, _accounts, _time);
-        MatchmakingQueue queue = new(GameType.PvP, true, new SubTypeCatalog(TestSubTypeFiles.Repository()),
-            new IdleQueueHost(), groups,
-            new FakeServerPool { Available = true }, new QueuePriorityManager(_time), notifier, _accounts,
-            Mock.Of<MatchHistoryDao>(), _time);
+        SubTypeCatalog subTypes = TestSubTypeFiles.Catalog();
         var matchmaking = new Mock<IMatchmakingManager>();
-        matchmaking.Setup(m => m.GetQueue(GameType.PvP)).Returns(queue);
         matchmaking
             .Setup(m => m.StartGame(
                 It.IsAny<List<MatchPlayerData>>(),
@@ -80,7 +76,7 @@ public class ServiceApiEventControllerTest : EvosTest
                 return new EventGame();
             });
         _events = new MatchEventManager(_sessions, groups, Mock.Of<IGameRegistry>(), matchmaking.Object,
-            new GameTypeAvailabilityManager(notifier), notifier, _accounts, _time);
+            new GameTypeAvailabilityManager(notifier, subTypes), subTypes, notifier, _accounts, _time);
     }
 
     // A request as a token with the Events scope makes it

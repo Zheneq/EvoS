@@ -42,7 +42,7 @@ public sealed class MatchEventManager
     /// <summary>How long a finished event is listed for, from when it finished.</summary>
     public static readonly TimeSpan FinishedEventLifetime = TimeSpan.FromHours(24);
 
-    // The game type every event plays: the lobby's queue for it has the sub types events can be played as
+    // The game type every event plays: its sub types (SubTypeCatalog) are the ones events can be played as
     private const GameType EventGameType = GameType.PvP;
 
     private const DisableFlags EventBlockFlags = DisableFlags.Games | DisableFlags.GroupManagement;
@@ -50,6 +50,7 @@ public sealed class MatchEventManager
     private readonly ISessionRegistry _sessions;
     private readonly IGroupRegistry _groups;
     private readonly IGameRegistry _games;
+    private readonly SubTypeCatalog _subTypes;
     private readonly IMatchmakingManager _matchmaking;
     private readonly GameTypeAvailabilityManager _availability;
     private readonly IClientNotifier _notifier;
@@ -84,6 +85,7 @@ public sealed class MatchEventManager
         IGameRegistry games,
         IMatchmakingManager matchmaking,
         GameTypeAvailabilityManager availability,
+        SubTypeCatalog subTypes,
         IClientNotifier notifier,
         AccountDao accounts,
         TimeProvider time)
@@ -91,6 +93,7 @@ public sealed class MatchEventManager
         _sessions = sessions;
         _groups = groups;
         _games = games;
+        _subTypes = subTypes;
         _matchmaking = matchmaking;
         _availability = availability;
         _notifier = notifier;
@@ -108,7 +111,7 @@ public sealed class MatchEventManager
     /// they are given, or one. A player given several characters plays the asymmetric sub type of
     /// <paramref name="subType"/> for that many. No player may be in another event that has not finished.
     /// </summary>
-    /// <param name="subType">A sub type of the PvP queue, not an asymmetric one.</param>
+    /// <param name="subType">A PvP sub type, not an asymmetric one.</param>
     /// <param name="owner">The service token creating it, whose event it is; null for an admin.</param>
     public MatchEventResult CreateEvent(
         string name,
@@ -123,11 +126,9 @@ public sealed class MatchEventManager
         }
         name = name.Trim();
 
-        MatchmakingQueue? queue = _matchmaking.GetQueue(EventGameType);
-        GameSubType? baseSubType = queue is null
-            ? null
-            : BaseSubTypes(queue).FirstOrDefault(st => st.LocalizedName == subType);
-        if (queue is null || baseSubType is null)
+        SubTypeSnapshot snapshot = _subTypes.Get(EventGameType);
+        GameSubType? baseSubType = BaseSubTypes(snapshot).FirstOrDefault(st => st.LocalizedName == subType);
+        if (baseSubType is null)
         {
             return Invalid($"Unknown sub type {subType}");
         }
@@ -140,9 +141,9 @@ public sealed class MatchEventManager
         }
 
         List<GameSubType> subTypes = [baseSubType];
-        if (!TryMakeTeam("Team A", teamA, baseSubType.TeamAHumanPlayers, queue, subTypes,
+        if (!TryMakeTeam("Team A", teamA, baseSubType.TeamAHumanPlayers, snapshot, subTypes,
                 out EventTeam? eventTeamA, out string? error)
-            || !TryMakeTeam("Team B", teamB, baseSubType.TeamBHumanPlayers, queue, subTypes,
+            || !TryMakeTeam("Team B", teamB, baseSubType.TeamBHumanPlayers, snapshot, subTypes,
                 out EventTeam? eventTeamB, out error))
         {
             return Invalid(error);
@@ -296,30 +297,26 @@ public sealed class MatchEventManager
     }
 
     /// <summary>
-    /// The sub types an event can be played as (<see cref="CreateEvent"/>): the PvP queue's, but not the asymmetric
-    /// ones, which the players given several characters play.
+    /// The sub types an event can be played as (<see cref="CreateEvent"/>): PvP's, but not the asymmetric
+/// ones, which the players given several characters play.
     /// </summary>
     public List<EventSubType> GetSubTypes()
     {
-        MatchmakingQueue? queue = _matchmaking.GetQueue(EventGameType);
-        if (queue is null)
-        {
-            return [];
-        }
-        return BaseSubTypes(queue)
+        SubTypeSnapshot snapshot = _subTypes.Get(EventGameType);
+        return BaseSubTypes(snapshot)
             .Select(st => new EventSubType(
                 st.LocalizedName,
                 st.TeamAHumanPlayers,
                 st.TeamBHumanPlayers,
                 Enumerable.Range(1, Math.Max(st.TeamAHumanPlayers, st.TeamBHumanPlayers))
-                    .Where(n => n == 1 || queue.FindAsymmetricDescriptor(st.LocalizedName, n) is not null)
+                    .Where(n => n == 1 || snapshot.FindAsymmetricDescriptor(st.LocalizedName, n) is not null)
                     .ToList(),
                 MapsOf(st)))
             .ToList();
     }
 
-    private static IEnumerable<GameSubType> BaseSubTypes(MatchmakingQueue queue) =>
-        queue.MatchmakingQueueInfo.GameConfig.SubTypes.Where(st => !queue.IsAsymmetric(st.LocalizedName));
+    private static IEnumerable<GameSubType> BaseSubTypes(SubTypeSnapshot snapshot) =>
+        snapshot.SubTypes.Where(st => !snapshot.IsAsymmetric(st.LocalizedName));
 
     // The maps a match can be played on: the sub type's pool, as far as it is active, as a map is picked from it
     // (MatchmakingQueue.SelectMap)
@@ -671,7 +668,7 @@ public sealed class MatchEventManager
         string teamName,
         IReadOnlyList<EventPlayerRequest> requests,
         int characterSlots,
-        MatchmakingQueue queue,
+        SubTypeSnapshot snapshot,
         List<GameSubType> subTypes,
         [NotNullWhen(true)] out EventTeam? team,
         [NotNullWhen(false)] out string? error)
@@ -712,7 +709,7 @@ public sealed class MatchEventManager
             if (request.Characters.Count > 1)
             {
                 AsymmetricSubTypeDescriptor? descriptor =
-                    queue.FindAsymmetricDescriptor(baseSubType.LocalizedName, request.Characters.Count);
+                    snapshot.FindAsymmetricDescriptor(baseSubType.LocalizedName, request.Characters.Count);
                 if (descriptor is null)
                 {
                     error = $"{account.Handle} is given {request.Characters.Count} characters, and no sub type of "
@@ -722,7 +719,7 @@ public sealed class MatchEventManager
                 subTypeIndex = subTypes.FindIndex(st => st.LocalizedName == descriptor.LocalizedName);
                 if (subTypeIndex < 0)
                 {
-                    subTypes.Add(queue.GetSubType(descriptor.SubTypeIndex));
+                    subTypes.Add(snapshot.GetSubType(descriptor.SubTypeIndex));
                     subTypeIndex = subTypes.Count - 1;
                 }
             }

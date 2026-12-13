@@ -215,7 +215,7 @@ public class GroupModuleTest : EvosTest
         RecordingClientConnection leaderConn = (RecordingClientConnection)sessions.GetClientConnection(Leader)!;
         CapturingRegistry registry = new();
         new GroupModule(leaderConn, sessions, groups, Mock.Of<IGameRegistry>(),
-            new GameTypeAvailabilityManager(new RecordingClientNotifier())).Register(registry);
+            new GameTypeAvailabilityManager(new RecordingClientNotifier(), TestSubTypeFiles.Catalog())).Register(registry);
 
         registry.Dispatch(new GroupKickRequest { MemberName = memberName, RequestId = 7 });
 
@@ -248,7 +248,7 @@ public class GroupModuleTest : EvosTest
 
     private static GameTypeAvailabilityManager BlockGroupManagement(params long[] accountIds)
     {
-        GameTypeAvailabilityManager availability = new(new RecordingClientNotifier());
+        GameTypeAvailabilityManager availability = new(new RecordingClientNotifier(), TestSubTypeFiles.Catalog());
         foreach (long accountId in accountIds)
         {
             availability.Block(accountId, "event", BlockReason, DisableFlags.GroupManagement);
@@ -501,7 +501,7 @@ public class GroupModuleTest : EvosTest
     public void GroupPromote_OtherBlocks_Promoted()
     {
         var (groups, _, sessions, group) = MakeOwnGroup();
-        GameTypeAvailabilityManager availability = new(new RecordingClientNotifier());
+        GameTypeAvailabilityManager availability = new(new RecordingClientNotifier(), TestSubTypeFiles.Catalog());
         availability.Block(Leader, "event", BlockReason, DisableFlags.Games);
 
         RecordingClientConnection conn = DispatchFrom(Leader, groups, sessions, availability,
@@ -560,7 +560,7 @@ public class GroupModuleTest : EvosTest
     {
         CapturingRegistry registry = new();
         new GroupModule(conn, _sessions.Object, _groups.Object, Mock.Of<IGameRegistry>(),
-            new GameTypeAvailabilityManager(new RecordingClientNotifier())).Register(registry);
+            new GameTypeAvailabilityManager(new RecordingClientNotifier(), TestSubTypeFiles.Catalog())).Register(registry);
         return registry;
     }
 

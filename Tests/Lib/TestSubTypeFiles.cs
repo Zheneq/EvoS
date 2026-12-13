@@ -70,6 +70,9 @@ public static class TestSubTypeFiles
         return files;
     }
 
+    /// <summary>A catalog of the repository's sub types, over copies of its files (<see cref="Repository"/>).</summary>
+    public static SubTypeCatalog Catalog() => new(Repository());
+
     /// <summary>
     /// Every file the catalog must have, with one sub type each (<c>Deathmatch@Test</c>, <c>Coop@Test</c>,
     /// <c>Custom@Test</c>); no asymmetric sub types, no matchmaking config.

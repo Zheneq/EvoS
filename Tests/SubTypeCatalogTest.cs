@@ -156,4 +156,48 @@ public class SubTypeCatalogTest(ITestOutputHelper output) : EvosTest(output)
         Assert.Equal(0, _files.Watches);
         Assert.Empty(_changes);
     }
+
+    // A reload builds the descriptors anew; the first asymmetric sub type of a base keeps matching the base's pool. Each
+    // one used to see its own copy from the previous load and step down, so the pool went round to the next one and, a
+    // load in four, to none.
+    [Theory]
+    [InlineData("Deathmatch@SubTypes", "Asymmetric2Deathmatch@SubTypes")]
+    [InlineData("RankedCustom@SubTypes", "Asymmetric2Draft@SubTypes")]
+    public void Reload_FirstAsymmetricSubTypeKeepsMatchmaking(string baseSubType, string expectedOwner)
+    {
+        FakeConfigFiles files = Repository();
+        SubTypeCatalog catalog = new(files);
+
+        AssertOwner();
+        for (int reload = 0; reload < 4; reload++)
+        {
+            files.Write(AsymmetricPvP, files.ReadText(AsymmetricPvP)!);
+            AssertOwner();
+        }
+
+        void AssertOwner()
+        {
+            SubTypeSnapshot pvp = catalog.Get(GameType.PvP);
+            List<string> owners = Enumerable.Range(2, 3)
+                .Select(numControlledCharacters => pvp.FindAsymmetricDescriptor(baseSubType, numControlledCharacters))
+                .Where(descriptor => descriptor is { SkipMatchmaking: false })
+                .Select(descriptor => descriptor!.LocalizedName)
+                .ToList();
+            Assert.Equal(expectedOwner, Assert.Single(owners));
+        }
+    }
+
+    // The draft reads a sub type's bans from GameModeManager, until a game reads them from the snapshot its match was
+    // made with: the catalog puts each snapshot's there, custom games' too
+    [Fact]
+    public void Reload_DraftBansFollow()
+    {
+        string name = $"Bans{Guid.NewGuid():N}@Test";
+        NewCatalog();
+        Assert.False(GameModeManager.GetBans(name));
+
+        _files.Write(Custom, SubTypes(SubType("Custom@Test"), SubType(name, bans: true)));
+
+        Assert.True(GameModeManager.GetBans(name));
+    }
 }

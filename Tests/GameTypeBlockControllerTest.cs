@@ -19,7 +19,7 @@ namespace Tests;
 public class GameTypeBlockControllerTest : EvosTest
 {
     private readonly AccountDao _accounts = DB.CreateInMemory().AccountDao;
-    private readonly GameTypeAvailabilityManager _availability = new(new RecordingClientNotifier());
+    private readonly GameTypeAvailabilityManager _availability = new(new RecordingClientNotifier(), TestSubTypeFiles.Catalog());
     private readonly long _player = TestIds.Next();
     private readonly long _noSuchPlayer = TestIds.Next();
 

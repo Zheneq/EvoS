@@ -255,23 +255,17 @@ namespace CentralServer.ApiServer
                 return Of(q, q.GetRawQueuedPlayersBySubType());
             }
 
-            private static IEnumerable<Queue> Of(MatchmakingQueue q, List<List<long>> groupsBySubType)
+            // ids: each sub type's queued groups or players
+            private static IEnumerable<Queue> Of(MatchmakingQueue q, List<(GameSubType SubType, List<long> Ids)> bySubType)
             {
-                return Enumerable
-                    .Range(0, groupsBySubType.Count)
-                    .Zip(groupsBySubType)
-                    .Where(idAndGroups => idAndGroups.Second.Count > 0)
-                    .Select(
-                        idAndGroups =>
-                        {
-                            GameSubType subtype = q.MatchmakingQueueInfo.GameConfig.SubTypes[idAndGroups.First];
-                            return new Queue
-                            {
-                                type = q.GameType.ToString(),
-                                subtype = subtype.LocalizedName.Split('@', 2)[0],
-                                groupIds = idAndGroups.Second
-                            };
-                        });
+                return bySubType
+                    .Where(subTypeAndIds => subTypeAndIds.Ids.Count > 0)
+                    .Select(subTypeAndIds => new Queue
+                    {
+                        type = q.GameType.ToString(),
+                        subtype = subTypeAndIds.SubType.LocalizedName.Split('@', 2)[0],
+                        groupIds = subTypeAndIds.Ids
+                    });
             }
         }
 

@@ -360,4 +360,37 @@ public class SubTypeLoaderTest(ITestOutputHelper output) : EvosTest(output)
         Assert.Empty(descriptors);
         Assert.Equal(2, _errors.Count(error => error.Contains("Cannot register an asymmetric subtype")));
     }
+
+    // ---- FindAsymmetricDescriptor, on the repository's sub types ----
+
+    private static SubTypeSnapshot RepositorySnapshot(GameType gameType) =>
+        SubTypeLoader.Load(Repository(), gameType, _ => { });
+
+    [Fact]
+    public void FindAsymmetricDescriptor_ByBaseAndCharacterCount()
+    {
+        SubTypeSnapshot pvp = RepositorySnapshot(GameType.PvP);
+
+        AsymmetricSubTypeDescriptor? descriptor = pvp.FindAsymmetricDescriptor(Deathmatch, 2);
+
+        Assert.NotNull(descriptor);
+        Assert.Equal(Asymmetric2Deathmatch, descriptor.LocalizedName);
+        Assert.Equal(Asymmetric2Deathmatch, pvp.GetSubType(descriptor.SubTypeIndex).LocalizedName);
+        Assert.Equal(Deathmatch, pvp.GetSubType(descriptor.BaseSubTypeIndex).LocalizedName);
+    }
+
+    [Theory]
+    [InlineData(Deathmatch, 1)] // the base sub type itself is not asymmetric
+    [InlineData(Deathmatch, 5)]
+    [InlineData(Asymmetric2Deathmatch, 2)]
+    public void FindAsymmetricDescriptor_NoSuchSubType_Null(string baseSubType, int numControlledCharacters)
+    {
+        Assert.Null(RepositorySnapshot(GameType.PvP).FindAsymmetricDescriptor(baseSubType, numControlledCharacters));
+    }
+
+    [Fact]
+    public void FindAsymmetricDescriptor_OtherGameType_Null()
+    {
+        Assert.Null(RepositorySnapshot(GameType.Coop).FindAsymmetricDescriptor(Deathmatch, 2));
+    }
 }

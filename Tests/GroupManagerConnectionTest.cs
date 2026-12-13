@@ -68,7 +68,7 @@ public class GroupManagerConnectionTest : EvosTest, IAsyncLifetime
             Mock.Of<IMatchmakingManager>(),
             Mock.Of<IQueuePenaltyManager>(),
             _notifier,
-            new GameTypeAvailabilityManager(_notifier));
+            new GameTypeAvailabilityManager(_notifier, TestSubTypeFiles.Catalog()));
         conn.Initialize(accountId, $"groupconn{accountId}", accountId);
         return conn;
     }

@@ -11,7 +11,7 @@ public static class CharacterRules
     {
         if (characterType == CharacterType.PendingWillFill)
         {
-            return GameModeManager.GetGameTypeAvailability(gameType)?.MaxWillFillPerTeam > 0
+            return GameTypeAvailabilityManager.MaxWillFillPerTeam(gameType) > 0
                 ? null
                 : LocalizationPayload.Create("QueueDoesNotAllowWillFill", "Matchmaking", LocalizationArg_GameType.Create(gameType));
         }

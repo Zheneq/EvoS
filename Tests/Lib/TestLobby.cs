@@ -49,7 +49,7 @@ public sealed class TestLobby
     /// manager of its own with the block manager it blocks through, as <c>MatchmakingManagerTest</c> does. Until the
     /// per-test graph (doc 12, Stage 3c), which shares one block manager as the server does.
     /// </summary>
-    public GameTypeAvailabilityManager Availability { get; } = new(ClientNotifier.Ambient);
+    public GameTypeAvailabilityManager Availability { get; } = new(ClientNotifier.Ambient, TestSubTypeFiles.Catalog());
 
     public RecordingClientConnection Connect(long accountId, string? userName = null)
     {

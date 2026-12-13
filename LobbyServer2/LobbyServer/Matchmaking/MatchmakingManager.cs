@@ -74,24 +74,28 @@ namespace CentralServer.LobbyServer.Matchmaking
         // The block manager is its own, with no blocks; the server binds Instance to the container's manager, which
         // shares the container's (LobbyServices.BindStaticInstances).
         public static MatchmakingManager Instance { get; internal set; } =
-            new MatchmakingManager(
+            CreateInstance(DB.Get().AccountDao, DB.Get().MatchHistoryDao);
+
+        // One sub type catalog for the queues and the block manager
+        private static MatchmakingManager CreateInstance(AccountDao accounts, MatchHistoryDao matchHistory)
+        {
+            SubTypeCatalog subTypes = new(new ConfigFiles(), watch: false);
+            return new MatchmakingManager(
                 SessionManager.Instance,
                 GroupManager.Instance,
                 QueuePenaltyManager.Instance,
-                new GameTypeAvailabilityManager(ClientNotifier.Ambient),
-                new SubTypeCatalog(new ConfigFiles(), watch: false),
+                new GameTypeAvailabilityManager(ClientNotifier.Ambient, subTypes),
+                subTypes,
                 QueuePriorityManager.Instance,
                 GameManager.Instance,
                 ServerManager.Instance,
                 ClientNotifier.Ambient,
-                DB.Get().AccountDao,
-                DB.Get().MatchHistoryDao,
+                accounts,
+                matchHistory,
                 TimeProvider.System);
+        }
 
-        // --- Static forwarders, for callers that are not converted yet: GameModeManager, DiscordBotWrapper,
-        // AdminController ---
-
-        public static MatchmakingQueue GetQueue(GameType gameType) => Instance.GetQueueCore(gameType);
+        // --- Static forwarders, for callers that are not converted yet: DiscordBotWrapper, AdminController ---
 
         public static bool Enabled
         {

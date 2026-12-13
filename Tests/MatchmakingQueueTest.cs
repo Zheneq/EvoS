@@ -474,26 +474,6 @@ public class MatchmakingQueueTest : EvosTest
         Assert.True(queue.IsQueued(pair.GroupId));
     }
 
-    // The draft reads a sub type's bans from GameModeManager, until a game reads them from the snapshot its match
-    // was made with: the queue puts each new snapshot's there
-    [Fact]
-    public void Update_NewSnapshot_DraftBansFollow()
-    {
-        string name = $"Bans{Guid.NewGuid():N}@SubTypes";
-        MatchmakingQueue queue = PvPQueue();
-        ChangeSubTypes(TestSubTypeFiles.DeathMatch, subTypes =>
-        {
-            JObject added = (JObject)Entry(subTypes, Deathmatch).DeepClone();
-            added["LocalizedName"] = name;
-            added["Bans"] = true;
-            subTypes.Add(added);
-        });
-        Assert.False(GameModeManager.GetBans(name));
-
-        queue.Update();
-
-        Assert.True(GameModeManager.GetBans(name));
-    }
     // ---- FilterSubTypeMask ----
 
     [Fact]
@@ -552,66 +532,7 @@ public class MatchmakingQueueTest : EvosTest
         Assert.Equal(selected, queue.FilterSubTypeMask(group, selected));
     }
 
-    // ---- FindAsymmetricDescriptor ----
-
-    [Fact]
-    public void FindAsymmetricDescriptor_ByBaseAndCharacterCount()
-    {
-        MatchmakingQueue queue = PvPQueue();
-
-        AsymmetricSubTypeDescriptor? descriptor = queue.FindAsymmetricDescriptor(Deathmatch, 2);
-
-        Assert.NotNull(descriptor);
-        Assert.Equal(Asymmetric2Deathmatch, descriptor.LocalizedName);
-        Assert.Equal(SubTypeIndex(queue, Asymmetric2Deathmatch), descriptor.SubTypeIndex);
-        Assert.Equal(SubTypeIndex(queue, Deathmatch), descriptor.BaseSubTypeIndex);
-    }
-
-    [Theory]
-    [InlineData(Deathmatch, 1)] // the base sub type itself is not asymmetric
-    [InlineData(Deathmatch, 5)]
-    [InlineData(Asymmetric2Deathmatch, 2)]
-    public void FindAsymmetricDescriptor_NoSuchSubType_Null(string baseSubType, int numControlledCharacters)
-    {
-        Assert.Null(PvPQueue().FindAsymmetricDescriptor(baseSubType, numControlledCharacters));
-    }
-
-    [Fact]
-    public void FindAsymmetricDescriptor_OtherQueue_Null()
-    {
-        Assert.Null(CoopQueue().FindAsymmetricDescriptor(Deathmatch, 2));
-    }
-
     // ---- Asymmetric matchmaking ----
-
-    // A reload builds the descriptors anew; the first asymmetric sub type of a base keeps matching the base's pool.
-    // Each one used to see its own copy from the previous load and step down, so the pool went round to the next one
-    // and, a load in four, to none.
-    [Theory]
-    [InlineData(Deathmatch, Asymmetric2Deathmatch)]
-    [InlineData(RankedCustom, Asymmetric2Draft)]
-    public void Update_FirstAsymmetricSubTypeKeepsMatchmaking(string baseSubType, string expectedOwner)
-    {
-        MatchmakingQueue queue = PvPQueue();
-
-        AssertOwner();
-        for (int reload = 0; reload < 4; reload++)
-        {
-            _files.Write(TestSubTypeFiles.AsymmetricPvP, _files.ReadText(TestSubTypeFiles.AsymmetricPvP)!);
-            queue.Update();
-            AssertOwner();
-        }
-
-        void AssertOwner()
-        {
-            List<string> owners = Enumerable.Range(2, 3)
-                .Select(numControlledCharacters => queue.FindAsymmetricDescriptor(baseSubType, numControlledCharacters))
-                .Where(descriptor => descriptor is { SkipMatchmaking: false })
-                .Select(descriptor => descriptor!.LocalizedName)
-                .ToList();
-            Assert.Equal(expectedOwner, Assert.Single(owners));
-        }
-    }
 
     // Asymmetric2Deathmatch matches the pool, in which the player is rated as the sub type they queued for, starting
     // from the base's Elo, not from the game type's (the Elo from before each sub type had its own)

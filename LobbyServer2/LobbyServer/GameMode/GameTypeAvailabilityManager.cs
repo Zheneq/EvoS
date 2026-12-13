@@ -3,7 +3,9 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
+using CentralServer.LobbyServer.Practice;
 using CentralServer.LobbyServer.Session;
+using CentralServer.LobbyServer.Tutorial;
 using EvoS.Framework;
 using EvoS.Framework.Network.NetworkMessages;
 using EvoS.Framework.Network.Static;
@@ -28,8 +30,9 @@ public enum DisableFlags
 /// taking it out when the block is set (<see cref="GamesBlocked"/>). A player is blocked from something while any of
 /// their blocks covers it. Blocks are kept in memory only. By design, a game the player is already in is not affected:
 /// whoever sets the block handles that. Replays are not covered either: the client plays them without asking the lobby.
+/// The queue status is built from the sub type catalog's sub types and the game types the lobby config makes available.
 /// </summary>
-public class GameTypeAvailabilityManager(IClientNotifier notifier)
+public class GameTypeAvailabilityManager(IClientNotifier notifier, SubTypeCatalog subTypes)
 {
     private static readonly ILog log = LogManager.GetLogger(typeof(GameTypeAvailabilityManager));
 
@@ -168,8 +171,8 @@ public class GameTypeAvailabilityManager(IClientNotifier notifier)
     }
 
     // Under the lock, so that it is the status right after the change. Sent after the lock is released.
-    // Building or sending one can fail (GameModeManager reads a config file); that is logged, and the change it follows
-    // stands: a block is still followed by GamesBlocked, whose handlers take the player's group out of the queue.
+    // Building or sending one can fail; that is logged, and the change it follows stands: a block is still followed by
+    // GamesBlocked, whose handlers take the player's group out of the queue.
     private ServerQueueConfigurationUpdateNotification? QueueStatusToSend(long accountId, DisableFlags changed)
     {
         if ((changed & NotifyFlags) == 0)
@@ -208,10 +211,10 @@ public class GameTypeAvailabilityManager(IClientNotifier notifier)
         }
     }
 
-    // GameModeManager builds new availabilities on every call, so marking them for this account changes no one else's
+    // The availabilities are new on every call, so marking them for this account changes no one else's
     private ServerQueueConfigurationUpdateNotification BuildQueueStatus(long accountId)
     {
-        Dictionary<GameType, GameTypeAvailability> availabilities = GameModeManager.GetGameTypeAvailabilities();
+        Dictionary<GameType, GameTypeAvailability> availabilities = GetGameTypeAvailabilities();
         if (GetBlockReasonLocked(accountId, DisableFlags.Games) is not null)
         {
             foreach (GameTypeAvailability availability in availabilities.Values)
@@ -227,6 +230,105 @@ public class GameTypeAvailabilityManager(IClientNotifier notifier)
             TierInstanceNames = [],
             AllowBadges = true,
             NewPlayerPvPQueueDuration = 0,
+        };
+    }
+
+    // How many will-fill slots a team of the game type may have
+    public static int MaxWillFillPerTeam(GameType gameType) => gameType switch
+    {
+        GameType.Coop or GameType.PvP => 4,
+        GameType.Custom => 5,
+        _ => 0,
+    };
+
+    private Dictionary<GameType, GameTypeAvailability> GetGameTypeAvailabilities()
+    {
+        Dictionary<GameType, GameTypeAvailability> gameTypes = new Dictionary<GameType, GameTypeAvailability>();
+
+        foreach (GameType gameType in new[]
+                 {
+                     GameType.Tutorial,
+                     GameType.Practice,
+                     GameType.Coop,
+                     GameType.PvP,
+                     GameType.Ranked,
+                     GameType.Custom,
+                     GameType.Solo
+                 })
+        {
+            gameTypes.Add(gameType, GetGameTypeAvailability(gameType));
+        }
+
+        return gameTypes;
+    }
+
+    private GameTypeAvailability GetGameTypeAvailability(GameType gameType)
+    {
+        return gameType switch
+        {
+            GameType.Tutorial => GetTutorialGameTypeAvailability(),
+            GameType.Practice => GetPracticeGameTypeAvailability(),
+            GameType.Coop => GetQueuedGameTypeAvailability(gameType, LobbyConfiguration.GetGameTypeCoopAvailable()),
+            GameType.PvP => GetQueuedGameTypeAvailability(gameType, LobbyConfiguration.GetGameTypePvPAvailable()),
+            GameType.Ranked => GetRankedGameTypeAvailability(),
+            GameType.Custom => GetQueuedGameTypeAvailability(gameType, LobbyConfiguration.GetGameTypeCustomAvailable()),
+            GameType.Solo => GetSoloGameTypeAvailability(),
+            _ => null!
+        };
+    }
+
+    private static GameTypeAvailability GetPracticeGameTypeAvailability()
+    {
+        GameTypeAvailability type = new GameTypeAvailability();
+        type.MaxWillFillPerTeam = MaxWillFillPerTeam(GameType.Practice);
+        type.IsActive = LobbyConfiguration.GetGameTypePracticeAvailable();
+        type.QueueableGroupSizes = new Dictionary<int, RequirementCollection> { { 1, null! } };
+        type.TeamAPlayers = 1;
+        type.SubTypes = PracticeGame.SubTypes;
+        return type;
+    }
+
+    private static GameTypeAvailability GetTutorialGameTypeAvailability()
+    {
+        return new GameTypeAvailability
+        {
+            IsActive = true,
+            MaxWillFillPerTeam = MaxWillFillPerTeam(GameType.Tutorial),
+            SubTypes = TutorialGame.SubTypes
+        };
+    }
+
+    // Coop, PvP and custom games: the sub type catalog's sub types
+    private GameTypeAvailability GetQueuedGameTypeAvailability(GameType gameType, bool isActive)
+    {
+        return new GameTypeAvailability
+        {
+            IsActive = isActive,
+            MaxWillFillPerTeam = MaxWillFillPerTeam(gameType),
+            SubTypes = subTypes.Get(gameType).SubTypes.ToList()
+        };
+    }
+
+    private static GameTypeAvailability GetRankedGameTypeAvailability()
+    {
+        GameTypeAvailability type = new GameTypeAvailability();
+        type.IsActive = LobbyConfiguration.GetGameTypeRankedAvailable();
+        type.MaxWillFillPerTeam = MaxWillFillPerTeam(GameType.Ranked);
+        type.SubTypes = new List<GameSubType>();
+        return type;
+    }
+
+    // Never playable, but the client needs it. When every game type is inactive (a Games block), its play menu
+    // selects the first clickable button, and the hidden Solo button counts as clickable for a player who is not
+    // in a group. The client then looks Solo up in the queue status: without it, it throws. One sub type with no
+    // maps gives it sub types to look at and none it can queue for.
+    private static GameTypeAvailability GetSoloGameTypeAvailability()
+    {
+        return new GameTypeAvailability
+        {
+            IsActive = false,
+            MaxWillFillPerTeam = MaxWillFillPerTeam(GameType.Solo),
+            SubTypes = [new GameSubType { GameMapConfigs = [] }]
         };
     }
 }

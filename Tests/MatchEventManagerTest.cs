@@ -15,8 +15,8 @@ using Xunit.Abstractions;
 namespace Tests;
 
 /// <summary>
-/// Tests for <see cref="MatchEventManager"/>, each on a manager of its own with a group manager, blocks and a PvP queue
-/// of its own. The sub types are the repository's (Config/GameSubTypes). Players are online once the test starts
+/// Tests for <see cref="MatchEventManager"/>, each on a manager of its own with a group manager and blocks of its own.
+/// The sub types are the repository's (<see cref="TestSubTypeFiles.Catalog"/>). Players are online once the test starts
 /// their session. A match starts as a game with no server that runs nothing (<see cref="EventGame"/>), as the
 /// matchmaking fake returns it; the test plays the game's part, until its end. That a real game's start comes back
 /// called off for a player who is offline is <see cref="StartFlowTest"/>'s.
@@ -48,7 +48,7 @@ public class MatchEventManagerTest : EvosTest
     private readonly Mock<IGameRegistry> _games = new();
     private readonly IGroupRegistry _groups;
     private readonly GameTypeAvailabilityManager _availability;
-    private readonly MatchmakingQueue _queue;
+    private readonly SubTypeCatalog _subTypes = TestSubTypeFiles.Catalog();
     private readonly MatchEventManager _manager;
 
     // The matches the matchmaking fake started, oldest first
@@ -76,13 +76,8 @@ public class MatchEventManagerTest : EvosTest
         }
 
         _groups = new GroupManager(_sessions, _notifier, _accounts, _time);
-        _availability = new GameTypeAvailabilityManager(_notifier);
-        _queue = new MatchmakingQueue(GameType.PvP, true, new SubTypeCatalog(TestSubTypeFiles.Repository()),
-            new IdleQueueHost(), _groups,
-            new FakeServerPool { Available = true }, new QueuePriorityManager(_time), _notifier, _accounts,
-            Mock.Of<MatchHistoryDao>(), _time);
+        _availability = new GameTypeAvailabilityManager(_notifier, _subTypes);
         var matchmaking = new Mock<IMatchmakingManager>();
-        matchmaking.Setup(m => m.GetQueue(GameType.PvP)).Returns(_queue);
         matchmaking
             .Setup(m => m.StartGame(
                 It.IsAny<List<MatchPlayerData>>(),
@@ -98,7 +93,7 @@ public class MatchEventManagerTest : EvosTest
                 _started.Add(new StartedMatch(teamA, teamB, gameType, subTypes, subTypeIndex, parameters, game));
                 return game!;
             });
-        _manager = new MatchEventManager(_sessions, _groups, _games.Object, matchmaking.Object, _availability,
+        _manager = new MatchEventManager(_sessions, _groups, _games.Object, matchmaking.Object, _availability, _subTypes,
             _notifier, _accounts, _time);
     }
 
@@ -190,7 +185,7 @@ public class MatchEventManagerTest : EvosTest
     private EventMatch LastMatch(Guid eventId) => _manager.GetStatus(eventId)!.Matches[^1];
 
     private GameSubType QueueSubType(string name) =>
-        _queue.MatchmakingQueueInfo.GameConfig.SubTypes.Single(st => st.LocalizedName == name);
+        _subTypes.Get(GameType.PvP).SubTypes.Single(st => st.LocalizedName == name);
 
     private RecordingClientConnection Connection(long accountId) =>
         (RecordingClientConnection)_sessions.GetClientConnection(accountId)!;

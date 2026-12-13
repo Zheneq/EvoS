@@ -105,49 +105,22 @@ namespace CentralServer.LobbyServer.Matchmaking
         // The queue's sub types now. An operation reads it once and keeps to it: a reload swaps it whole.
         private SubTypeSnapshot Snapshot => _subTypes.Get(GameType);
 
-        public GameSubType GetSubType(int subTypeIndex) => Snapshot.GetSubType(subTypeIndex);
-
-        /// <summary>
-        /// The asymmetric sub type of this queue in which each player of <paramref name="baseSubTypeName"/> controls
-        /// <paramref name="numControlledCharacters"/> characters, or null if there is none.
-        /// </summary>
-        public AsymmetricSubTypeDescriptor FindAsymmetricDescriptor(string baseSubTypeName, int numControlledCharacters)
+        // Each sub type, with the groups queued for it
+        public List<(GameSubType SubType, List<long> GroupIds)> GetRawQueuedGroupsBySubType()
         {
-            return Snapshot.FindAsymmetricDescriptor(baseSubTypeName, numControlledCharacters);
+            SubTypeSnapshot snapshot = Snapshot;
+            return Enumerable.Range(0, snapshot.Count)
+                .Select(i => (snapshot.GetSubType(i), GetRawQueuedGroups(i).ToList()))
+                .ToList();
         }
 
-        /// <summary>Whether the queue's sub type of that name is an asymmetric one.</summary>
-        public bool IsAsymmetric(string subTypeName)
+        // Each sub type, with the players queued for it
+        public List<(GameSubType SubType, List<long> AccountIds)> GetRawQueuedPlayersBySubType()
         {
-            return Snapshot.IsAsymmetric(subTypeName);
-        }
-
-        public int SubTypeCount => Snapshot.Count;
-
-        public List<List<long>> GetRawQueuedGroupsBySubType()
-        {
-            var res = new List<List<long>>();
-            int count = SubTypeCount;
-            for (int i = 0; i < count; i++)
-            {
-                res.Add(GetRawQueuedGroups(i).ToList());
-            }
-
-            return res;
-        }
-
-        public List<List<long>> GetRawQueuedPlayersBySubType()
-        {
-            var res = new List<List<long>>();
-            int count = SubTypeCount;
-            for (int i = 0; i < count; i++)
-            {
-                res.Add(GetRawQueuedGroups(i)
-                    .SelectMany(_groups.GetGroupMembers)
-                    .ToList());
-            }
-
-            return res;
+            SubTypeSnapshot snapshot = Snapshot;
+            return Enumerable.Range(0, snapshot.Count)
+                .Select(i => (snapshot.GetSubType(i), GetRawQueuedGroups(i).SelectMany(_groups.GetGroupMembers).ToList()))
+                .ToList();
         }
         
         public bool GetQueueTime(long groupId, out DateTime time)
@@ -216,14 +189,12 @@ namespace CentralServer.LobbyServer.Matchmaking
             M(QueueSize).Set(GetPlayerCount());
         }
 
-        // Takes a new snapshot of the sub types in: the queue info the clients are sent, the matchmakers, and the bans
-        // the draft reads (GameModeManager.GetBans, until a game reads them from the snapshot its match was made with)
+        // Takes a new snapshot of the sub types in: the queue info the clients are sent, and the matchmakers
         private void UseSnapshot(SubTypeSnapshot snapshot)
         {
             MatchmakingQueueInfo.GameConfig.SubTypes = snapshot.SubTypes.ToList();
             _matchmakers = snapshot.SubTypes.ToDictionary(st => st.LocalizedName, st => MatchmakerFactory(snapshot, st));
             _matchmakersSnapshot = snapshot;
-            GameModeManager.RememberBans(snapshot);
         }
 
         private Matchmaker MatchmakerFactory(SubTypeSnapshot snapshot, GameSubType st)

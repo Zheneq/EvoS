@@ -26,7 +26,7 @@ public class GameTypeAvailabilityManagerTest : EvosTest
     public GameTypeAvailabilityManagerTest(ITestOutputHelper output) : base(output)
     {
         _notifier = new RecordingClientNotifier { OnlineAccounts = { A, B } };
-        _manager = new GameTypeAvailabilityManager(_notifier);
+        _manager = new GameTypeAvailabilityManager(_notifier, TestSubTypeFiles.Catalog());
     }
 
     private List<ServerQueueConfigurationUpdateNotification> QueueStatusesSentTo(long accountId)
@@ -226,7 +226,7 @@ public class GameTypeAvailabilityManagerTest : EvosTest
     }
 
     // Under a Games block the client's play menu can select Solo, and then it throws if Solo is not there
-    // (GameModeManager.GetSoloGameTypeAvailability). It has a sub type, as the client expects, and no map to play.
+    // (GameTypeAvailabilityManager.GetSoloGameTypeAvailability). It has a sub type, as the client expects, and no map to play.
     [Theory]
     [InlineData(DisableFlags.None)]
     [InlineData(DisableFlags.Games)]
@@ -353,7 +353,7 @@ public class GameTypeAvailabilityManagerTest : EvosTest
     {
         // Unique, so that the log line is this test's (LogCapture sees every test class)
         long accountId = TestIds.Next();
-        GameTypeAvailabilityManager manager = new(new FailingNotifier());
+        GameTypeAvailabilityManager manager = new(new FailingNotifier(), TestSubTypeFiles.Catalog());
         List<long> raised = [];
         manager.GamesBlocked += raised.Add;
         using LogCapture log = new();
@@ -369,7 +369,7 @@ public class GameTypeAvailabilityManagerTest : EvosTest
     public void Unblock_QueueStatusFailsToSend_LogsAndUnblocks()
     {
         long accountId = TestIds.Next();
-        GameTypeAvailabilityManager manager = new(new FailingNotifier());
+        GameTypeAvailabilityManager manager = new(new FailingNotifier(), TestSubTypeFiles.Catalog());
         manager.Block(accountId, "event", "a tournament match", DisableFlags.Games);
         using LogCapture log = new();
 
