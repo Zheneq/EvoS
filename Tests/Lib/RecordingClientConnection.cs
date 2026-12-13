@@ -45,7 +45,15 @@ public class RecordingClientConnection : IClientConnection
 
     public bool IsConnected { get; set; } = true;
     public PlayerOnlineStatus Status { get; set; } = PlayerOnlineStatus.Online;
-    public void Send(WebSocketMessage message) => Sent.Add(message);
+    // Runs on each Send, after the message is recorded
+    public Action<WebSocketMessage>? OnSend { get; set; }
+
+    public void Send(WebSocketMessage message)
+    {
+        Sent.Add(message);
+        OnSend?.Invoke(message);
+    }
+
     public void Broadcast(WebSocketMessage message) => Broadcasts.Add(message);
     public void SendSystemMessage(LocalizationPayload message) => SystemMessages.Add(message);
     public void SendSystemMessage(string text) => TextSystemMessages.Add(text);

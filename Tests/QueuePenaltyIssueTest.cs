@@ -4,8 +4,11 @@ using CentralServer.LobbyServer.Utils;
 using EvoS.Framework;
 using EvoS.Framework.Constants.Enums;
 using EvoS.Framework.DataAccess;
+using EvoS.Framework.DataAccess.Daos;
 using EvoS.Framework.Misc;
 using EvoS.Framework.Network.Static;
+using Microsoft.Extensions.Time.Testing;
+using Moq;
 using Tests.Lib;
 using Xunit.Abstractions;
 
@@ -29,9 +32,21 @@ public class QueuePenaltyIssueTest : EvosTest
 
     private sealed class TestGame : PvpGame
     {
+        // The clock of the game's end, set to the wall clock when the game ends (End): the shared penalty manager
+        // compares the stop time with the system clock. What follows the end waits on it, and nothing advances it.
+        private readonly FakeTimeProvider _endClock = new(DateTimeOffset.UtcNow);
+
         // Statuses from Launched on come from the game server, earlier ones are set by the lobby.
         public TestGame(bool draft, GameStatus status, IEnumerable<long> accountIds) : base(null)
         {
+            // The real end of the game, with nothing recorded or reported
+            Finalizer = new MatchFinalizer(
+                this,
+                FinalizationPolicy.Pvp with { ProcessAccolades = false },
+                Mock.Of<MatchHistoryDao>(),
+                Mock.Of<IMatchmakingManager>(),
+                new StubGameReports(),
+                _endClock);
             GameSubType = new GameSubType
             {
                 Mods = draft ? [GameSubType.SubTypeMods.RankedFreelancerSelection] : []
@@ -54,16 +69,15 @@ public class QueuePenaltyIssueTest : EvosTest
         // Mirrors the game server reporting a status change
         public void ReportStatus(GameStatus status) => OnStatusUpdate(null, status);
 
-        // Mirrors Game.OnGameEnded; a null result means the game server was lost and sent no summary.
-        // A copy, so it can drift from the real method (doc 11). GameEndedTest calls the real one, with a summary;
-        // without one (null here) it needs a game server.
+        // As the game server reports the end; a null result means it was lost and sent no summary
         public void End(GameResult? result)
         {
-            GameSummary = result is null ? null : new LobbyGameSummary { GameResult = result.Value };
-            GameInfo.GameResult = result ?? GameResult.TieGame;
-            GameInfo.GameStatus = GameStatus.Stopped;
-            StopTime = DateTime.UtcNow.AddSeconds(8);
-            Lobby.Penalties.OnGameEnded(this);
+            DateTimeOffset now = DateTimeOffset.UtcNow;
+            if (now > _endClock.GetUtcNow())
+            {
+                _endClock.SetUtcNow(now);
+            }
+            OnGameEnded(null, result is null ? null : new LobbyGameSummary { GameResult = result.Value }, null);
         }
 
         public void AddProxies(int index, int count) => TestGames.AddProxies(TeamInfo, Player(index), count);
