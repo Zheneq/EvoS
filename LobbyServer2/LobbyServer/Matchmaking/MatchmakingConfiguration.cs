@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Newtonsoft.Json;
 
 namespace CentralServer.LobbyServer.Matchmaking;
 
@@ -31,13 +32,18 @@ public class MatchmakingConfiguration
     
     
     public float EloBasePot = 64.0f;
+
+    // A list in the config file replaces the default one: Json.NET would otherwise add the file's items to it
+    [JsonProperty(ObjectCreationHandling = ObjectCreationHandling.Replace)]
     public List<float> EloConfidenceFactor = new() { 1.0f, 0.75f, 0.5f };
+    [JsonProperty(ObjectCreationHandling = ObjectCreationHandling.Replace)]
     public List<TimeSpan> EloConfidenceRetention = new()
     {
         TimeSpan.FromDays(30),
         TimeSpan.FromDays(90),
         TimeSpan.FromDays(180),
     };
+    [JsonProperty(ObjectCreationHandling = ObjectCreationHandling.Replace)]
     public List<int> EloConfidenceUpgrade = new()
     {
         10,

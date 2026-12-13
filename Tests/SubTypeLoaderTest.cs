@@ -199,6 +199,28 @@ public class SubTypeLoaderTest(ITestOutputHelper output) : EvosTest(output)
         Assert.Throws<InvalidDataException>(() => Load(files));
     }
 
+    // A list in the file is the list, not more items after the defaults
+    [Fact]
+    public void Load_MatchmakingConfigLists_ReplaceTheDefaults()
+    {
+        FakeConfigFiles files = new FakeConfigFiles()
+            .With(DeathMatch, SubTypes(SubType(Base)))
+            .With(AsymmetricPvP, Asymmetric())
+            .With(PvPMatchmaking, $$"""
+                { "subTypes": { "{{Base}}": {
+                    "EloConfidenceFactor": [1, 0.8, 0.6],
+                    "EloConfidenceRetention": ["10.00:00:00"],
+                    "EloConfidenceUpgrade": [5, 15]
+                } } }
+                """);
+
+        MatchmakingConfiguration conf = Load(files).GetConf(Base);
+
+        Assert.Equal([1f, 0.8f, 0.6f], conf.EloConfidenceFactor);
+        Assert.Equal([TimeSpan.FromDays(10)], conf.EloConfidenceRetention);
+        Assert.Equal([5, 15], conf.EloConfidenceUpgrade);
+    }
+
     [Fact]
     public void GetConf_AsymmetricSubTypeWithItsOwn_UsesItsOwn()
     {
