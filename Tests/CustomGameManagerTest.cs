@@ -1,6 +1,6 @@
 using CentralServer.BridgeServer;
 using CentralServer.LobbyServer.CustomGames;
-using CentralServer.LobbyServer.Group;
+using CentralServer.LobbyServer.Gamemode;
 using EvoS.Framework.Constants.Enums;
 using EvoS.Framework.DataAccess;
 using EvoS.Framework.Network.NetworkMessages;
@@ -140,5 +140,42 @@ public class CustomGameManagerTest(ITestOutputHelper output) : EvosTest(output)
         }
 
         Assert.Null(_lobby.CustomGames.Invites.Take(invite.InviteId, invitee));
+    }
+
+    // ---- Concurrency ----
+
+    // Games are created while others are looked up and listed (each creation lists them too): no read meets the
+    // dictionaries mid-change, which would throw at the creator, who would then get no CreateGameResponse
+    [Fact]
+    public void ParallelCreateAndRead_NoThrow()
+    {
+        using var scope = new ClientNotifierScope();
+        long[] owners = Enumerable.Range(0, 200).Select(_ => MakeAccount()).ToArray();
+        foreach (long owner in owners)
+        {
+            _lobby.Groups.CreateGroup(owner);
+        }
+        SubTypeSnapshot subTypes = _lobby.SubTypes.Get(GameType.Custom);
+        try
+        {
+            Parallel.ForEach(owners, owner => Parallel.Invoke(
+                () => Assert.NotNull(_lobby.CustomGames.CreateGame(
+                    owner,
+                    new LobbyGameConfig { TeamAPlayers = 1, TeamBPlayers = 1, SubTypes = [new GameSubType()] },
+                    subTypes,
+                    out _)),
+                () => _lobby.CustomGames.GetMyGame(owner),
+                () => _lobby.CustomGames.JoinGame(TestIds.Next(), $"CustomGame-{owner}", false, out _),
+                () => _lobby.CustomGames.Subscribe(_lobby.Connect(TestIds.Next()))));
+
+            Assert.All(owners, owner => Assert.NotNull(_lobby.CustomGames.GetMyGame(owner)));
+        }
+        finally
+        {
+            foreach (long owner in owners)
+            {
+                _lobby.CustomGames.DeleteGame(owner);
+            }
+        }
     }
 }

@@ -85,28 +85,32 @@ namespace CentralServer.LobbyServer.CustomGames
             {
                 return null;
             }
-            _gamesByCode.TryGetValue(processCode, out CustomGame game);
-            return game;
+            lock (_games)
+            {
+                _gamesByCode.TryGetValue(processCode, out CustomGame game);
+                return game;
+            }
         }
 
         private CustomGame GetGame(long accountId)
         {
-            _games.TryGetValue(accountId, out CustomGame game);
-            return game;
+            lock (_games)
+            {
+                _games.TryGetValue(accountId, out CustomGame game);
+                return game;
+            }
         }
 
-        public Game GetMyGame(long accountId)
-        {
-            _games.TryGetValue(accountId, out CustomGame game);
-            return game;
-        }
+        public Game GetMyGame(long accountId) => GetGame(accountId);
 
         public void Subscribe(IClientConnection client)
         {
+            // Made before taking the subscribers' lock, as in NotifyUpdate: CreateGame takes it while holding the games'
+            LobbyCustomGamesNotification notification = MakeNotification();
             lock (_subscribers)
             {
                 _subscribers[client.AccountId] = client;
-                client.Send(MakeNotification());
+                client.Send(notification);
             }
         }
 
@@ -142,10 +146,13 @@ namespace CentralServer.LobbyServer.CustomGames
 
         private LobbyCustomGamesNotification MakeNotification()
         {
-            return new LobbyCustomGamesNotification
+            lock (_games)
             {
-                CustomGameInfos = _games.Values.Select(g => g.GameInfo).ToList()
-            };
+                return new LobbyCustomGamesNotification
+                {
+                    CustomGameInfos = _games.Values.Select(g => g.GameInfo).ToList()
+                };
+            }
         }
 
         public bool UpdateGameInfo(long accountId, LobbyGameInfo gameInfo, LobbyTeamInfo teamInfo)
