@@ -285,6 +285,84 @@ public class MatchmakingManagerTest : EvosTest
         Assert.False(_matchmaking.IsQueued(group));
     }
 
+    // Who is told that a group whose members changed left the queue: the players it was queued with. The change is
+    // made before the group leaves the queue, so the player who left is no longer a member by then, and their client
+    // would keep its queue state (which locks its game mode selection) if they were not told.
+    [Fact]
+    public void QueuedGroup_MemberLeaves_LeaverAndMembersToldItLeft()
+    {
+        GroupInfo group = MakeGroup(A, B);
+        Assert.True(_matchmaking.AddGroupToQueue(group));
+        _notifier.ClearRecorded();
+
+        _groups.CreateGroup(B);
+
+        foreach (long member in new[] { A, B })
+        {
+            MatchmakingQueueAssignmentNotification assignment =
+                Assert.Single(SentTo<MatchmakingQueueAssignmentNotification>(member));
+            Assert.Null(assignment.MatchmakingQueueInfo);
+        }
+    }
+
+    [Fact]
+    public void QueuedGroup_MemberKicked_KickedPlayerToldItLeft()
+    {
+        GroupInfo group = MakeGroup(A, B);
+        Assert.True(_matchmaking.AddGroupToQueue(group));
+        _notifier.ClearRecorded();
+
+        Assert.True(_groups.KickMember(group.GroupId, B));
+
+        Assert.False(_matchmaking.IsQueued(group));
+        MatchmakingQueueAssignmentNotification assignment =
+            Assert.Single(SentTo<MatchmakingQueueAssignmentNotification>(B));
+        Assert.Null(assignment.MatchmakingQueueInfo);
+    }
+
+    // The player who joined was never told the group was queued, and the stock client fails on being told it left
+    [Fact]
+    public void QueuedGroup_PlayerJoins_OnlyQueuedMembersToldItLeft()
+    {
+        GroupInfo group = MakeGroup(A);
+        MakeGroup(B);
+        Assert.True(_matchmaking.AddGroupToQueue(group));
+        _notifier.ClearRecorded();
+
+        _groups.JoinGroup(group.GroupId, B);
+
+        MatchmakingQueueAssignmentNotification assignment =
+            Assert.Single(SentTo<MatchmakingQueueAssignmentNotification>(A));
+        Assert.Null(assignment.MatchmakingQueueInfo);
+        Assert.Empty(SentTo<MatchmakingQueueAssignmentNotification>(B));
+    }
+
+    // A player queued alone who joins a group leaves the queue with their solo group, which is gone by the time it
+    // leaves. They are told once, whether the group they join was queued or not.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void QueuedSoloPlayer_JoinsGroup_ToldTheirQueueLeftOnce(bool joinedGroupQueued)
+    {
+        GroupInfo group = MakeGroup(A);
+        GroupInfo solo = MakeGroup(B);
+        Assert.True(_matchmaking.AddGroupToQueue(solo));
+        if (joinedGroupQueued)
+        {
+            Assert.True(_matchmaking.AddGroupToQueue(group));
+        }
+        _notifier.ClearRecorded();
+
+        _groups.JoinGroup(group.GroupId, B);
+
+        Assert.Null(_groups.GetGroup(solo.GroupId));
+        Assert.False(_matchmaking.IsQueued(solo));
+        Assert.False(_matchmaking.IsQueued(group));
+        MatchmakingQueueAssignmentNotification assignment =
+            Assert.Single(SentTo<MatchmakingQueueAssignmentNotification>(B));
+        Assert.Null(assignment.MatchmakingQueueInfo);
+    }
+
     [Fact]
     public void QueuedGroup_LeaderPromotesMember_LeavesQueueAndResetsReadyState()
     {

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Collections.Immutable;
 using System.Diagnostics;
 using System.Linq;
 using System.Threading;
@@ -32,7 +33,13 @@ namespace CentralServer.LobbyServer.Matchmaking
         private SubTypeSnapshot _matchmakersSnapshot;
         private Dictionary<string, Matchmaker> _matchmakers;
 
-        private readonly ConcurrentDictionary<long, DateTime> QueuedGroups = new();
+        // A queued group: when it joined the queue, and the players it joined with. They are the ones told that it is
+        // queued and, whoever is in the group by then, that it left (IQueueHost.OnGroupLeftQueue). Each change of the
+        // group's members takes it out of the queue, but only after the change: by then a player who left it is no
+        // longer a member, and one who joined it never was told it was queued.
+        private sealed record QueueEntry(DateTime QueueTime, ImmutableList<long> Members);
+
+        private readonly ConcurrentDictionary<long, QueueEntry> QueuedGroups = new();
         // Held around every removal from QueuedGroups, so that a match's groups leave the queue together or not at
         // all (TryTakeGroups). Nothing is called under it.
         private readonly Lock _removalLock = new();
@@ -92,7 +99,7 @@ namespace CentralServer.LobbyServer.Matchmaking
 
         public IEnumerable<long> GetRawQueuedGroups()
         {
-            return QueuedGroups.OrderBy(kv => kv.Value).Select(kv => kv.Key);
+            return QueuedGroups.OrderBy(kv => kv.Value.QueueTime).Select(kv => kv.Key);
         }
         
         public IEnumerable<long> GetRawQueuedGroups(int subTypeIndex)
@@ -125,7 +132,15 @@ namespace CentralServer.LobbyServer.Matchmaking
         
         public bool GetQueueTime(long groupId, out DateTime time)
         {
-            return QueuedGroups.TryGetValue(groupId, out time);
+            bool queued = QueuedGroups.TryGetValue(groupId, out QueueEntry entry);
+            time = queued ? entry.QueueTime : default;
+            return queued;
+        }
+
+        // The players the group joined the queue with (see QueueEntry), none if it is not queued
+        public IReadOnlyList<long> GetQueuedMembers(long groupId)
+        {
+            return QueuedGroups.TryGetValue(groupId, out QueueEntry entry) ? entry.Members : ImmutableList<long>.Empty;
         }
 
         // An asymmetric sub type without a config of its own has its base sub type's
@@ -214,13 +229,13 @@ namespace CentralServer.LobbyServer.Matchmaking
 
             // TODO also check QueueRequirement
             
-            IReadOnlyList<long> members = groupInfo.Members;
+            ImmutableList<long> members = groupInfo.Members;
             bool restoredPriority = _priority.TryGetGroupQueueTime(members, out DateTime queueTime);
             if (!restoredPriority)
             {
                 queueTime = UtcNow;
             }
-            added = QueuedGroups.TryAdd(groupId, queueTime);
+            added = QueuedGroups.TryAdd(groupId, new QueueEntry(queueTime, members));
             if (added && restoredPriority)
             {
                 _priority.Consume(members);
@@ -245,24 +260,25 @@ namespace CentralServer.LobbyServer.Matchmaking
         public bool RemoveGroup(long groupId)
         {
             bool removed;
+            QueueEntry entry;
             lock (_removalLock)
             {
-                removed = QueuedGroups.TryRemove(groupId, out _);
+                removed = QueuedGroups.TryRemove(groupId, out entry);
             }
             if (removed)
             {
-                OnGroupRemoved(groupId);
+                OnGroupRemoved(groupId, entry);
             }
             return removed;
         }
 
-        // After the lock: the host tells the group's members
-        private void OnGroupRemoved(long groupId)
+        // After the lock: the host tells the players the group was queued with
+        private void OnGroupRemoved(long groupId, QueueEntry entry)
         {
             UpdateQueueInfo();
             log.Info($"Removed group {groupId} from {GameType} queue");
             log.Info($"{GetPlayerCount()} players in {GameType} queue ({QueuedGroups.Count} groups)");
-            _host.OnGroupLeftQueue(groupId);
+            _host.OnGroupLeftQueue(groupId, entry.Members);
         }
 
         // Takes every group of the match out of the queue, or none: none if a player is blocked from games or has a
@@ -287,6 +303,7 @@ namespace CentralServer.LobbyServer.Matchmaking
                 return false;
             }
 
+            List<(long GroupId, QueueEntry Entry)> taken = [];
             lock (_removalLock)
             {
                 if (match.Groups.Any(g => !QueuedGroups.ContainsKey(g.GroupID)))
@@ -298,13 +315,15 @@ namespace CentralServer.LobbyServer.Matchmaking
 
                 foreach (Matchmaker.MatchmakingGroup group in match.Groups)
                 {
-                    QueuedGroups.TryRemove(group.GroupID, out _);
+                    // Every one is still there: removals only happen under the lock
+                    QueuedGroups.TryRemove(group.GroupID, out QueueEntry entry);
+                    taken.Add((group.GroupID, entry));
                 }
             }
 
-            foreach (Matchmaker.MatchmakingGroup group in match.Groups)
+            foreach ((long groupId, QueueEntry entry) in taken)
             {
-                OnGroupRemoved(group.GroupID);
+                OnGroupRemoved(groupId, entry);
             }
             return true;
         }

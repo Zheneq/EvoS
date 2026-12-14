@@ -74,6 +74,8 @@ public class MatchmakingQueueTest : EvosTest
         public readonly List<StartedGame> StartedGames = [];
         public readonly List<(long GroupId, bool ResetReadyState)> SubTypeUpdates = [];
         public readonly List<long> GroupsLeftQueue = [];
+        // The players each group that left the queue was queued with, by group
+        public readonly Dictionary<long, IReadOnlyList<long>> QueuedMembersOfGroupsLeft = [];
         // Blocked from games or from the queue
         public readonly HashSet<long> BlockedFromMatch = [];
 
@@ -95,9 +97,10 @@ public class MatchmakingQueueTest : EvosTest
             SubTypeUpdates.Add((groupInfo.GroupId, resetReadyStateIfUpdated));
         }
 
-        public void OnGroupLeftQueue(long groupId)
+        public void OnGroupLeftQueue(long groupId, IReadOnlyList<long> queuedMembers)
         {
             GroupsLeftQueue.Add(groupId);
+            QueuedMembersOfGroupsLeft[groupId] = queuedMembers;
         }
     }
 
@@ -282,6 +285,23 @@ public class MatchmakingQueueTest : EvosTest
         Assert.Equal(new[] { group.GroupId }, _host.GroupsLeftQueue);
     }
 
+    // The host is told the players the group joined the queue with, not its members now: a change of members takes the
+    // group out of the queue only after the change (the recording host does not, so the group is still queued here)
+    [Fact]
+    public void RemoveGroup_MembersChangedSinceQueued_HostToldTheQueuedMembers()
+    {
+        MatchmakingQueue queue = CoopQueue();
+        GroupInfo group = MakeGroup(Mask(queue, CoopWithHumans), A, B);
+        Enqueue(queue, group);
+        _groups.CreateGroup(B);
+        _groups.JoinGroup(group.GroupId, C);
+        Assert.Equal(new[] { A, C }, group.Members);
+
+        Assert.True(queue.RemoveGroup(group.GroupId));
+
+        Assert.Equal(new[] { A, B }, _host.QueuedMembersOfGroupsLeft[group.GroupId]);
+    }
+
     [Fact]
     public void PlayerCounts_PerSubType()
     {
@@ -324,6 +344,7 @@ public class MatchmakingQueueTest : EvosTest
         Assert.True(queue.IsQueued(second.GroupId));
         Assert.Equal(new[] { first.GroupId }, game.GroupsLeftQueueBefore);
         Assert.Equal(new[] { first.GroupId }, _host.GroupsLeftQueue);
+        Assert.Equal(new[] { A, B }, _host.QueuedMembersOfGroupsLeft[first.GroupId]);
         Assert.Same(_catalog.Get(GameType.Coop), game.SubTypeSnapshot);
     }
 

@@ -213,10 +213,18 @@ namespace CentralServer.LobbyServer.Matchmaking
 
             if (added)
             {
-                // Send 'Assigned to queue notification' to the players
-                _groups.Broadcast(group, new MatchmakingQueueAssignmentNotification { MatchmakingQueueInfo = info });
+                // The players the group was queued with, who will be told when it leaves the queue (NotifyGroupLeftQueue).
+                // None if it has left it again already.
+                IReadOnlyList<long> queuedMembers = queue.GetQueuedMembers(group.GroupId);
 
-                foreach (long member in group.Members)
+                // Send 'Assigned to queue notification' to the players
+                var assignment = new MatchmakingQueueAssignmentNotification { MatchmakingQueueInfo = info };
+                foreach (long member in queuedMembers)
+                {
+                    _notifier.Send(member, assignment);
+                }
+
+                foreach (long member in queuedMembers)
                 {
                     _notifier.MarkFriendListForUpdate(member);
                     _notifier.Send(member, new MatchmakingQueueToPlayersNotification
@@ -430,19 +438,33 @@ namespace CentralServer.LobbyServer.Matchmaking
             }
         }
 
-        void IQueueHost.OnGroupLeftQueue(long groupId) => NotifyGroupLeftQueue(groupId);
+        void IQueueHost.OnGroupLeftQueue(long groupId, IReadOnlyList<long> queuedMembers) =>
+            NotifyGroupLeftQueue(groupId, queuedMembers);
 
-        // Looks the group up again: it is gone if it left the queue because its last member left it
-        private void NotifyGroupLeftQueue(long groupId)
+        // The players the group was queued with are told it left, not its members now. A change of members takes the
+        // group out of the queue after the change: a player who left (or was kicked, or joined another group) is told
+        // too, as nothing else would clear their client's queue state, which locks their game mode selection until it
+        // is cleared. A player who joined is not, as they were never told it was queued: the stock client fails on that.
+        // Looks the group up again: it is gone if it left the queue because its last member left it.
+        private void NotifyGroupLeftQueue(long groupId, IReadOnlyList<long> queuedMembers)
         {
             GroupInfo groupInfo = _groups.GetGroup(groupId);
+            if (groupInfo is not null)
+            {
+                UpdateSelectedSubTypes(groupInfo, false);
+            }
+
+            var leftQueue = new MatchmakingQueueAssignmentNotification { MatchmakingQueueInfo = null };
+            foreach (long member in queuedMembers)
+            {
+                _notifier.Send(member, leftQueue);
+            }
+
             if (groupInfo is null)
             {
                 log.Info($"Group {groupId} left the queue but does not exist");
                 return;
             }
-            UpdateSelectedSubTypes(groupInfo, false);
-            _groups.Broadcast(groupInfo, new MatchmakingQueueAssignmentNotification { MatchmakingQueueInfo = null });
             _notifier.BroadcastRefreshGroup(groupInfo.Leader, false);
         }
 

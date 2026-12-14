@@ -42,7 +42,9 @@ internal interface IQueueHost
 
     /// <summary>
     /// Called after a group is removed from the queue, whatever the reason:
-    /// it left, its members changed, or it was matched.
+    /// it left, its members changed, or it was matched. <paramref name="queuedMembers"/> are the players it joined the
+    /// queue with, who were told it was queued: a change of its members takes it out of the queue only once the change
+    /// is made, so one of them may have left the group by now (or the group may be gone), and another may have joined it.
     /// </summary>
-    void OnGroupLeftQueue(long groupId);
+    void OnGroupLeftQueue(long groupId, IReadOnlyList<long> queuedMembers);
 }
