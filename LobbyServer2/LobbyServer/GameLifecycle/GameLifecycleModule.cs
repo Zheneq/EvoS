@@ -2,12 +2,10 @@ using System.Collections.Generic;
 using CentralServer.BridgeServer;
 using CentralServer.LobbyServer.CustomGames;
 using CentralServer.LobbyServer.Gamemode;
-using CentralServer.LobbyServer.Group;
 using CentralServer.LobbyServer.Practice;
 using CentralServer.LobbyServer.Session;
 using CentralServer.LobbyServer.Tutorial;
 using CentralServer.LobbyServer.Utils;
-using EvoS.Framework;
 using EvoS.Framework.Constants.Enums;
 using EvoS.Framework.DataAccess;
 using EvoS.Framework.Network.NetworkMessages;
@@ -19,15 +17,11 @@ namespace CentralServer.LobbyServer.GameLifecycle;
 public class GameLifecycleModule : ILobbyModule
 {
     private static readonly ILog log = LogManager.GetLogger(typeof(GameLifecycleModule));
-    private const string InviteTarget = "a custom game";
     private readonly IClientConnection _conn;
-    private readonly ISessionRegistry _sessionRegistry;
-    private readonly IGroupRegistry _groupRegistry;
     private readonly IGameRegistry _gameRegistry;
     private readonly CustomGameManager _customGames;
-    private readonly IClientNotifier _notifier;
+    private readonly CustomGameModule _customGameModule;
     private readonly GameTypeAvailabilityManager _availability;
-    private readonly SubTypeCatalog _subTypes;
 
     private Game _currentGame;
 
@@ -53,42 +47,29 @@ public class GameLifecycleModule : ILobbyModule
 
     public GameLifecycleModule(
         IClientConnection conn,
-        ISessionRegistry sessionRegistry,
-        IGroupRegistry groupRegistry,
         IGameRegistry gameRegistry,
         CustomGameManager customGames,
-        IClientNotifier notifier,
-        GameTypeAvailabilityManager availability,
-        SubTypeCatalog subTypes)
+        CustomGameModule customGameModule,
+        GameTypeAvailabilityManager availability)
     {
         _conn = conn;
-        _sessionRegistry = sessionRegistry;
-        _groupRegistry = groupRegistry;
         _gameRegistry = gameRegistry;
         _customGames = customGames;
-        _notifier = notifier;
+        _customGameModule = customGameModule;
         _availability = availability;
-        _subTypes = subTypes;
     }
 
     public void Register(IHandlerRegistry registry)
     {
-        registry.Register<JoinGameRequest>(HandleJoinGameRequest);
         registry.Register<CreateGameRequest>(HandleCreateGameRequest);
-        registry.Register<GameInfoUpdateRequest>(HandleGameInfoUpdateRequest);
-        registry.Register<BalancedTeamRequest>(HandleBalancedTeamRequest);
         registry.Register<LeaveGameRequest>(HandleLeaveGameRequest);
         registry.Register<PreviousGameInfoRequest>(HandlePreviousGameInfoRequest);
-        registry.Register<GameInvitationRequest>(HandleGameInvitationRequest);
-        registry.Register<GameInviteConfirmationResponse>(HandleGameInviteConfirmationResponse);
         registry.Register<RankedLeaderboardOverviewRequest>(HandleRankedLeaderboardOverviewRequest);
         registry.Register<CalculateFreelancerStatsRequest>(HandleCalculateFreelancerStatsRequest);
         registry.Register<PlayerPanelUpdatedNotification>(HandlePlayerPanelUpdatedNotification);
         registry.Register<UseOverconRequest>(HandleUseOverconRequest);
         registry.Register<UseGGPackRequest>(HandleUseGGPackRequest);
         registry.Register<RejoinGameRequest>(HandleRejoinGameRequest);
-        registry.Register<SubscribeToCustomGamesRequest>(HandleSubscribeToCustomGamesRequest);
-        registry.Register<UnsubscribeFromCustomGamesRequest>(HandleUnsubscribeFromCustomGamesRequest);
     }
 
     public void JoinGame(Game game)
@@ -130,52 +111,6 @@ public class GameLifecycleModule : ILobbyModule
         return true;
     }
 
-    private void HandleJoinGameRequest(JoinGameRequest joinGameRequest)
-    {
-        _conn.ResetReadyState();
-
-        string joinGameDisableReason = _availability.GetBlockReason(_conn.AccountId, DisableFlags.Games);
-        if (joinGameDisableReason is not null)
-        {
-            _conn.Send(new JoinGameResponse
-            {
-                ResponseId = joinGameRequest.RequestId,
-                LocalizedFailure = GameTypeAvailabilityManager.LocalizedFailure,
-                Success = false
-            });
-            _conn.SendSystemMessage($"You cannot join matches due to {joinGameDisableReason}.");
-            return;
-        }
-
-        Game game = _customGames.JoinGame(
-            _conn.AccountId,
-            joinGameRequest.GameServerProcessCode,
-            joinGameRequest.AsSpectator,
-            out LocalizationPayload failure);
-        if (game == null)
-        {
-            _conn.Send(new JoinGameResponse
-            {
-                ResponseId = joinGameRequest.RequestId,
-                LocalizedFailure = failure,
-                Success = false
-            });
-            return;
-        }
-
-        EnterCustomGame(game);
-        _conn.Send(new JoinGameResponse
-        {
-            ResponseId = joinGameRequest.RequestId
-        });
-    }
-
-    private void EnterCustomGame(Game game)
-    {
-        JoinGame(game);
-        game.SendGameInfoNotifications();
-    }
-
     private void HandleCreateGameRequest(CreateGameRequest createGameRequest)
     {
         _conn.ResetReadyState();
@@ -205,73 +140,9 @@ public class GameLifecycleModule : ILobbyModule
                 HandleCreatePracticeGameRequest(createGameRequest);
                 break;
             default:
-                HandleCreateCustomGameRequest(createGameRequest);
+                _customGameModule.CreateGame(createGameRequest);
                 break;
         }
-    }
-
-    private void HandleCreateCustomGameRequest(CreateGameRequest createGameRequest)
-    {
-        // The game takes in the creator's whole group (CustomGame), so it is not created unless every member can join
-        // it: not blocked from games (the creator's own block is checked in HandleCreateGameRequest), and not in a game
-        // already. Joining this one would take a player out of their game on the lobby's side while their client stays
-        // in it: a match not launched yet would be cancelled with them as the dodger, and one in progress would lose
-        // their chat. The stock client offers Custom whatever the members are doing.
-        foreach (long groupMember in _groupRegistry.GetPlayerGroup(_conn.AccountId).Members)
-        {
-            string memberDisableReason = _availability.GetBlockReason(groupMember, DisableFlags.Games);
-            if (memberDisableReason is not null)
-            {
-                _conn.Send(new CreateGameResponse
-                {
-                    ResponseId = createGameRequest.RequestId,
-                    LocalizedFailure = GameTypeAvailabilityManager.LocalizedFailure,
-                    Success = false
-                });
-                _conn.SendSystemMessage(
-                    $"{LobbyServerUtils.GetHandle(groupMember)} cannot join matches due to {memberDisableReason}.");
-                return;
-            }
-
-            if (_sessionRegistry.GetClientConnection(groupMember)?.IsInGame() == true)
-            {
-                log.Info($"{_conn.Handle} attempted to create a custom game "
-                         + $"while {LobbyServerUtils.GetHandle(groupMember)} is in a game");
-                // The client shows the failure in a popup
-                _conn.Send(new CreateGameResponse
-                {
-                    ResponseId = createGameRequest.RequestId,
-                    LocalizedFailure = CustomGameMessages.OtherPlayerInGame(groupMember),
-                    Success = false
-                });
-                return;
-            }
-        }
-
-        Game game = _customGames.CreateGame(
-            _conn.AccountId,
-            createGameRequest.GameConfig,
-            _subTypes.Get(GameType.Custom),
-            out LocalizationPayload error);
-        if (game == null)
-        {
-            _conn.Send(new CreateGameResponse
-            {
-                ResponseId = createGameRequest.RequestId,
-                LocalizedFailure = error,
-                Success = false,
-                AllowRetry = true,
-            });
-            return;
-        }
-        _groupRegistry.GetPlayerGroup(_conn.AccountId).Members
-            .ForEach(groupMember => _sessionRegistry.GetClientConnection(groupMember)?.JoinGame(game));
-        game.SendGameInfoNotifications();
-        _conn.Send(new CreateGameResponse
-        {
-            ResponseId = createGameRequest.RequestId,
-            AllowRetry = true,
-        });
     }
 
     private void HandleCreateTutorialGameRequest(CreateGameRequest request)
@@ -307,53 +178,6 @@ public class GameLifecycleModule : ILobbyModule
             LocalizedFailure = error,
             Success = game is not null,
             AllowRetry = allowRetry,
-        });
-    }
-
-    private void HandleGameInfoUpdateRequest(GameInfoUpdateRequest gameInfoUpdateRequest)
-    {
-        Game game = _customGames.GetMyGame(_conn.AccountId);
-
-        if (game.GameSubType.Mods.Contains(GameSubType.SubTypeMods.RankedFreelancerSelection)) {
-            List<LobbyPlayerInfo> hasControllingPlayerId = gameInfoUpdateRequest.TeamInfo.TeamPlayerInfo.FindAll(p => p.ControllingPlayerId != 0);
-            if (hasControllingPlayerId.Count > 0) {
-                bool success1 = _customGames.BalanceTeams(_conn.AccountId, new List<BalanceTeamSlot>());
-                _conn.Send(new BalancedTeamResponse
-                {
-                    Success = success1,
-                    ResponseId = gameInfoUpdateRequest.RequestId,
-                    Slots = new List<BalanceTeamSlot>()
-                });
-                _conn.Send(new ChatNotification
-                {
-                    ConsoleMessageType = ConsoleMessageType.SystemMessage,
-                    Text = "Controlling multiple characters is not allowed in this mode. "
-                           + "If you want to control multiple characters, please select Deathmatch mode. "
-                           + "Normal bots are allowed, however."
-                });
-                return;
-            }
-        }
-
-        bool success = _customGames.UpdateGameInfo(_conn.AccountId, gameInfoUpdateRequest.GameInfo, gameInfoUpdateRequest.TeamInfo);
-
-        _conn.Send(new GameInfoUpdateResponse
-        {
-            Success = success,
-            ResponseId = gameInfoUpdateRequest.RequestId,
-            GameInfo = game?.GameInfo,
-            TeamInfo = LobbyTeamInfo.FromServer(game?.TeamInfo, 0, new MatchmakingQueueConfig()),
-        });
-    }
-
-    private void HandleBalancedTeamRequest(BalancedTeamRequest request)
-    {
-        bool success = _customGames.BalanceTeams(_conn.AccountId, request.Slots);
-        _conn.Send(new BalancedTeamResponse
-        {
-            Success = success,
-            ResponseId = request.RequestId,
-            Slots = request.Slots
         });
     }
 
@@ -408,211 +232,6 @@ public class GameLifecycleModule : ILobbyModule
             ResponseId = request.RequestId
         };
         _conn.Send(response);
-    }
-
-    private void HandleGameInvitationRequest(GameInvitationRequest request)
-    {
-        string inviteeHandle = InviteRules.CleanHandle(request.InviteeHandle);
-
-        var response = new GameInvitationResponse
-        {
-            InviteeHandle = inviteeHandle,
-            ResponseId = request.RequestId,
-            Success = false
-        };
-
-        if (CurrentGame is not CustomGame game)
-        {
-            log.Info($"{_conn.Handle} attempted to invite {inviteeHandle} to a custom game while not being in one");
-            response.LocalizedFailure = CustomGameMessages.NotInAGame;
-            _conn.Send(response);
-            return;
-        }
-
-        if (game.GameStatus != GameStatus.Assembling)
-        {
-            log.Info($"{_conn.Handle} attempted to invite {inviteeHandle} to custom game {game.ProcessCode} that has already launched");
-            response.LocalizedFailure = CustomGameMessages.GameAlreadyLaunched;
-            _conn.Send(response);
-            return;
-        }
-
-        LocalizationPayload failure = InviteRules.ResolveInvitee(
-            _conn, inviteeHandle, InviteTarget, out long inviteeAccountId);
-        if (failure is not null)
-        {
-            response.LocalizedFailure = failure;
-            _conn.Send(response);
-            return;
-        }
-
-        PersistedAccountData account = DB.Get().AccountDao.GetAccount(_conn.AccountId);
-        PersistedAccountData inviteeAccount = DB.Get().AccountDao.GetAccount(inviteeAccountId);
-
-        if (account is null || inviteeAccount is null)
-        {
-            log.Error($"Failed to send game invite request: "
-                      + $"account={account?.Handle} "
-                      + $"inviteeAccount={inviteeAccount?.Handle}.");
-            _conn.Send(response);
-            return;
-        }
-
-        failure = InviteRules.CheckInvitee(
-            account, inviteeAccount, inviteeHandle, InviteTarget, out bool shadowBanned, out IClientConnection invitee);
-        if (shadowBanned)
-        {
-            response.Success = true;
-            _conn.Send(response);
-            return;
-        }
-
-        if (failure is not null)
-        {
-            response.LocalizedFailure = failure;
-            _conn.Send(response);
-            return;
-        }
-
-        if (invitee.IsInGame())
-        {
-            log.Info($"{_conn.Handle} attempted to invite {inviteeHandle} who is already in a game to a custom game");
-            response.LocalizedFailure = CustomGameMessages.OtherPlayerInGame(inviteeAccountId);
-            _conn.Send(response);
-            return;
-        }
-
-        if (invitee.IsInQueue())
-        {
-            log.Info($"{_conn.Handle} attempted to invite {inviteeHandle} who is in a queue to a custom game");
-            response.LocalizedFailure = CustomGameMessages.OtherPlayerAlreadyQueueing(inviteeAccountId);
-            _conn.Send(response);
-            return;
-        }
-
-        CustomGameInvite invite = _customGames.Invites.Create(
-            _conn.AccountId, inviteeAccountId, game.ProcessCode, request.RequestId);
-        if (invite is null)
-        {
-            log.Info($"{_conn.Handle} attempted to invite {inviteeHandle} to custom game {game.ProcessCode} "
-                     + "while they have a pending invite to it");
-            response.LocalizedFailure = CustomGameMessages.AlreadyInvitedPlayer(inviteeAccountId);
-            _conn.Send(response);
-            return;
-        }
-
-        invitee.Send(new GameInviteConfirmationRequest
-        {
-            RequestId = invite.InviteId,
-            GameCreatorHandle = account.Handle,
-            GameCreatorAccountId = account.AccountId,
-            InitialRequestId = request.RequestId
-        });
-        if (EvosConfiguration.GetPingOnGroupRequest())
-        {
-            invitee.Send(new ChatNotification
-            {
-                SenderAccountId = _conn.AccountId,
-                SenderHandle = account.Handle,
-                ConsoleMessageType = ConsoleMessageType.WhisperChat,
-                LocalizedText = CustomGameMessages.GameInvite
-            });
-        }
-
-        log.Info($"{_conn.AccountId}/{account.Handle} invited {inviteeAccountId}/{inviteeHandle} "
-                 + $"to custom game {game.ProcessCode} (invite {invite.InviteId})");
-        response.Success = true;
-        _conn.Send(response);
-    }
-
-    private void HandleGameInviteConfirmationResponse(GameInviteConfirmationResponse response)
-    {
-        CustomGameInvite invite = _customGames.Invites.Take(response.ResponseId, _conn.AccountId);
-        if (invite is null)
-        {
-            log.Info($"{_conn.Handle} responded to unknown game invite {response.ResponseId} "
-                     + $"from {LobbyServerUtils.GetHandle(response.GameCreatorAccountId)}: accepted={response.Accepted}");
-            // The invite is gone if its game was removed, or if the player joined a game (then it's a stale popup)
-            if (response.Accepted && CurrentGame is null)
-            {
-                _conn.SendSystemMessage(CustomGameMessages.GameNoLongerAvailable);
-            }
-            return;
-        }
-
-        string inviterHandle = LobbyServerUtils.GetHandle(invite.InviterAccountId);
-        if (response.GameCreatorAccountId != invite.InviterAccountId
-            || response.InitialRequestId != invite.InitialRequestId)
-        {
-            log.Warn($"{_conn.Handle} responded to game invite {invite.InviteId} from {inviterHandle} with wrong data: "
-                     + $"GameCreatorAccountId={response.GameCreatorAccountId} (expected {invite.InviterAccountId}), "
-                     + $"InitialRequestId={response.InitialRequestId} (expected {invite.InitialRequestId})");
-            if (response.Accepted)
-            {
-                _conn.SendSystemMessage(CustomGameMessages.GameNoLongerAvailable);
-            }
-            return;
-        }
-
-        if (!response.Accepted)
-        {
-            log.Info($"{_conn.Handle} rejected game invite {invite.InviteId} to {invite.ProcessCode} from {inviterHandle}");
-            _notifier.SendSystemMessage(
-                invite.InviterAccountId,
-                CustomGameMessages.OtherPlayerRejectedInvite(_conn.AccountId));
-            return;
-        }
-
-        // Joining a game removes pending invites, so this is a race
-        if (CurrentGame is not null)
-        {
-            log.Info($"{_conn.Handle} accepted game invite {invite.InviteId} to {invite.ProcessCode} from {inviterHandle} "
-                     + $"while in {CurrentGame.ProcessCode}");
-            _notifier.SendSystemMessage(
-                invite.InviterAccountId,
-                CustomGameMessages.FailedToJoinGame(_conn.AccountId));
-            return;
-        }
-
-        if (_conn.IsInQueue())
-        {
-            log.Info($"{_conn.Handle} accepted game invite {invite.InviteId} to {invite.ProcessCode} from {inviterHandle} "
-                     + "while in a queue");
-            _conn.SendSystemMessage(CustomGameMessages.OtherPlayerAlreadyQueueing(_conn.AccountId));
-            _notifier.SendSystemMessage(
-                invite.InviterAccountId,
-                CustomGameMessages.FailedToJoinGame(_conn.AccountId));
-            return;
-        }
-
-        // The block can be set after the invite was sent
-        string joinGameDisableReason = _availability.GetBlockReason(_conn.AccountId, DisableFlags.Games);
-        if (joinGameDisableReason is not null)
-        {
-            log.Info($"{_conn.Handle} accepted game invite {invite.InviteId} to {invite.ProcessCode} from {inviterHandle} "
-                     + "while blocked from games");
-            _conn.SendSystemMessage($"You cannot join matches due to {joinGameDisableReason}.");
-            _notifier.SendSystemMessage(
-                invite.InviterAccountId,
-                CustomGameMessages.FailedToJoinGame(_conn.AccountId));
-            return;
-        }
-
-        _conn.ResetReadyState();
-        Game game = _customGames.JoinGameAsInvitee(_conn.AccountId, invite.ProcessCode, out LocalizationPayload failure);
-        if (game is null)
-        {
-            log.Info($"{_conn.Handle} accepted game invite {invite.InviteId} to {invite.ProcessCode} from {inviterHandle} "
-                     + "but failed to join");
-            _conn.SendSystemMessage(failure);
-            _notifier.SendSystemMessage(
-                invite.InviterAccountId,
-                CustomGameMessages.FailedToJoinGame(_conn.AccountId));
-            return;
-        }
-
-        log.Info($"{_conn.Handle} accepted game invite {invite.InviteId} to {invite.ProcessCode} from {inviterHandle}");
-        EnterCustomGame(game);
     }
 
     private void HandleRankedLeaderboardOverviewRequest(RankedLeaderboardOverviewRequest request)
@@ -734,15 +353,5 @@ public class GameLifecycleModule : ILobbyModule
         log.Info($"Reconnecting {_conn.UserName} to game {game.GameInfo.GameServerProcessCode} ({game.ProcessCode})");
         _conn.ResetReadyState();
         game.ReconnectPlayer(_conn);
-    }
-
-    private void HandleSubscribeToCustomGamesRequest(SubscribeToCustomGamesRequest request)
-    {
-        _customGames.Subscribe(_conn);
-    }
-
-    private void HandleUnsubscribeFromCustomGamesRequest(UnsubscribeFromCustomGamesRequest request)
-    {
-        _customGames.Unsubscribe(_conn);
     }
 }

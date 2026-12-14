@@ -15,6 +15,8 @@ using CentralServer.LobbyServer.Matchmaking;
 using CentralServer.LobbyServer.Session;
 using CentralServer.LobbyServer.Store;
 using CentralServer.LobbyServer.Utils;
+using EvoS.Framework.DataAccess;
+using EvoS.Framework.DataAccess.Daos;
 using EvoS.Framework.Network.NetworkMessages;
 using EvoS.Framework.Network.Static;
 
@@ -60,6 +62,9 @@ public sealed class TestLobby
     /// <see cref="Games"/>.
     /// </summary>
     public CustomGameManager CustomGames { get; }
+
+    /// <summary>The global DB's accounts, where the tests create theirs.</summary>
+    public AccountDao Accounts { get; } = DB.Get().AccountDao;
 
     public TestLobby()
     {
@@ -111,8 +116,13 @@ public sealed class TestLobby
     public GroupModule GroupModule(IClientConnection conn) => new(conn, Sessions, Groups, Games, Availability);
     public FriendModule FriendModule(IClientConnection conn) => new(conn);
     public MatchmakingModule MatchmakingModule(IClientConnection conn) => new(conn, Sessions, Groups, Matchmaking, Penalties, Availability);
-    public GameLifecycleModule GameLifecycleModule(IClientConnection conn) =>
-        new(conn, Sessions, Groups, Games, CustomGames, Notifier, Availability, SubTypes);
+    public CustomGameModule CustomGameModule(IClientConnection conn) =>
+        new(conn, Sessions, Groups, CustomGames, Notifier, Availability, SubTypes, Accounts);
+
+    /// <summary>Builds the module's custom game module unless the test passes its own.</summary>
+    public GameLifecycleModule GameLifecycleModule(IClientConnection conn, CustomGameModule? customGameModule = null) =>
+        new(conn, Games, CustomGames, customGameModule ?? CustomGameModule(conn), Availability);
+
     public DraftModule DraftModule(IClientConnection conn) => new(conn);
     public AdminModule AdminModule(IClientConnection conn) => new(conn, Games);
 
@@ -133,5 +143,5 @@ public sealed class TestLobby
     }
 
     public LobbyServerProtocol Protocol() =>
-        new(Sessions, Groups, Games, CustomGames, Matchmaking, Penalties, Notifier, Availability, SubTypes);
+        new(Sessions, Groups, Games, CustomGames, Matchmaking, Penalties, Notifier, Availability, SubTypes, Accounts);
 }

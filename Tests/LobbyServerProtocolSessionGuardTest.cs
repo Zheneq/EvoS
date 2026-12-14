@@ -41,7 +41,8 @@ public class LobbyServerProtocolSessionGuardTest : EvosTest
         Mock.Of<IQueuePenaltyManager>(),
         new RecordingClientNotifier(),
         new GameTypeAvailabilityManager(new RecordingClientNotifier(), TestSubTypeFiles.Catalog()),
-        TestSubTypeFiles.Catalog());
+        TestSubTypeFiles.Catalog(),
+        Mock.Of<AccountDao>());
 
     // The connection holds the account's session, and the account is in a solo group
     private LobbyServerProtocol Registered(long accountId)

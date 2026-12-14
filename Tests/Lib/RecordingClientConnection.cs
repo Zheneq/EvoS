@@ -74,7 +74,9 @@ public class RecordingClientConnection : IClientConnection
         AssignedGames.Add(game);
         GameAssignedHook?.Invoke(game);
     }
-    public void JoinGame(Game game) { }
+    // Called by JoinGame: a test can join the game through a game lifecycle module of its own, as the protocol does
+    public Action<Game>? JoinGameHook { get; set; }
+    public void JoinGame(Game game) => JoinGameHook?.Invoke(game);
     public bool LeaveGame(Game game)
     {
         LeftGames.Add(game);

@@ -25,12 +25,13 @@ public enum DisableFlags
 /// <summary>
 /// Per-player blocks, each set by a source (e.g. a tournament event) with a reason shown to the player. The lobby's
 /// handlers ask before a player queues, readies up, creates or joins a game, or changes their group (MatchmakingModule,
-/// GameLifecycleModule, GroupModule), and the queue status a player gets shows every game type as unavailable while
-/// they are blocked from games. MatchmakingManager keeps a group with a member blocked from games out of the queue,
-/// taking it out when the block is set (<see cref="GamesBlocked"/>). A player is blocked from something while any of
-/// their blocks covers it. Blocks are kept in memory only. By design, a game the player is already in is not affected:
-/// whoever sets the block handles that. Replays are not covered either: the client plays them without asking the lobby.
-/// The queue status is built from the sub type catalog's sub types and the game types the lobby config makes available.
+/// GameLifecycleModule, CustomGameModule, GroupModule), and the queue status a player gets shows every game type as
+/// unavailable while they are blocked from games. MatchmakingManager keeps a group with a member blocked from games out
+/// of the queue, taking it out when the block is set (<see cref="GamesBlocked"/>). A player is blocked from something
+/// while any of their blocks covers it. Blocks are kept in memory only. By design, a game the player is already in is
+/// not affected: whoever sets the block handles that. Replays are not covered either: the client plays them without
+/// asking the lobby. The queue status is built from the sub type catalog's sub types and the game types the lobby
+/// config makes available.
 /// </summary>
 public class GameTypeAvailabilityManager(IClientNotifier notifier, SubTypeCatalog subTypes)
 {

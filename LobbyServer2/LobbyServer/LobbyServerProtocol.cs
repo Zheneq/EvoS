@@ -193,7 +193,8 @@ namespace CentralServer.LobbyServer
             IQueuePenaltyManager queuePenalties,
             IClientNotifier notifier,
             GameTypeAvailabilityManager availability,
-            SubTypeCatalog subTypes)
+            SubTypeCatalog subTypes,
+            AccountDao accounts)
         {
             _sessionRegistry = sessionRegistry;
             _groupRegistry = groupRegistry;
@@ -202,15 +203,16 @@ namespace CentralServer.LobbyServer
             _matchmakingManager = matchmakingManager;
             _notifier = notifier;
             _matchmaking = new MatchmakingModule(this, _sessionRegistry, _groupRegistry, _matchmakingManager, queuePenalties, availability);
-            _gameLifecycle = new GameLifecycleModule(
+            CustomGameModule customGameModule = new CustomGameModule(
                 this,
                 _sessionRegistry,
                 _groupRegistry,
-                _gameRegistry,
                 _customGames,
                 _notifier,
                 availability,
-                subTypes);
+                subTypes,
+                accounts);
+            _gameLifecycle = new GameLifecycleModule(this, _gameRegistry, _customGames, customGameModule, availability);
 
             ILobbyModule[] modules = [
                 new LoginModule(this, _sessionRegistry, _groupRegistry, availability),
@@ -222,6 +224,7 @@ namespace CentralServer.LobbyServer
                 new FriendModule(this),
                 _matchmaking,
                 _gameLifecycle,
+                customGameModule,
                 new DraftModule(this),
                 new CharacterModule(this, _groupRegistry, _matchmaking, _gameLifecycle),
                 new AdminModule(this, _gameRegistry)
