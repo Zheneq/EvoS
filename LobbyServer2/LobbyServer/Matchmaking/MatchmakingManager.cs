@@ -238,7 +238,8 @@ namespace CentralServer.LobbyServer.Matchmaking
             }
             else
             {
-                _groups.Broadcast(group, new MatchmakingQueueAssignmentNotification { MatchmakingQueueInfo = null });
+                // Queued already. The ready reset takes the group out of the queue (UpdateGroupReadyState), which tells
+                // its players it left, so they are not told here: told twice, the stock client fails on the second.
                 _notifier.BroadcastRefreshGroup(group.Leader, true);
                 foreach (long member in group.Members)
                 {

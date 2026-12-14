@@ -309,9 +309,47 @@ behaviour now, in docs 03–07); git history keeps the entry.
   the groups are out of the queue and have lost their queue times; their members are told
   they left it (the cleared assignment, as for any removal), with no reason given. Fix:
   reserve the server first, or put the groups back with their queue times.
-- **A player who is kicked, leaves or accepts an invite while their group is queued is
-  not told the queue was left**: the cleared assignment goes to the group's current
-  members, and nothing is sent for a solo group that was disbanded.
+- **A group refused right after joining the queue is told it left without being told it
+  joined** (minor: it takes a race, and costs the stock client an error report). In
+  `AddGroupToQueue` the members' blocks are checked before the add (`RefuseBlockedGroup`)
+  and again after it (`IsBlockedFromMatch`). The second check is there for a block whose
+  unqueue ran before the add and found nothing to take out. Both checks read the same
+  state, and time only lets a block run out. So the second finds a block only when one is
+  stored between them on another thread: a queue penalty or a `Games` block, or a blocked
+  player joining the group. The group then leaves the queue before its players are told
+  it is queued. Either the add's own removal or, if it gets there first, the block's
+  unqueue takes it out. `NotifyGroupLeftQueue` then sends them the cleared assignment.
+  The stock client fails on a cleared assignment when it has no queue
+  (`ClientGameManager.HandleQueueAssignmentNotification` reads the old queue's game config
+  unchecked). The exception is caught and reported, and the queue state is right. Fix:
+  mark a queue entry once its players are told it is queued (under the removal lock, and
+  only while it is still queued), and tell only a marked entry's players that it left.
+  `AddGroupToQueue_MemberBlockedWhileAdded_LeavesQueueAndLeaderToldWhy` asserts the
+  message as it is now.
+- **A group taken out of the queue on another thread just after it is added can be left
+  queued on its clients** (minor: it takes a race). `AddGroupToQueue` tells the players
+  they are queued after the add (`GetQueuedMembers`, then the sends). A removal on another
+  thread in that window sends the cleared assignment through `NotifyGroupLeftQueue`. The
+  likely cases:
+  - two members ready up at once, and the add that fails resets the ready state, which
+    takes the group out;
+  - a member unreadies;
+  - a group change or a block's unqueue.
+
+  There are two outcomes:
+  - **The removal comes before `GetQueuedMembers`.** The add tells nobody, and the players
+    get only the cleared assignment: the stock client's error report, as in the entry
+    above. A join request is still answered with success, so the client also sets its
+    own in-queue flag (`AppState_GroupCharacterSelect.ForceJoinQueue`).
+  - **The removal comes after `GetQueuedMembers`, but its message goes out first.** The
+    players are told they left, then that they are queued. The client keeps the queue
+    state, which locks its game mode selection (`UICharacterScreen.RefreshBotSkillPanel`),
+    until it joins and leaves a queue or logs in again.
+
+  Fix: send each queue entry's two messages in order. One way is a lock of the entry's own,
+  taken to mark it as told and send the assignment, and again to send the cleared one only
+  to a marked entry; this covers the entry above too. That puts sends under a lock, with
+  the stall noted for the session lock above.
 - **A queued group's sub types are not filtered again when the sub types change** (minor).
   A group's mask is filtered when it is set (`FilterSubTypeMask`): a group of two or more
   loses the sub types with `NotAllowedForGroups` (every asymmetric one has it), and a group

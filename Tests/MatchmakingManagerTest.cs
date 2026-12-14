@@ -226,6 +226,23 @@ public class MatchmakingManagerTest : EvosTest
         Assert.Equal(new[] { A, B }, _notifier.FriendListUpdates.Order());
     }
 
+    // Two ready-ups at once, or a join request while queued. In the lobby, the ready reset takes the group out of the
+    // queue (MatchmakingModule.UpdateGroupReadyState), which tells its players it left: the add tells them nothing
+    // itself, or they would be told twice. The recording notifier resets nothing, so the group stays queued here.
+    [Fact]
+    public void AddGroupToQueue_AlreadyQueued_ReadyStateResetAndNobodyToldItLeft()
+    {
+        GroupInfo group = MakeGroup(A, B);
+        Assert.True(_matchmaking.AddGroupToQueue(group));
+        _notifier.ClearRecorded();
+
+        Assert.False(_matchmaking.AddGroupToQueue(group));
+
+        Assert.Empty(SentTo<MatchmakingQueueAssignmentNotification>(A));
+        Assert.Empty(SentTo<MatchmakingQueueAssignmentNotification>(B));
+        Assert.Equal(new[] { (A, true) }, _notifier.GroupRefreshes);
+    }
+
     // ---- RemoveGroupFromQueue ----
 
     [Fact]
