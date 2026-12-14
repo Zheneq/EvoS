@@ -99,7 +99,7 @@ namespace CentralServer.LobbyServer.Matchmaking
 
         public IEnumerable<long> GetRawQueuedGroups()
         {
-            return QueuedGroups.OrderBy(kv => kv.Value.QueueTime).Select(kv => kv.Key);
+            return QueuedGroups.ToArray().OrderBy(kv => kv.Value.QueueTime).Select(kv => kv.Key);
         }
         
         public IEnumerable<long> GetRawQueuedGroups(int subTypeIndex)

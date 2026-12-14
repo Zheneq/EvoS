@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
-using System.Linq;
 using CentralServer.LobbyServer.Utils;
 using EvoS.Framework;
 using log4net;
@@ -91,11 +90,11 @@ public class QueuePriorityManager(TimeProvider time) : IQueuePriorityManager
     private void PruneExpired()
     {
         DateTime now = UtcNow;
-        foreach (KeyValuePair<long, PriorityCredit> entry in Credits.ToList())
+        foreach (KeyValuePair<long, PriorityCredit> entry in Credits)
         {
             if (entry.Value.ExpiresAt <= now)
             {
-                Credits.TryRemove(entry.Key, out _);
+                Credits.TryRemove(entry);
             }
         }
     }
