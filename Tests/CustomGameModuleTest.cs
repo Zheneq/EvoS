@@ -328,6 +328,39 @@ public class CustomGameModuleTest(ITestOutputHelper output) : EvosTest(output)
         }
     }
 
+    // Only the owner changes a game's settings and teams: a player who joined it gets a failed response, and the game
+    // stays as it was
+    [Fact]
+    public void GameInfoUpdateRequest_NotOwner_FailsAndGameUnchanged()
+    {
+        using var scope = new ClientNotifierScope();
+        long owner = MakeAccount();
+        long accountId = MakeAccount();
+        Game game = CreateCustomGame(owner);
+        var (conn, registry) = MakeModules(accountId);
+        try
+        {
+            Assert.NotNull(_lobby.CustomGames.JoinGame(accountId, game.ProcessCode, false, out _));
+
+            registry.Dispatch(new GameInfoUpdateRequest
+            {
+                RequestId = 14,
+                GameInfo = game.GameInfo,
+                TeamInfo = new LobbyTeamInfo { TeamPlayerInfo = [] }
+            });
+
+            var response = Assert.IsType<GameInfoUpdateResponse>(Assert.Single(conn.Sent));
+            Assert.False(response.Success);
+            Assert.Equal(14, response.ResponseId);
+            Assert.Equal(Team.TeamA, TeamOf(game, owner));
+            Assert.Equal(Team.TeamA, TeamOf(game, accountId));
+        }
+        finally
+        {
+            _lobby.CustomGames.DeleteGame(owner);
+        }
+    }
+
     // Case 11: GameInvitationRequest from a custom game checks the invitee.
     [Fact]
     public void GameInvitationRequest_UnknownHandle_PlayerNotFound()

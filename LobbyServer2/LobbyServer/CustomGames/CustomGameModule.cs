@@ -154,6 +154,16 @@ public class CustomGameModule(
     private void HandleGameInfoUpdateRequest(GameInfoUpdateRequest gameInfoUpdateRequest)
     {
         Game game = customGames.GetMyGame(conn.AccountId);
+        if (game is null)
+        {
+            log.Warn($"{conn.Handle} attempted to update a custom game while not owning one in its lobby");
+            conn.Send(new GameInfoUpdateResponse
+            {
+                Success = false,
+                ResponseId = gameInfoUpdateRequest.RequestId,
+            });
+            return;
+        }
 
         if (game.GameSubType.Mods.Contains(GameSubType.SubTypeMods.RankedFreelancerSelection)) {
             List<LobbyPlayerInfo> hasControllingPlayerId = gameInfoUpdateRequest.TeamInfo.TeamPlayerInfo.FindAll(p => p.ControllingPlayerId != 0);
@@ -182,8 +192,8 @@ public class CustomGameModule(
         {
             Success = success,
             ResponseId = gameInfoUpdateRequest.RequestId,
-            GameInfo = game?.GameInfo,
-            TeamInfo = LobbyTeamInfo.FromServer(game?.TeamInfo, 0, new MatchmakingQueueConfig()),
+            GameInfo = game.GameInfo,
+            TeamInfo = LobbyTeamInfo.FromServer(game.TeamInfo, 0, new MatchmakingQueueConfig()),
         });
     }
 
