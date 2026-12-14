@@ -35,9 +35,11 @@ public class CharacterSelectionTest(ITestOutputHelper output) : EvosTest(output)
 
         public CharacterType Character => GetPlayerInfo(AccountId).CharacterType;
 
+        public string? LastError { get; private set; }
+
         public bool Select(CharacterType characterType, ReadyState? readyState = null)
         {
-            return UpdateCharacterInfo(
+            bool result = UpdateCharacterInfo(
                 AccountId,
                 new LobbyCharacterInfo { CharacterType = characterType },
                 new LobbyPlayerInfoUpdate
@@ -47,7 +49,10 @@ public class CharacterSelectionTest(ITestOutputHelper output) : EvosTest(output)
                         ? null
                         : new ContextualReadyState { ReadyState = readyState.Value, GameProcessCode = GameInfo.GameServerProcessCode },
                 },
-                false);
+                false,
+                out string errorMessage);
+            LastError = errorMessage;
+            return result;
         }
     }
 
@@ -80,6 +85,7 @@ public class CharacterSelectionTest(ITestOutputHelper output) : EvosTest(output)
 
         Assert.False(game.Select(characterType, ReadyState.Ready));
         Assert.Equal(CharacterType.Cleric, game.Character);
+        Assert.Equal($"Cannot ready up as {characterType}", game.LastError);
     }
 
     [Fact]
@@ -89,6 +95,7 @@ public class CharacterSelectionTest(ITestOutputHelper output) : EvosTest(output)
 
         Assert.True(game.Select(CharacterType.Archer, ReadyState.Ready));
         Assert.Equal(CharacterType.Archer, game.Character);
+        Assert.Null(game.LastError);
     }
 
     // A client that missed character select sends its stale selection while the game is being launched
@@ -103,5 +110,24 @@ public class CharacterSelectionTest(ITestOutputHelper output) : EvosTest(output)
 
         Assert.False(game.Select(CharacterType.PendingWillFill));
         Assert.Equal(CharacterType.Cleric, game.Character);
+        Assert.Equal($"Cannot change freelancer in {status}", game.LastError);
+    }
+
+    // A loadout change (no character switch) arriving after the loadout timer has run out
+    [Theory]
+    [InlineData(GameStatus.Launching)]
+    [InlineData(GameStatus.Launched)]
+    [InlineData(GameStatus.Started)]
+    public void AfterLoadoutSelecting_LoadoutChange_Rejected(GameStatus status)
+    {
+        TestGame game = new(status);
+
+        Assert.False(game.UpdateCharacterInfo(
+            game.AccountId,
+            new LobbyCharacterInfo { CharacterType = CharacterType.Cleric },
+            new LobbyPlayerInfoUpdate { CharacterCards = new CharacterCardInfo() },
+            true,
+            out string errorMessage));
+        Assert.Equal($"Cannot update character info in {status}", errorMessage);
     }
 }

@@ -167,12 +167,15 @@ public class CustomGame : Game
         long accountId,
         LobbyCharacterInfo characterInfo,
         LobbyPlayerInfoUpdate update,
-        bool isCharacterDataUpdate)
+        bool isCharacterDataUpdate,
+        out string errorMessage)
     {
+        errorMessage = null;
         LobbyServerPlayerInfo serverPlayerInfo = update.PlayerId == 0 ? GetPlayerInfo(accountId) : GetPlayerById(update.PlayerId);
         if (serverPlayerInfo is null)
         {
             log.Warn($"{accountId} attempted to update character info for player {update.PlayerId} not in the game");
+            errorMessage = $"Player {update.PlayerId} is not in the game";
             return false;
         }
         LobbyCharacterInfo serverCharacterInfo = serverPlayerInfo.CharacterInfo;
@@ -184,12 +187,14 @@ public class CustomGame : Game
         {
             log.Warn($"{accountId} attempted to switch from {serverCharacterInfo.CharacterType} " +
                      $"to {update.CharacterType} while in game");
+            errorMessage = $"Cannot change freelancer in {GameInfo.GameStatus}";
             return false;
         }
-        
+
         if (GameInfo.GameStatus >= GameStatus.Launching)
         {
             log.Warn($"{accountId} attempted to update character info while in game");
+            errorMessage = $"Cannot update character info in {GameInfo.GameStatus}";
             return false;
         }
 
@@ -203,6 +208,7 @@ public class CustomGame : Game
                 && !ValidateSelectedCharacter(accountId, characterType))
             {
                 log.Warn($"{accountId} attempted to ready up while in game using illegal character {characterType}");
+                errorMessage = $"Cannot ready up as {characterType}";
                 return false;
             }
 
@@ -217,7 +223,7 @@ public class CustomGame : Game
             else if (update.CharacterType.HasValue
                      || (isCharacterDataUpdate && serverPlayerInfo.AccountId == accountId))
             {
-                if (!SetSecondaryCharacter(accountId, update.PlayerId, characterInfo))
+                if (!SetSecondaryCharacter(accountId, update.PlayerId, characterInfo, out errorMessage))
                 {
                     return false;
                 }
@@ -375,12 +381,18 @@ public class CustomGame : Game
         return teamInfo;
     }
 
-    protected override bool SetSecondaryCharacter(long accountId, int playerId, LobbyCharacterInfo characterInfo)
+    protected override bool SetSecondaryCharacter(
+        long accountId,
+        int playerId,
+        LobbyCharacterInfo characterInfo,
+        out string errorMessage)
     {
+        errorMessage = null;
         LobbyServerPlayerInfo lobbyServerPlayerInfo = TeamInfo.TeamPlayerInfo.Find(p => p.PlayerId == playerId);
         if (lobbyServerPlayerInfo is null)
         {
             log.Error($"Failed to set secondary character: {playerId} not found");
+            errorMessage = $"Player {playerId} not found";
             return false;
         }
         // During setup the owner controls all slots. Once the game starts (draft, loadout),
@@ -391,6 +403,7 @@ public class CustomGame : Game
         if (!isAllowed)
         {
             log.Error($"Failed to set secondary character: {playerId} does not belong to {LobbyServerUtils.GetHandle(accountId)}");
+            errorMessage = $"Player {playerId} is not controlled by you";
             return false;
         }
         // TODO validate there is no duplicates/duplicates are allowed

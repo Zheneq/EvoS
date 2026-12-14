@@ -72,6 +72,7 @@ public class CharacterModule : ILobbyModule
             _conn.Send(new PlayerInfoUpdateResponse
             {
                 Success = false,
+                ErrorMessage = $"Cannot update player info for {CharacterType.None}",
                 ResponseId = request.RequestId
             });
             return;
@@ -95,11 +96,13 @@ public class CharacterModule : ILobbyModule
 
         if (_gameLifecycle.CurrentGame != null)
         {
-            if (!_gameLifecycle.CurrentGame.UpdateCharacterInfo(_conn.AccountId, characterInfo, update, characterDataUpdate))
+            if (!_gameLifecycle.CurrentGame.UpdateCharacterInfo(
+                    _conn.AccountId, characterInfo, update, characterDataUpdate, out string errorMessage))
             {
                 _conn.Send(new PlayerInfoUpdateResponse
                 {
                     Success = false,
+                    ErrorMessage = errorMessage,
                     ResponseId = request.RequestId
                 });
                 return;

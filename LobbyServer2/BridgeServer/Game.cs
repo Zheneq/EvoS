@@ -307,17 +307,24 @@ public abstract class Game : IDraftHost, IFinalizationHost
         }
     }
 
-    protected virtual bool SetSecondaryCharacter(long accountId, int playerId, LobbyCharacterInfo characterInfo)
+    protected virtual bool SetSecondaryCharacter(
+        long accountId,
+        int playerId,
+        LobbyCharacterInfo characterInfo,
+        out string errorMessage)
     {
+        errorMessage = null;
         LobbyServerPlayerInfo lobbyServerPlayerInfo = TeamInfo.TeamPlayerInfo.Find(p => p.PlayerId == playerId);
         if (lobbyServerPlayerInfo is null)
         {
             log.Error($"Failed to set secondary character: {playerId} not found");
+            errorMessage = $"Player {playerId} not found";
             return false;
         }
         if (lobbyServerPlayerInfo.AccountId != accountId)
         {
             log.Error($"Failed to set secondary character: {playerId} does not belong to {LobbyServerUtils.GetHandle(accountId)}");
+            errorMessage = $"Player {playerId} is not controlled by you";
             return false;
         }
         lobbyServerPlayerInfo.CharacterInfo = characterInfo;
@@ -951,12 +958,15 @@ public abstract class Game : IDraftHost, IFinalizationHost
     }
 
     // characterDataUpdate: the update changes character data (skin, cards, mods, etc.)
+    // errorMessage: reason for the client when the update is rejected
     public virtual bool UpdateCharacterInfo(
         long accountId,
         LobbyCharacterInfo characterInfo,
         LobbyPlayerInfoUpdate update,
-        bool isCharacterDataUpdate)
+        bool isCharacterDataUpdate,
+        out string errorMessage)
     {
+        errorMessage = null;
         LobbyServerPlayerInfo serverPlayerInfo = GetPlayerInfo(accountId);
         LobbyCharacterInfo serverCharacterInfo = serverPlayerInfo.CharacterInfo;
 
@@ -967,12 +977,14 @@ public abstract class Game : IDraftHost, IFinalizationHost
         {
             log.Warn($"{accountId} attempted to switch from {serverCharacterInfo.CharacterType} " +
                      $"to {update.CharacterType} while in game");
+            errorMessage = $"Cannot change freelancer in {GameInfo.GameStatus}";
             return false;
         }
 
         if (GameInfo.GameStatus >= GameStatus.Launching)
         {
             log.Warn($"{accountId} attempted to update character info while in game");
+            errorMessage = $"Cannot update character info in {GameInfo.GameStatus}";
             return false;
         }
 
@@ -986,6 +998,7 @@ public abstract class Game : IDraftHost, IFinalizationHost
                 && !ValidateSelectedCharacter(accountId, characterType))
             {
                 log.Warn($"{accountId} attempted to ready up while in game using illegal character {characterType}");
+                errorMessage = $"Cannot ready up as {characterType}";
                 return false;
             }
 
@@ -999,7 +1012,7 @@ public abstract class Game : IDraftHost, IFinalizationHost
             {
                 // Loadout updates do not specify the character, e.g. when editing
                 // another slot controlled by this account during multilancer draft
-                if (!SetSecondaryCharacter(accountId, update.PlayerId, characterInfo))
+                if (!SetSecondaryCharacter(accountId, update.PlayerId, characterInfo, out errorMessage))
                 {
                     return false;
                 }

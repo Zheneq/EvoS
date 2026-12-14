@@ -245,6 +245,7 @@ public class CharacterModuleTest : EvosTest
         Assert.Single(conn.Sent);
         var response = Assert.IsType<PlayerInfoUpdateResponse>(conn.Sent[0]);
         Assert.False(response.Success);
+        Assert.Equal("Cannot update player info for None", response.ErrorMessage);
         Assert.Equal(7, response.ResponseId);
         Assert.Empty(conn.GroupRefreshes);
 
