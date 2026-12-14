@@ -116,8 +116,9 @@ public sealed class TestLobby
     public GroupModule GroupModule(IClientConnection conn) => new(conn, Sessions, Groups, Games, Availability);
     public FriendModule FriendModule(IClientConnection conn) => new(conn);
     public MatchmakingModule MatchmakingModule(IClientConnection conn) => new(conn, Sessions, Groups, Matchmaking, Penalties, Availability);
-    public CustomGameModule CustomGameModule(IClientConnection conn) =>
-        new(conn, Sessions, Groups, CustomGames, Notifier, Availability, SubTypes, Accounts);
+    /// <summary>Over the lobby's group registry unless the test passes another.</summary>
+    public CustomGameModule CustomGameModule(IClientConnection conn, IGroupRegistry? groups = null) =>
+        new(conn, Sessions, groups ?? Groups, CustomGames, Notifier, Availability, SubTypes, Accounts);
 
     /// <summary>Builds the module's custom game module unless the test passes its own.</summary>
     public GameLifecycleModule GameLifecycleModule(IClientConnection conn, CustomGameModule? customGameModule = null) =>

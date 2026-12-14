@@ -54,7 +54,7 @@ public class CustomGameLeaveTest(ITestOutputHelper output) : EvosTest(output)
     {
         long owner = MakePlayer();
         Lobby.Groups.CreateGroup(owner);
-        CustomGame game = new(new FakeCustomGameHost(), owner, new LobbyGameConfig
+        CustomGame game = new(new FakeCustomGameHost(), owner, [owner], new LobbyGameConfig
         {
             TeamAPlayers = 1,
             TeamBPlayers = 1,

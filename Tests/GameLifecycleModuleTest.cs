@@ -185,6 +185,7 @@ public class GameLifecycleModuleTest : EvosTest
         _lobby.Groups.CreateGroup(owner);
         Game game = _lobby.CustomGames.CreateGame(
             owner,
+            [owner],
             new LobbyGameConfig
             {
                 TeamAPlayers = teamPlayers,

@@ -27,6 +27,7 @@ namespace CentralServer.LobbyServer.CustomGames
 
         public Game CreateGame(
             long accountId,
+            IReadOnlyList<long> members,
             LobbyGameConfig gameConfig,
             SubTypeSnapshot subTypes,
             out LocalizationPayload error)
@@ -44,7 +45,7 @@ namespace CentralServer.LobbyServer.CustomGames
                 }
                 try
                 {
-                    game = new CustomGame(this, accountId, gameConfig, subTypes);
+                    game = new CustomGame(this, accountId, members, gameConfig, subTypes);
                     _games.Add(accountId, game);
                     _gamesByCode.Add(game.ProcessCode, game);
                     if (!gameRegistry.RegisterGame(game.ProcessCode, game))

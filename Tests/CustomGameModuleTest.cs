@@ -2,11 +2,13 @@ using CentralServer.BridgeServer;
 using CentralServer.LobbyServer.CustomGames;
 using CentralServer.LobbyServer.GameLifecycle;
 using CentralServer.LobbyServer.Gamemode;
+using CentralServer.LobbyServer.Group;
 using EvoS.Framework.Constants.Enums;
 using EvoS.Framework.DataAccess;
 using EvoS.Framework.DataAccess.Daos;
 using EvoS.Framework.Network.NetworkMessages;
 using EvoS.Framework.Network.Static;
+using Moq;
 using Tests.Lib;
 using Xunit.Abstractions;
 
@@ -90,6 +92,7 @@ public class CustomGameModuleTest(ITestOutputHelper output) : EvosTest(output)
         _lobby.Groups.CreateGroup(owner);
         Game game = _lobby.CustomGames.CreateGame(
             owner,
+            [owner],
             new LobbyGameConfig
             {
                 TeamAPlayers = teamPlayers,
@@ -289,6 +292,55 @@ public class CustomGameModuleTest(ITestOutputHelper output) : EvosTest(output)
             Assert.Empty(conn.TextSystemMessages);
             Assert.Null(_lobby.CustomGames.GetMyGame(accountId));
             Assert.Null(conn.CurrentGame);
+        }
+        finally
+        {
+            _lobby.CustomGames.DeleteGame(accountId);
+        }
+    }
+
+    // A player who joins the creator's group while the game is being created has not been checked: they are neither on
+    // its team nor put in it
+    [Fact]
+    public void CreateGameRequest_PlayerJoinsGroupMeanwhile_GameOfCheckedMembersOnly()
+    {
+        using var scope = new ClientNotifierScope();
+        long accountId = MakeAccount();
+        long joiner = MakeAccount();
+        RecordingClientConnection conn = _lobby.LogIn(accountId);
+        List<Game> joined = [];
+        conn.JoinGameHook = joined.Add;
+        List<Game> joinerJoined = [];
+        _lobby.LogIn(joiner).JoinGameHook = joinerJoined.Add;
+        // The group as the creation finds it: the creator alone the first time, with the joiner every time after
+        GroupInfo alone = new(TestIds.Next());
+        alone.AddPlayer(accountId);
+        GroupInfo withJoiner = new(alone.GroupId);
+        withJoiner.AddPlayer(accountId);
+        withJoiner.AddPlayer(joiner);
+        int reads = 0;
+        Mock<IGroupRegistry> groups = new();
+        groups.Setup(g => g.GetPlayerGroup(accountId)).Returns(() => reads++ == 0 ? alone : withJoiner);
+        CustomGameModule module = _lobby.CustomGameModule(conn, groups.Object);
+        try
+        {
+            module.CreateGame(new CreateGameRequest
+            {
+                RequestId = 11,
+                GameConfig = new LobbyGameConfig
+                {
+                    GameType = GameType.Custom,
+                    TeamAPlayers = 4,
+                    TeamBPlayers = 4,
+                    SubTypes = [new GameSubType()]
+                }
+            });
+
+            Assert.True(Assert.Single(conn.Sent.OfType<CreateGameResponse>()).Success);
+            Game game = _lobby.CustomGames.GetMyGame(accountId);
+            Assert.Equal(new[] { accountId }, game.TeamInfo.TeamPlayerInfo.Select(p => p.AccountId));
+            Assert.Same(game, Assert.Single(joined));
+            Assert.Empty(joinerJoined);
         }
         finally
         {

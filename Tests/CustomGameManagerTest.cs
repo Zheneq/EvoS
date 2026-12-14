@@ -45,6 +45,7 @@ public class CustomGameManagerTest(ITestOutputHelper output) : EvosTest(output)
         _lobby.Groups.CreateGroup(owner);
         Game game = _lobby.CustomGames.CreateGame(
             owner,
+            [owner],
             new LobbyGameConfig
             {
                 TeamAPlayers = 1,
@@ -161,6 +162,7 @@ public class CustomGameManagerTest(ITestOutputHelper output) : EvosTest(output)
             Parallel.ForEach(owners, owner => Parallel.Invoke(
                 () => Assert.NotNull(_lobby.CustomGames.CreateGame(
                     owner,
+                    [owner],
                     new LobbyGameConfig { TeamAPlayers = 1, TeamBPlayers = 1, SubTypes = [new GameSubType()] },
                     subTypes,
                     out _)),

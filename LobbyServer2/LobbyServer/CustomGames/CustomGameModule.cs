@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Collections.Immutable;
 using CentralServer.BridgeServer;
 using CentralServer.LobbyServer.Gamemode;
 using CentralServer.LobbyServer.Group;
@@ -94,7 +95,9 @@ public class CustomGameModule(
         // already. Joining this one would take a player out of their game on the lobby's side while their client stays
         // in it: a match not launched yet would be cancelled with them as the dodger, and one in progress would lose
         // their chat. The stock client offers Custom whatever the members are doing.
-        foreach (long groupMember in groupRegistry.GetPlayerGroup(conn.AccountId).Members)
+        // Read once: the members checked are the ones on the team and in the game, however the group changes meanwhile.
+        ImmutableList<long> members = groupRegistry.GetPlayerGroup(conn.AccountId).Members;
+        foreach (long groupMember in members)
         {
             string memberDisableReason = availability.GetBlockReason(groupMember, DisableFlags.Games);
             if (memberDisableReason is not null)
@@ -127,6 +130,7 @@ public class CustomGameModule(
 
         Game game = customGames.CreateGame(
             conn.AccountId,
+            members,
             createGameRequest.GameConfig,
             subTypes.Get(GameType.Custom),
             out LocalizationPayload error);
@@ -141,8 +145,7 @@ public class CustomGameModule(
             });
             return;
         }
-        groupRegistry.GetPlayerGroup(conn.AccountId).Members
-            .ForEach(groupMember => sessionRegistry.GetClientConnection(groupMember)?.JoinGame(game));
+        members.ForEach(groupMember => sessionRegistry.GetClientConnection(groupMember)?.JoinGame(game));
         game.SendGameInfoNotifications();
         conn.Send(new CreateGameResponse
         {

@@ -1,13 +1,11 @@
 using CentralServer.LobbyServer.Gamemode;
 using System;
 using System.Collections.Generic;
-using System.Collections.Immutable;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using CentralServer.BridgeServer;
 using CentralServer.LobbyServer.Character;
-using CentralServer.LobbyServer.Group;
 using CentralServer.LobbyServer.Matchmaking;
 using CentralServer.LobbyServer.Session;
 using CentralServer.LobbyServer.Utils;
@@ -35,17 +33,21 @@ public class CustomGame : Game
     private readonly ICustomGameHost _host;
 
     // host: the manager that lists the game
+    // teamA: the owner's group
     // subTypes: the catalog's custom sub types, which have the settings of the game's sub type the client is not sent; the
     // client sends the sub type back with the game's config, and the game finds them by its name
-    public CustomGame(ICustomGameHost host, long accountId, LobbyGameConfig gameConfig, SubTypeSnapshot subTypes)
+    public CustomGame(
+        ICustomGameHost host,
+        long accountId,
+        IReadOnlyList<long> teamA,
+        LobbyGameConfig gameConfig,
+        SubTypeSnapshot subTypes)
         : base(FinalizationPolicy.Custom)
     {
         _host = host;
         Owner = accountId;
         SubTypeSnapshot = subTypes;
         // Name = $"CG-{LobbyServerUtils.GetHandle(accountId)}";
-        // Read once: the group may change while the game is being set up
-        ImmutableList<long> teamA = GroupManager.GetPlayerGroup(accountId).Members;
 
         LobbyGameInfo lobbyGameInfo = new LobbyGameInfo
         {
