@@ -6,6 +6,7 @@ using CentralServer.BridgeServer;
 using CentralServer.LobbyServer;
 using CentralServer.LobbyServer.Admin;
 using CentralServer.LobbyServer.Chat;
+using CentralServer.LobbyServer.CustomGames;
 using CentralServer.LobbyServer.Event;
 using CentralServer.LobbyServer.Gamemode;
 using CentralServer.LobbyServer.Group;
@@ -35,6 +36,7 @@ public static class LobbyServices
         services.AddSingleton<IQueuePriorityManager, QueuePriorityManager>();
         services.AddSingleton<IServerPool, ServerManager>();
         services.AddSingleton<IGameRegistry, GameManager>();
+        services.AddSingleton<CustomGameManager>();
         services.AddSingleton<IMatchmakingManager, MatchmakingManager>();
         services.AddSingleton<IClientNotifier, SessionManagerClientNotifier>();
         services.AddSingleton<GameTypeAvailabilityManager>();

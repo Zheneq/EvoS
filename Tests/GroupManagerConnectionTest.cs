@@ -34,6 +34,8 @@ public class GroupManagerConnectionTest : EvosTest, IAsyncLifetime
     private readonly FakeSessionRegistry _sessions = new();
     private readonly IClientNotifier _notifier;
     private readonly IGroupRegistry _groups;
+    // The connections' custom games and invites, which no other class sees
+    private readonly CustomGameManager _customGames = new(Mock.Of<IGameRegistry>());
     private readonly List<(RecordingWebSocket Socket, Task Running)> _openSockets = new();
 
     public GroupManagerConnectionTest(ITestOutputHelper output) : base(output)
@@ -65,6 +67,7 @@ public class GroupManagerConnectionTest : EvosTest, IAsyncLifetime
             _sessions,
             _groups,
             Mock.Of<IGameRegistry>(),
+            _customGames,
             Mock.Of<IMatchmakingManager>(),
             Mock.Of<IQueuePenaltyManager>(),
             _notifier,
@@ -296,13 +299,13 @@ public class GroupManagerConnectionTest : EvosTest, IAsyncLifetime
         LobbyLeaveRecordingGame game = new();
         oldConn.JoinGame(game);
         LobbyServerProtocol newConn = Connect(B);
-        CustomGameInvite invite = CustomGameManager.Invites.Create(A, B, game.ProcessCode, 1);
+        CustomGameInvite invite = _customGames.Invites.Create(A, B, game.ProcessCode, 1);
 
         Change(() => Close(oldConn));
 
         Assert.Same(newConn, _sessions.GetClientConnection(B));
         Assert.Equal(new[] { B }, game.LeftLobby);
-        Assert.Null(CustomGameManager.Invites.Take(invite.InviteId, B));
+        Assert.Null(_customGames.Invites.Take(invite.InviteId, B));
     }
 
     private sealed class LobbyLeaveRecordingGame : PvpGame

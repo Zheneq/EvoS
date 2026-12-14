@@ -12,19 +12,20 @@ using ILog = log4net.ILog;
 
 namespace CentralServer.LobbyServer.CustomGames
 {
-    public static class CustomGameManager
+    // The custom games in their lobby, before they start, which the custom game browser lists, and the invites to them
+    public class CustomGameManager(IGameRegistry gameRegistry) : ICustomGameHost
     {
         private static readonly ILog log = LogManager.GetLogger(typeof(CustomGameManager));
 
-        private static readonly Dictionary<long, CustomGame> Games = new Dictionary<long, CustomGame>();
-        private static readonly Dictionary<string, CustomGame> GamesByCode = new Dictionary<string, CustomGame>();
-        private static readonly Dictionary<long, IClientConnection> Subscribers = new Dictionary<long, IClientConnection>();
+        private readonly Dictionary<long, CustomGame> _games = new Dictionary<long, CustomGame>();
+        private readonly Dictionary<string, CustomGame> _gamesByCode = new Dictionary<string, CustomGame>();
+        private readonly Dictionary<long, IClientConnection> _subscribers = new Dictionary<long, IClientConnection>();
 
-        public static bool Enabled { get; set; } = true;
+        public bool Enabled { get; set; } = true;
 
-        public static CustomGameInvites Invites { get; } = new();
+        public CustomGameInvites Invites { get; } = new();
 
-        public static Game CreateGame(
+        public Game CreateGame(
             long accountId,
             LobbyGameConfig gameConfig,
             SubTypeSnapshot subTypes,
@@ -32,7 +33,7 @@ namespace CentralServer.LobbyServer.CustomGames
         {
             error = LocalizationPayload.Create("UnknownErrorTryAgain@Frontend");
             CustomGame game;
-            lock (Games)
+            lock (_games)
             {
                 DeleteGame(accountId);
                 if (!Enabled)
@@ -43,10 +44,10 @@ namespace CentralServer.LobbyServer.CustomGames
                 }
                 try
                 {
-                    game = new CustomGame(accountId, gameConfig, subTypes);
-                    Games.Add(accountId, game);
-                    GamesByCode.Add(game.ProcessCode, game);
-                    if (!GameManager.RegisterGame(game.ProcessCode, game))
+                    game = new CustomGame(this, accountId, gameConfig, subTypes);
+                    _games.Add(accountId, game);
+                    _gamesByCode.Add(game.ProcessCode, game);
+                    if (!gameRegistry.RegisterGame(game.ProcessCode, game))
                     {
                         log.Error("Failed to register a custom game");
                         return null;
@@ -63,13 +64,13 @@ namespace CentralServer.LobbyServer.CustomGames
             return game;
         }
 
-        public static void DeleteGame(long accountId)
+        public void DeleteGame(long accountId)
         {
-            lock (Games)
+            lock (_games)
             {
-                if (Games.Remove(accountId, out CustomGame oldGame))
+                if (_games.Remove(accountId, out CustomGame oldGame))
                 {
-                    GamesByCode.Remove(oldGame.ProcessCode);
+                    _gamesByCode.Remove(oldGame.ProcessCode);
                     Invites.RemoveForGame(oldGame.ProcessCode);
                     log.Info($"Removing {oldGame.ProcessCode}");
                     oldGame.Terminate();
@@ -78,57 +79,52 @@ namespace CentralServer.LobbyServer.CustomGames
             NotifyUpdate();
         }
 
-        private static CustomGame GetGame(string processCode)
+        private CustomGame GetGame(string processCode)
         {
             if (processCode is null)
             {
                 return null;
             }
-            GamesByCode.TryGetValue(processCode, out CustomGame game);
+            _gamesByCode.TryGetValue(processCode, out CustomGame game);
             return game;
         }
 
-        private static CustomGame GetGame(long accountId)
+        private CustomGame GetGame(long accountId)
         {
-            Games.TryGetValue(accountId, out CustomGame game);
+            _games.TryGetValue(accountId, out CustomGame game);
             return game;
         }
 
-        public static List<Game> GetGames()
+        public Game GetMyGame(long accountId)
         {
-            return Games.Values.Select(x => (Game)x).ToList();
-        }
-
-        public static Game GetMyGame(long accountId)
-        {
-            Games.TryGetValue(accountId, out CustomGame game);
+            _games.TryGetValue(accountId, out CustomGame game);
             return game;
         }
 
-        public static void Subscribe(IClientConnection client)
+        public void Subscribe(IClientConnection client)
         {
-            lock (Subscribers)
+            lock (_subscribers)
             {
-                Subscribers[client.AccountId] = client;
+                _subscribers[client.AccountId] = client;
                 client.Send(MakeNotification());
             }
         }
 
-        public static void Unsubscribe(IClientConnection client)
+        public void Unsubscribe(IClientConnection client)
         {
-            lock (Subscribers)
+            lock (_subscribers)
             {
-                Subscribers.Remove(client.AccountId);
+                _subscribers.Remove(client.AccountId);
             }
         }
 
-        public static void NotifyUpdate()
+        public void NotifyUpdate()
         {
             LobbyCustomGamesNotification notify = MakeNotification();
             List<long> toRemove = new List<long>();
-            lock (Subscribers)
+            lock (_subscribers)
             {
-                foreach ((long key, IClientConnection value) in Subscribers)
+                foreach ((long key, IClientConnection value) in _subscribers)
                 {
                     if (value is null || !value.IsConnected)
                     {
@@ -139,20 +135,20 @@ namespace CentralServer.LobbyServer.CustomGames
                         value.Send(notify);
                     }
                 }
-                
-                toRemove.ForEach(key => Subscribers.Remove(key));
+
+                toRemove.ForEach(key => _subscribers.Remove(key));
             }
         }
 
-        private static LobbyCustomGamesNotification MakeNotification()
+        private LobbyCustomGamesNotification MakeNotification()
         {
             return new LobbyCustomGamesNotification
             {
-                CustomGameInfos = Games.Values.Select(g => g.GameInfo).ToList()
+                CustomGameInfos = _games.Values.Select(g => g.GameInfo).ToList()
             };
         }
 
-        public static bool UpdateGameInfo(long accountId, LobbyGameInfo gameInfo, LobbyTeamInfo teamInfo)
+        public bool UpdateGameInfo(long accountId, LobbyGameInfo gameInfo, LobbyTeamInfo teamInfo)
         {
             CustomGame game = GetGame(accountId);
             if (game is null) return false;
@@ -169,7 +165,7 @@ namespace CentralServer.LobbyServer.CustomGames
             return true;
         }
 
-        public static bool BalanceTeams(long accountId, List<BalanceTeamSlot> slots)
+        public bool BalanceTeams(long accountId, List<BalanceTeamSlot> slots)
         {
             CustomGame game = GetGame(accountId);
             if (game is null) return false;
@@ -185,18 +181,18 @@ namespace CentralServer.LobbyServer.CustomGames
             return true;
         }
 
-        public static Game JoinGame(long accountId, string processCode, bool asSpectator, out LocalizationPayload localizedFailure)
+        public Game JoinGame(long accountId, string processCode, bool asSpectator, out LocalizationPayload localizedFailure)
         {
             return JoinGame(accountId, processCode, asSpectator, false, out localizedFailure);
         }
 
         // Invited players take a player slot, or a spectator slot if the teams are full
-        public static Game JoinGameAsInvitee(long accountId, string processCode, out LocalizationPayload localizedFailure)
+        public Game JoinGameAsInvitee(long accountId, string processCode, out LocalizationPayload localizedFailure)
         {
             return JoinGame(accountId, processCode, false, true, out localizedFailure);
         }
 
-        private static Game JoinGame(
+        private Game JoinGame(
             long accountId,
             string processCode,
             bool asSpectator,

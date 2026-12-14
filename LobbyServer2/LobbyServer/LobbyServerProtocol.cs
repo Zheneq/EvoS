@@ -50,6 +50,7 @@ namespace CentralServer.LobbyServer
         private readonly ISessionRegistry _sessionRegistry;
         private readonly IGroupRegistry _groupRegistry;
         private readonly IGameRegistry _gameRegistry;
+        private readonly CustomGameManager _customGames;
         private readonly IMatchmakingManager _matchmakingManager;
         private readonly IClientNotifier _notifier;
         private readonly MatchmakingModule _matchmaking;
@@ -187,6 +188,7 @@ namespace CentralServer.LobbyServer
             ISessionRegistry sessionRegistry,
             IGroupRegistry groupRegistry,
             IGameRegistry gameRegistry,
+            CustomGameManager customGames,
             IMatchmakingManager matchmakingManager,
             IQueuePenaltyManager queuePenalties,
             IClientNotifier notifier,
@@ -196,6 +198,7 @@ namespace CentralServer.LobbyServer
             _sessionRegistry = sessionRegistry;
             _groupRegistry = groupRegistry;
             _gameRegistry = gameRegistry;
+            _customGames = customGames;
             _matchmakingManager = matchmakingManager;
             _notifier = notifier;
             _matchmaking = new MatchmakingModule(this, _sessionRegistry, _groupRegistry, _matchmakingManager, queuePenalties, availability);
@@ -204,6 +207,7 @@ namespace CentralServer.LobbyServer
                 _sessionRegistry,
                 _groupRegistry,
                 _gameRegistry,
+                _customGames,
                 _notifier,
                 availability,
                 subTypes);
@@ -236,7 +240,7 @@ namespace CentralServer.LobbyServer
 
             CurrentGame?.OnPlayerDisconnectedFromLobby(AccountId);
             // A restarted client has no invite popups
-            CustomGameManager.Invites.RemoveForInvitee(AccountId);
+            _customGames.Invites.RemoveForInvitee(AccountId);
 
             // Ends the session, which takes the player out of their group, unless a newer connection holds it
             _sessionRegistry.OnPlayerDisconnect(this);

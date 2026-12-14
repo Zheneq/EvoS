@@ -5,6 +5,7 @@ using CentralServer.LobbyServer.Account;
 using CentralServer.LobbyServer.Admin;
 using CentralServer.LobbyServer.Character;
 using CentralServer.LobbyServer.Chat;
+using CentralServer.LobbyServer.CustomGames;
 using CentralServer.LobbyServer.Friend;
 using CentralServer.LobbyServer.GameLifecycle;
 using CentralServer.LobbyServer.Gamemode;
@@ -54,9 +55,16 @@ public sealed class TestLobby
     /// <summary>The repository's sub types, of this lobby only (<see cref="TestSubTypeFiles.Catalog"/>).</summary>
     public SubTypeCatalog SubTypes { get; } = TestSubTypeFiles.Catalog();
 
+    /// <summary>
+    /// The custom games and their invites, of this lobby only. It registers its games with the shared
+    /// <see cref="Games"/>.
+    /// </summary>
+    public CustomGameManager CustomGames { get; }
+
     public TestLobby()
     {
         Availability = new GameTypeAvailabilityManager(ClientNotifier.Ambient, SubTypes);
+        CustomGames = new CustomGameManager(Games);
     }
 
     public RecordingClientConnection Connect(long accountId, string? userName = null)
@@ -104,7 +112,7 @@ public sealed class TestLobby
     public FriendModule FriendModule(IClientConnection conn) => new(conn);
     public MatchmakingModule MatchmakingModule(IClientConnection conn) => new(conn, Sessions, Groups, Matchmaking, Penalties, Availability);
     public GameLifecycleModule GameLifecycleModule(IClientConnection conn) =>
-        new(conn, Sessions, Groups, Games, Notifier, Availability, SubTypes);
+        new(conn, Sessions, Groups, Games, CustomGames, Notifier, Availability, SubTypes);
     public DraftModule DraftModule(IClientConnection conn) => new(conn);
     public AdminModule AdminModule(IClientConnection conn) => new(conn, Games);
 
@@ -125,5 +133,5 @@ public sealed class TestLobby
     }
 
     public LobbyServerProtocol Protocol() =>
-        new(Sessions, Groups, Games, Matchmaking, Penalties, Notifier, Availability, SubTypes);
+        new(Sessions, Groups, Games, CustomGames, Matchmaking, Penalties, Notifier, Availability, SubTypes);
 }

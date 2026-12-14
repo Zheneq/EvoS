@@ -89,7 +89,7 @@ public class StartFlowTest(ITestOutputHelper output) : EvosTest(output)
         long owner = MakePlayer().AccountId;
         long other = MakePlayer().AccountId;
         Lobby.Groups.CreateGroup(owner);
-        CustomGame game = new(owner, new LobbyGameConfig
+        CustomGame game = new(new FakeCustomGameHost(), owner, new LobbyGameConfig
         {
             TeamAPlayers = 1,
             TeamBPlayers = 1,

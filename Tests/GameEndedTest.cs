@@ -128,7 +128,7 @@ public class GameEndedTest(ITestOutputHelper output) : EvosTest(output)
     {
         long owner = MakePlayer().AccountId;
         Lobby.Groups.CreateGroup(owner);
-        CustomGame game = new(owner, new LobbyGameConfig
+        CustomGame game = new(new FakeCustomGameHost(), owner, new LobbyGameConfig
         {
             TeamAPlayers = 1,
             TeamBPlayers = 1,

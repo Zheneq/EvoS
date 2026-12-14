@@ -31,11 +31,16 @@ public class CustomGame : Game
 
     // Guards taking a spectator who leaves a started game out of the roster
     private readonly Lock _rosterLock = new();
-    
+
+    private readonly ICustomGameHost _host;
+
+    // host: the manager that lists the game
     // subTypes: the catalog's custom sub types, which have the settings of the game's sub type the client is not sent; the
     // client sends the sub type back with the game's config, and the game finds them by its name
-    public CustomGame(long accountId, LobbyGameConfig gameConfig, SubTypeSnapshot subTypes) : base(FinalizationPolicy.Custom)
+    public CustomGame(ICustomGameHost host, long accountId, LobbyGameConfig gameConfig, SubTypeSnapshot subTypes)
+        : base(FinalizationPolicy.Custom)
     {
+        _host = host;
         Owner = accountId;
         SubTypeSnapshot = subTypes;
         // Name = $"CG-{LobbyServerUtils.GetHandle(accountId)}";
@@ -228,7 +233,7 @@ public class CustomGame : Game
     {
         TeamInfo = CreateBalancedTeamInfo(slots);
         SendGameInfoNotifications();
-        CustomGameManager.NotifyUpdate();
+        _host.NotifyUpdate();
     }
 
     // TODO slots are not used
@@ -443,7 +448,7 @@ public class CustomGame : Game
         ForceUnReady();
 
         SendGameInfoNotifications();
-        CustomGameManager.NotifyUpdate();
+        _host.NotifyUpdate();
     }
 
     public override void DisconnectPlayer(long accountId)
@@ -473,7 +478,7 @@ public class CustomGame : Game
             log.Info($"Owner Left Game kicking all players");
             DisperseCustomGame(GameResult.OwnerLeft, accountId);
 
-            CustomGameManager.DeleteGame(Owner);
+            _host.DeleteGame(Owner);
             Terminate();
 
             return;
@@ -488,9 +493,9 @@ public class CustomGame : Game
         else
         {
             // No players left remove server
-            CustomGameManager.DeleteGame(Owner);
+            _host.DeleteGame(Owner);
         }
-        CustomGameManager.NotifyUpdate();
+        _host.NotifyUpdate();
     }
 
     // Nobody can rejoin a game that hasn't launched, and the draft and the start flow go by the roster it started
@@ -566,7 +571,7 @@ public class CustomGame : Game
 
     private void StartCustomGame()
     {
-        if (!CustomGameManager.Enabled)
+        if (!_host.Enabled)
         {
             log.Info("Custom games are currently disabled");
             OnFailedToStart(LocalizationPayload.Create("DisabledByAdmin@Matchmaking"));
@@ -585,7 +590,7 @@ public class CustomGame : Game
         }
         
         // Remove custom game server
-        CustomGameManager.DeleteGame(Owner);
+        _host.DeleteGame(Owner);
 
         AssignServer(server);
         BuildGameInfoCustomGame(GameInfo);

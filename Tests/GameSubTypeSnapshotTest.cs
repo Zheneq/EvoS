@@ -50,7 +50,7 @@ public class GameSubTypeSnapshotTest(ITestOutputHelper output) : EvosTest(output
     {
         long owner = MakeAccount();
         Lobby.Groups.CreateGroup(owner);
-        return new CustomGame(owner, new LobbyGameConfig
+        return new CustomGame(new FakeCustomGameHost(), owner, new LobbyGameConfig
         {
             TeamAPlayers = 1,
             TeamBPlayers = 1,

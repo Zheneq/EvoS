@@ -273,7 +273,7 @@ public class GameLifecycleModuleTest : EvosTest
     private Game CreateCustomGame(long owner, int teamPlayers = 4, int spectators = 0)
     {
         _lobby.Groups.CreateGroup(owner);
-        Game game = CustomGameManager.CreateGame(
+        Game game = _lobby.CustomGames.CreateGame(
             owner,
             new LobbyGameConfig
             {
@@ -404,7 +404,7 @@ public class GameLifecycleModuleTest : EvosTest
         }
         finally
         {
-            CustomGameManager.DeleteGame(accountId);
+            _lobby.CustomGames.DeleteGame(accountId);
         }
     }
 
@@ -437,12 +437,12 @@ public class GameLifecycleModuleTest : EvosTest
             Assert.False(response.Success);
             AssertLocalization(response.LocalizedFailure, "GameModeUnavailable", "Global");
             Assert.Equal([$"Test#{member} cannot join matches due to a tournament match."], conn.TextSystemMessages);
-            Assert.Null(CustomGameManager.GetMyGame(accountId));
+            Assert.Null(_lobby.CustomGames.GetMyGame(accountId));
             Assert.Null(module.CurrentGame);
         }
         finally
         {
-            CustomGameManager.DeleteGame(accountId);
+            _lobby.CustomGames.DeleteGame(accountId);
         }
     }
 
@@ -476,12 +476,12 @@ public class GameLifecycleModuleTest : EvosTest
             AssertLocalization(response.LocalizedFailure, "OtherPlayerInGame", "Invite");
             Assert.False(response.AllowRetry);
             Assert.Empty(conn.TextSystemMessages);
-            Assert.Null(CustomGameManager.GetMyGame(accountId));
+            Assert.Null(_lobby.CustomGames.GetMyGame(accountId));
             Assert.Null(module.CurrentGame);
         }
         finally
         {
-            CustomGameManager.DeleteGame(accountId);
+            _lobby.CustomGames.DeleteGame(accountId);
         }
     }
 
@@ -513,7 +513,7 @@ public class GameLifecycleModuleTest : EvosTest
         }
         finally
         {
-            CustomGameManager.DeleteGame(owner);
+            _lobby.CustomGames.DeleteGame(owner);
         }
     }
 
@@ -534,7 +534,7 @@ public class GameLifecycleModuleTest : EvosTest
         }
         finally
         {
-            CustomGameManager.DeleteGame(accountId);
+            _lobby.CustomGames.DeleteGame(accountId);
         }
     }
 
@@ -555,7 +555,7 @@ public class GameLifecycleModuleTest : EvosTest
         }
         finally
         {
-            CustomGameManager.DeleteGame(accountId);
+            _lobby.CustomGames.DeleteGame(accountId);
         }
     }
 
@@ -577,7 +577,7 @@ public class GameLifecycleModuleTest : EvosTest
         }
         finally
         {
-            CustomGameManager.DeleteGame(accountId);
+            _lobby.CustomGames.DeleteGame(accountId);
         }
     }
 
@@ -598,7 +598,7 @@ public class GameLifecycleModuleTest : EvosTest
         }
         finally
         {
-            CustomGameManager.DeleteGame(accountId);
+            _lobby.CustomGames.DeleteGame(accountId);
         }
     }
 
@@ -618,11 +618,11 @@ public class GameLifecycleModuleTest : EvosTest
             Assert.True(response.Success);
             Assert.Null(response.LocalizedFailure);
             // no pending invite, otherwise this would fail
-            Assert.NotNull(CustomGameManager.Invites.Create(accountId, inviteeAccountId, game.ProcessCode, 0));
+            Assert.NotNull(_lobby.CustomGames.Invites.Create(accountId, inviteeAccountId, game.ProcessCode, 0));
         }
         finally
         {
-            CustomGameManager.DeleteGame(accountId);
+            _lobby.CustomGames.DeleteGame(accountId);
         }
     }
 
@@ -633,17 +633,17 @@ public class GameLifecycleModuleTest : EvosTest
         using var scope = new ClientNotifierScope();
         long accountId = MakeAccount();
         var (module, _) = MakeModule(accountId);
-        CustomGameInvite invite = CustomGameManager.Invites.Create(TestIds.Next(), accountId, "CustomGame-other", 1);
+        CustomGameInvite invite = _lobby.CustomGames.Invites.Create(TestIds.Next(), accountId, "CustomGame-other", 1);
         Assert.NotNull(invite);
 
         JoinNewCustomGame(module, accountId);
         try
         {
-            Assert.Null(CustomGameManager.Invites.Take(invite.InviteId, accountId));
+            Assert.Null(_lobby.CustomGames.Invites.Take(invite.InviteId, accountId));
         }
         finally
         {
-            CustomGameManager.DeleteGame(accountId);
+            _lobby.CustomGames.DeleteGame(accountId);
         }
     }
 
@@ -658,7 +658,7 @@ public class GameLifecycleModuleTest : EvosTest
         Game game = CreateCustomGame(owner);
         try
         {
-            CustomGameInvite invite = CustomGameManager.Invites.Create(owner, accountId, game.ProcessCode, 5);
+            CustomGameInvite invite = _lobby.CustomGames.Invites.Create(owner, accountId, game.ProcessCode, 5);
 
             RespondToInvite(registry, invite, true);
 
@@ -670,7 +670,7 @@ public class GameLifecycleModuleTest : EvosTest
         }
         finally
         {
-            CustomGameManager.DeleteGame(owner);
+            _lobby.CustomGames.DeleteGame(owner);
         }
     }
 
@@ -684,8 +684,8 @@ public class GameLifecycleModuleTest : EvosTest
         Game game = CreateCustomGame(owner, teamPlayers: 1, spectators: 1);
         try
         {
-            Assert.NotNull(CustomGameManager.JoinGame(MakeAccount(), game.ProcessCode, false, out _));
-            CustomGameInvite invite = CustomGameManager.Invites.Create(owner, accountId, game.ProcessCode, 5);
+            Assert.NotNull(_lobby.CustomGames.JoinGame(MakeAccount(), game.ProcessCode, false, out _));
+            CustomGameInvite invite = _lobby.CustomGames.Invites.Create(owner, accountId, game.ProcessCode, 5);
 
             RespondToInvite(registry, invite, true);
 
@@ -694,7 +694,7 @@ public class GameLifecycleModuleTest : EvosTest
         }
         finally
         {
-            CustomGameManager.DeleteGame(owner);
+            _lobby.CustomGames.DeleteGame(owner);
         }
     }
 
@@ -708,8 +708,8 @@ public class GameLifecycleModuleTest : EvosTest
         Game game = CreateCustomGame(owner, teamPlayers: 1);
         try
         {
-            Assert.NotNull(CustomGameManager.JoinGame(MakeAccount(), game.ProcessCode, false, out _));
-            CustomGameInvite invite = CustomGameManager.Invites.Create(owner, accountId, game.ProcessCode, 5);
+            Assert.NotNull(_lobby.CustomGames.JoinGame(MakeAccount(), game.ProcessCode, false, out _));
+            CustomGameInvite invite = _lobby.CustomGames.Invites.Create(owner, accountId, game.ProcessCode, 5);
 
             RespondToInvite(registry, invite, true);
 
@@ -721,7 +721,7 @@ public class GameLifecycleModuleTest : EvosTest
         }
         finally
         {
-            CustomGameManager.DeleteGame(owner);
+            _lobby.CustomGames.DeleteGame(owner);
         }
     }
 
@@ -735,7 +735,7 @@ public class GameLifecycleModuleTest : EvosTest
         Game game = CreateCustomGame(owner);
         try
         {
-            CustomGameInvite invite = CustomGameManager.Invites.Create(owner, accountId, game.ProcessCode, 5);
+            CustomGameInvite invite = _lobby.CustomGames.Invites.Create(owner, accountId, game.ProcessCode, 5);
 
             RespondToInvite(registry, invite, false);
 
@@ -744,11 +744,11 @@ public class GameLifecycleModuleTest : EvosTest
             var (inviter, message) = Assert.Single(scope.Notifier.SystemMessages);
             Assert.Equal(owner, inviter);
             AssertLocalization(message, "OtherPlayerRejectedInvite", "Invite");
-            Assert.Null(CustomGameManager.Invites.Take(invite.InviteId, accountId));
+            Assert.Null(_lobby.CustomGames.Invites.Take(invite.InviteId, accountId));
         }
         finally
         {
-            CustomGameManager.DeleteGame(owner);
+            _lobby.CustomGames.DeleteGame(owner);
         }
     }
 
@@ -762,7 +762,7 @@ public class GameLifecycleModuleTest : EvosTest
         Game game = CreateCustomGame(owner);
         try
         {
-            CustomGameInvite invite = CustomGameManager.Invites.Create(owner, accountId, game.ProcessCode, 5);
+            CustomGameInvite invite = _lobby.CustomGames.Invites.Create(owner, accountId, game.ProcessCode, 5);
 
             registry.Dispatch(new GameInviteConfirmationResponse
             {
@@ -778,7 +778,7 @@ public class GameLifecycleModuleTest : EvosTest
         }
         finally
         {
-            CustomGameManager.DeleteGame(owner);
+            _lobby.CustomGames.DeleteGame(owner);
         }
     }
 
@@ -793,7 +793,7 @@ public class GameLifecycleModuleTest : EvosTest
         Game game = CreateCustomGame(owner);
         try
         {
-            CustomGameInvite invite = CustomGameManager.Invites.Create(owner, accountId, game.ProcessCode, 5);
+            CustomGameInvite invite = _lobby.CustomGames.Invites.Create(owner, accountId, game.ProcessCode, 5);
 
             RespondToInvite(registry, invite, true);
 
@@ -806,7 +806,7 @@ public class GameLifecycleModuleTest : EvosTest
         }
         finally
         {
-            CustomGameManager.DeleteGame(owner);
+            _lobby.CustomGames.DeleteGame(owner);
         }
     }
 
@@ -821,7 +821,7 @@ public class GameLifecycleModuleTest : EvosTest
         Game game = CreateCustomGame(owner);
         try
         {
-            CustomGameInvite invite = CustomGameManager.Invites.Create(owner, accountId, game.ProcessCode, 5);
+            CustomGameInvite invite = _lobby.CustomGames.Invites.Create(owner, accountId, game.ProcessCode, 5);
             _lobby.Availability.Block(accountId, "event", "a tournament match", DisableFlags.Games);
 
             RespondToInvite(registry, invite, true);
@@ -836,7 +836,7 @@ public class GameLifecycleModuleTest : EvosTest
         }
         finally
         {
-            CustomGameManager.DeleteGame(owner);
+            _lobby.CustomGames.DeleteGame(owner);
         }
     }
 
@@ -851,7 +851,7 @@ public class GameLifecycleModuleTest : EvosTest
         Game game = CreateCustomGame(owner);
         try
         {
-            CustomGameInvite invite = CustomGameManager.Invites.Create(owner, accountId, game.ProcessCode, 5);
+            CustomGameInvite invite = _lobby.CustomGames.Invites.Create(owner, accountId, game.ProcessCode, 5);
             JoinNewCustomGame(module, accountId);
 
             RespondToInvite(registry, invite, true);
@@ -862,8 +862,8 @@ public class GameLifecycleModuleTest : EvosTest
         }
         finally
         {
-            CustomGameManager.DeleteGame(owner);
-            CustomGameManager.DeleteGame(accountId);
+            _lobby.CustomGames.DeleteGame(owner);
+            _lobby.CustomGames.DeleteGame(accountId);
         }
     }
 }

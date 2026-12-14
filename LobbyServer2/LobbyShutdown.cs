@@ -37,17 +37,23 @@ public class LobbyShutdown : ILobbyShutdown
     private readonly ISessionRegistry _sessions;
     private readonly IGameRegistry _games;
     private readonly IMatchmakingManager _matchmaking;
+    private readonly CustomGameManager _customGames;
     private readonly Lock _lock = new();
 
     private Action _stopDirectoryServer = () => { };
     private Action _stopApp = () => { };
     private volatile PendingShutdownType _pending;
 
-    public LobbyShutdown(ISessionRegistry sessions, IGameRegistry games, IMatchmakingManager matchmaking)
+    public LobbyShutdown(
+        ISessionRegistry sessions,
+        IGameRegistry games,
+        IMatchmakingManager matchmaking,
+        CustomGameManager customGames)
     {
         _sessions = sessions;
         _games = games;
         _matchmaking = matchmaking;
+        _customGames = customGames;
         _sessions.OnSessionEnded += OnSessionEnded;
         _games.OnGameUnregistered += OnGameUnregistered;
     }
@@ -90,7 +96,7 @@ public class LobbyShutdown : ILobbyShutdown
                 if (previous == PendingShutdownType.WaitForGamesToEnd)
                 {
                     _matchmaking.Enabled = true;
-                    CustomGameManager.Enabled = true;
+                    _customGames.Enabled = true;
                 }
 
                 break;
@@ -98,7 +104,7 @@ public class LobbyShutdown : ILobbyShutdown
             case PendingShutdownType.WaitForGamesToEnd:
                 // Paused before the check, so that no game starts through matchmaking in between
                 _matchmaking.Enabled = false;
-                CustomGameManager.Enabled = false;
+                _customGames.Enabled = false;
                 StopIfStill(type, NoGameRunning);
                 break;
             case PendingShutdownType.WaitForPlayersToLeave:

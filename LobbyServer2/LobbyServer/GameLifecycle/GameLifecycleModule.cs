@@ -24,6 +24,7 @@ public class GameLifecycleModule : ILobbyModule
     private readonly ISessionRegistry _sessionRegistry;
     private readonly IGroupRegistry _groupRegistry;
     private readonly IGameRegistry _gameRegistry;
+    private readonly CustomGameManager _customGames;
     private readonly IClientNotifier _notifier;
     private readonly GameTypeAvailabilityManager _availability;
     private readonly SubTypeCatalog _subTypes;
@@ -55,6 +56,7 @@ public class GameLifecycleModule : ILobbyModule
         ISessionRegistry sessionRegistry,
         IGroupRegistry groupRegistry,
         IGameRegistry gameRegistry,
+        CustomGameManager customGames,
         IClientNotifier notifier,
         GameTypeAvailabilityManager availability,
         SubTypeCatalog subTypes)
@@ -63,6 +65,7 @@ public class GameLifecycleModule : ILobbyModule
         _sessionRegistry = sessionRegistry;
         _groupRegistry = groupRegistry;
         _gameRegistry = gameRegistry;
+        _customGames = customGames;
         _notifier = notifier;
         _availability = availability;
         _subTypes = subTypes;
@@ -93,7 +96,7 @@ public class GameLifecycleModule : ILobbyModule
         Game prevServer = CurrentGame;
         CurrentGame = game;
         // Players in a game can't accept invites, and the client closes invite popups when a match loads
-        CustomGameManager.Invites.RemoveForInvitee(_conn.AccountId);
+        _customGames.Invites.RemoveForInvitee(_conn.AccountId);
         log.Info($"{LobbyServerUtils.GetHandle(_conn.AccountId)} joined {game?.ProcessCode} (was in {prevServer?.ProcessCode ?? "lobby"})");
     }
 
@@ -144,7 +147,7 @@ public class GameLifecycleModule : ILobbyModule
             return;
         }
 
-        Game game = CustomGameManager.JoinGame(
+        Game game = _customGames.JoinGame(
             _conn.AccountId,
             joinGameRequest.GameServerProcessCode,
             joinGameRequest.AsSpectator,
@@ -245,7 +248,7 @@ public class GameLifecycleModule : ILobbyModule
             }
         }
 
-        Game game = CustomGameManager.CreateGame(
+        Game game = _customGames.CreateGame(
             _conn.AccountId,
             createGameRequest.GameConfig,
             _subTypes.Get(GameType.Custom),
@@ -309,12 +312,12 @@ public class GameLifecycleModule : ILobbyModule
 
     private void HandleGameInfoUpdateRequest(GameInfoUpdateRequest gameInfoUpdateRequest)
     {
-        Game game = CustomGameManager.GetMyGame(_conn.AccountId);
+        Game game = _customGames.GetMyGame(_conn.AccountId);
 
         if (game.GameSubType.Mods.Contains(GameSubType.SubTypeMods.RankedFreelancerSelection)) {
             List<LobbyPlayerInfo> hasControllingPlayerId = gameInfoUpdateRequest.TeamInfo.TeamPlayerInfo.FindAll(p => p.ControllingPlayerId != 0);
             if (hasControllingPlayerId.Count > 0) {
-                bool success1 = CustomGameManager.BalanceTeams(_conn.AccountId, new List<BalanceTeamSlot>());
+                bool success1 = _customGames.BalanceTeams(_conn.AccountId, new List<BalanceTeamSlot>());
                 _conn.Send(new BalancedTeamResponse
                 {
                     Success = success1,
@@ -332,7 +335,7 @@ public class GameLifecycleModule : ILobbyModule
             }
         }
 
-        bool success = CustomGameManager.UpdateGameInfo(_conn.AccountId, gameInfoUpdateRequest.GameInfo, gameInfoUpdateRequest.TeamInfo);
+        bool success = _customGames.UpdateGameInfo(_conn.AccountId, gameInfoUpdateRequest.GameInfo, gameInfoUpdateRequest.TeamInfo);
 
         _conn.Send(new GameInfoUpdateResponse
         {
@@ -345,7 +348,7 @@ public class GameLifecycleModule : ILobbyModule
 
     private void HandleBalancedTeamRequest(BalancedTeamRequest request)
     {
-        bool success = CustomGameManager.BalanceTeams(_conn.AccountId, request.Slots);
+        bool success = _customGames.BalanceTeams(_conn.AccountId, request.Slots);
         _conn.Send(new BalancedTeamResponse
         {
             Success = success,
@@ -487,7 +490,7 @@ public class GameLifecycleModule : ILobbyModule
             return;
         }
 
-        CustomGameInvite invite = CustomGameManager.Invites.Create(
+        CustomGameInvite invite = _customGames.Invites.Create(
             _conn.AccountId, inviteeAccountId, game.ProcessCode, request.RequestId);
         if (invite is null)
         {
@@ -524,7 +527,7 @@ public class GameLifecycleModule : ILobbyModule
 
     private void HandleGameInviteConfirmationResponse(GameInviteConfirmationResponse response)
     {
-        CustomGameInvite invite = CustomGameManager.Invites.Take(response.ResponseId, _conn.AccountId);
+        CustomGameInvite invite = _customGames.Invites.Take(response.ResponseId, _conn.AccountId);
         if (invite is null)
         {
             log.Info($"{_conn.Handle} responded to unknown game invite {response.ResponseId} "
@@ -596,7 +599,7 @@ public class GameLifecycleModule : ILobbyModule
         }
 
         _conn.ResetReadyState();
-        Game game = CustomGameManager.JoinGameAsInvitee(_conn.AccountId, invite.ProcessCode, out LocalizationPayload failure);
+        Game game = _customGames.JoinGameAsInvitee(_conn.AccountId, invite.ProcessCode, out LocalizationPayload failure);
         if (game is null)
         {
             log.Info($"{_conn.Handle} accepted game invite {invite.InviteId} to {invite.ProcessCode} from {inviterHandle} "
@@ -735,11 +738,11 @@ public class GameLifecycleModule : ILobbyModule
 
     private void HandleSubscribeToCustomGamesRequest(SubscribeToCustomGamesRequest request)
     {
-        CustomGameManager.Subscribe(_conn);
+        _customGames.Subscribe(_conn);
     }
 
     private void HandleUnsubscribeFromCustomGamesRequest(UnsubscribeFromCustomGamesRequest request)
     {
-        CustomGameManager.Unsubscribe(_conn);
+        _customGames.Unsubscribe(_conn);
     }
 }

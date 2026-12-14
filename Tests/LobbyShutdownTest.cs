@@ -12,14 +12,11 @@ namespace Tests;
 
 /// <summary>
 /// Tests for <see cref="LobbyShutdown"/>, each on an instance of its own over a <see cref="FakeSessionRegistry"/>, a
-/// Moq game registry (the test lists its games and raises <see cref="IGameRegistry.OnGameUnregistered"/>) and a Moq
-/// matchmaking manager, with host callbacks that record the steps of a stop. A test can hold back the stop that
-/// <see cref="LobbyShutdown"/> queues for the thread pool, and run it when it chooses.
-/// Joined to [Collection("ClientNotifierSeam")] because it switches the process-wide
-/// <see cref="CustomGameManager.Enabled"/>, which the classes there that create custom games read.
+/// Moq game registry (the test lists its games and raises <see cref="IGameRegistry.OnGameUnregistered"/>), a Moq
+/// matchmaking manager and a custom game manager, with host callbacks that record the steps of a stop. A test can hold
+/// back the stop that <see cref="LobbyShutdown"/> queues for the thread pool, and run it when it chooses.
 /// </summary>
-[Collection("ClientNotifierSeam")]
-public class LobbyShutdownTest : EvosTest, IDisposable
+public class LobbyShutdownTest : EvosTest
 {
     private static readonly string[] OneStop =
         ["directory server", "games", "app, after 1 shutdown notification(s)"];
@@ -27,6 +24,7 @@ public class LobbyShutdownTest : EvosTest, IDisposable
     private readonly FakeSessionRegistry _sessions = new();
     private readonly Mock<IGameRegistry> _games = new();
     private readonly Mock<IMatchmakingManager> _matchmaking = new();
+    private readonly CustomGameManager _customGames;
     private readonly List<Game> _listedGames = [];
     private readonly List<string> _stops = [];
     private readonly List<Action> _queuedWork = [];
@@ -38,7 +36,8 @@ public class LobbyShutdownTest : EvosTest, IDisposable
         _games.Setup(games => games.GetGames()).Returns(() => _listedGames.ToList());
         _games.Setup(games => games.StopAllGames()).Callback(() => _stops.Add("games"));
         _matchmaking.SetupProperty(matchmaking => matchmaking.Enabled, true);
-        _shutdown = new LobbyShutdown(_sessions, _games.Object, _matchmaking.Object);
+        _customGames = new CustomGameManager(_games.Object);
+        _shutdown = new LobbyShutdown(_sessions, _games.Object, _matchmaking.Object, _customGames);
         _shutdown.SetHost(
             () => _stops.Add("directory server"),
             () =>
@@ -48,12 +47,6 @@ public class LobbyShutdownTest : EvosTest, IDisposable
             });
     }
 
-    public new void Dispose()
-    {
-        CustomGameManager.Enabled = true;
-        base.Dispose();
-    }
-
     [Fact]
     public void WaitForGamesToEnd_PausesMatchmakingAndCustomGames_UntilCalledOff()
     {
@@ -61,11 +54,11 @@ public class LobbyShutdownTest : EvosTest, IDisposable
 
         _shutdown.Request(PendingShutdownType.WaitForGamesToEnd);
         Assert.False(_matchmaking.Object.Enabled);
-        Assert.False(CustomGameManager.Enabled);
+        Assert.False(_customGames.Enabled);
 
         _shutdown.Request(PendingShutdownType.None);
         Assert.True(_matchmaking.Object.Enabled);
-        Assert.True(CustomGameManager.Enabled);
+        Assert.True(_customGames.Enabled);
         Assert.Empty(_stops);
     }
 
@@ -225,7 +218,7 @@ public class LobbyShutdownTest : EvosTest, IDisposable
         bool? pausedWhenChecked = null;
         _games.Setup(games => games.GetGames()).Returns(() =>
         {
-            pausedWhenChecked ??= !_matchmaking.Object.Enabled && !CustomGameManager.Enabled;
+            pausedWhenChecked ??= !_matchmaking.Object.Enabled && !_customGames.Enabled;
             return _listedGames.ToList();
         });
 

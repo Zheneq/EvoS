@@ -1,5 +1,6 @@
 using CentralServer.BridgeServer;
 using CentralServer.LobbyServer;
+using CentralServer.LobbyServer.CustomGames;
 using CentralServer.LobbyServer.Gamemode;
 using CentralServer.LobbyServer.Group;
 using CentralServer.LobbyServer.Matchmaking;
@@ -35,6 +36,7 @@ public class LobbyServerProtocolSessionGuardTest : EvosTest
         _sessions.Object,
         _groups,
         Mock.Of<IGameRegistry>(),
+        new CustomGameManager(Mock.Of<IGameRegistry>()),
         _matchmaking.Object,
         Mock.Of<IQueuePenaltyManager>(),
         new RecordingClientNotifier(),

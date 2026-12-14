@@ -37,14 +37,14 @@ namespace CentralServer.ApiServer
             public bool Paused { get; set; }
         }
 
-        public static IResult PauseQueue([FromBody] PauseQueueModel data, ClaimsPrincipal user)
+        public static IResult PauseQueue([FromBody] PauseQueueModel data, ClaimsPrincipal user, CustomGameManager customGames)
         {
             if (!ValidateAdmin(user, out IResult error, out long adminAccountId, out string adminHandle))
             {
                 return error;
             }
             MatchmakingManager.Enabled = !data.Paused;
-            CustomGameManager.Enabled = !data.Paused;
+            customGames.Enabled = !data.Paused;
             OnAdminPauseQueue(adminAccountId, data);
             return Results.Ok();
         }

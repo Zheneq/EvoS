@@ -43,7 +43,7 @@ public class CustomGameManagerTest(ITestOutputHelper output) : EvosTest(output)
     private Game CreateGame(long owner)
     {
         _lobby.Groups.CreateGroup(owner);
-        Game game = CustomGameManager.CreateGame(
+        Game game = _lobby.CustomGames.CreateGame(
             owner,
             new LobbyGameConfig
             {
@@ -71,22 +71,22 @@ public class CustomGameManagerTest(ITestOutputHelper output) : EvosTest(output)
         Game game = CreateGame(owner);
         try
         {
-            Assert.Same(game, CustomGameManager.JoinGameAsInvitee(player, game.ProcessCode, out LocalizationPayload failure));
+            Assert.Same(game, _lobby.CustomGames.JoinGameAsInvitee(player, game.ProcessCode, out LocalizationPayload failure));
             Assert.Null(failure);
             Assert.Equal(Team.TeamB, TeamOf(game, player));
 
-            Assert.Same(game, CustomGameManager.JoinGameAsInvitee(spectator, game.ProcessCode, out failure));
+            Assert.Same(game, _lobby.CustomGames.JoinGameAsInvitee(spectator, game.ProcessCode, out failure));
             Assert.Null(failure);
             Assert.Equal(Team.Spectator, TeamOf(game, spectator));
 
-            Assert.Null(CustomGameManager.JoinGameAsInvitee(extra, game.ProcessCode, out failure));
+            Assert.Null(_lobby.CustomGames.JoinGameAsInvitee(extra, game.ProcessCode, out failure));
             Assert.Equal("GameCreatorNoLongerHasAGameForYou", failure.Term);
             Assert.Equal("Invite", failure.Context);
             Assert.DoesNotContain(game.TeamInfo.TeamPlayerInfo, p => p.AccountId == extra);
         }
         finally
         {
-            CustomGameManager.DeleteGame(owner);
+            _lobby.CustomGames.DeleteGame(owner);
         }
     }
 
@@ -100,14 +100,14 @@ public class CustomGameManagerTest(ITestOutputHelper output) : EvosTest(output)
         Game game = CreateGame(owner);
         try
         {
-            Assert.NotNull(CustomGameManager.JoinGame(player, game.ProcessCode, false, out _));
+            Assert.NotNull(_lobby.CustomGames.JoinGame(player, game.ProcessCode, false, out _));
 
-            Assert.Null(CustomGameManager.JoinGame(extra, game.ProcessCode, false, out LocalizationPayload failure));
+            Assert.Null(_lobby.CustomGames.JoinGame(extra, game.ProcessCode, false, out LocalizationPayload failure));
             Assert.Equal("GameCreatorNoLongerHasAGameForYou", failure.Term);
         }
         finally
         {
-            CustomGameManager.DeleteGame(owner);
+            _lobby.CustomGames.DeleteGame(owner);
         }
     }
 
@@ -116,7 +116,7 @@ public class CustomGameManagerTest(ITestOutputHelper output) : EvosTest(output)
     [InlineData("no-such-game-xyz")]
     public void JoinGameAsInvitee_UnknownGame_NoLongerAvailable(string processCode)
     {
-        Assert.Null(CustomGameManager.JoinGameAsInvitee(TestIds.Next(), processCode, out LocalizationPayload failure));
+        Assert.Null(_lobby.CustomGames.JoinGameAsInvitee(TestIds.Next(), processCode, out LocalizationPayload failure));
         Assert.Equal("GameCreatorNoLongerHasAGameForYou", failure.Term);
         Assert.Equal("Invite", failure.Context);
     }
@@ -131,14 +131,14 @@ public class CustomGameManagerTest(ITestOutputHelper output) : EvosTest(output)
         CustomGameInvite invite;
         try
         {
-            invite = CustomGameManager.Invites.Create(owner, invitee, game.ProcessCode, 1);
+            invite = _lobby.CustomGames.Invites.Create(owner, invitee, game.ProcessCode, 1);
             Assert.NotNull(invite);
         }
         finally
         {
-            CustomGameManager.DeleteGame(owner);
+            _lobby.CustomGames.DeleteGame(owner);
         }
 
-        Assert.Null(CustomGameManager.Invites.Take(invite.InviteId, invitee));
+        Assert.Null(_lobby.CustomGames.Invites.Take(invite.InviteId, invitee));
     }
 }

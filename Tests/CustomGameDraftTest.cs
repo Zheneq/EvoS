@@ -55,7 +55,7 @@ public class CustomGameDraftTest(ITestOutputHelper output) : EvosTest(output)
         long teamB = MakeAccount();
         long spectator = MakeAccount();
         Lobby.Groups.CreateGroup(owner);
-        CustomGame game = new(owner, new LobbyGameConfig
+        CustomGame game = new(new FakeCustomGameHost(), owner, new LobbyGameConfig
         {
             TeamAPlayers = 2,
             TeamBPlayers = 2,
