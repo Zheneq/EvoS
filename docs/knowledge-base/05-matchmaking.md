@@ -317,11 +317,12 @@ with `GameModeUnavailable@Global` and a system message naming the blocked member
 outside a game: the ready state is reset), `MatchmakingManager.AddGroupToQueue` (every path
 into the queue, group ready-up included, where a member's ready state can predate their block:
 the leader is told why and the group's ready state is reset, as for a queue penalty),
-`GameLifecycleModule` (join game and create game, every game type including Practice and
-Tutorial; the same failure and a system message; a custom game takes in the creator's whole
-group, so for one every member is asked, and the message names a blocked member; accepting a
-custom game invite, which the block may postdate: a system message, and the inviter is told the
-player failed to join), `GroupModule` (promote, kick, invite, join,
+`GameLifecycleModule` (create game, every game type including Practice and Tutorial; the same
+failure and a system message), `CustomGameModule` (join game, with the same failure and message;
+a custom game takes in the creator's whole group, so creating one asks every member, and the
+message names a blocked member; accepting a custom game invite, which the block may postdate: a
+system message, and the inviter is told the player failed to join),
+`GroupModule` (promote, kick, invite, join,
 accepting an invite or request, leave; rejecting is allowed; accepting also asks for the player
 who sent the invite or request, who may have been blocked since; a refused acceptance uses the
 invite or request up, so both players are told why it failed whichever of them is blocked;

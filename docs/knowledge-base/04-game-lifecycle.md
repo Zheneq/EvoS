@@ -18,9 +18,10 @@ state, handle disconnect/reconnect/dodge, and finalize results (stats, Elo, Disc
 | `MatchFinalizer` | `LobbyServer2/BridgeServer/MatchFinalizer.cs` | The end of a game, one entry point per way it ends (step 5 below): accolades, results, match history, Elo, `OnGameFinished`, pardons, reports, termination. Reaches the game through `IFinalizationHost`, whose comment says which members are transitional and when they go (doc 12, 3d and 4c); the reports (Trust War, stats, Discord) are `GameReports` behind `IGameReports`. Waits on a `TimeProvider` |
 | `DraftController` | `LobbyServer2/BridgeServer/DraftController.cs` | Ranked draft state (`RankedResolutionPhaseData`, deck, current sub-phase) and the phase loop (`RunAsync`): timers, bot picks, auto-lock on timeout. Created per game by `Game.RunDraft` when the sub type has `RankedFreelancerSelection` (`Game.Draft`, null otherwise). Client requests come in through `Hover`/`Ban`/`Select`/`Trade` (called by `DraftModule`), which check the sub-phase and return a `DraftRequestResult`. Reaches its game only through `IDraftHost` (roster, timeouts, bans setting, connectivity check, cancel, snapshot sending incl. the TeamB swap, final character info), which `Game` implements. Sub-phases wait on an injected `TimeProvider`; a lock-in or the match's cancellation token (cancelled in `CancelMatch`) ends the wait early. One lock per draft guards its state: requests run under it as a whole, and the loop takes it for sub-phase setup, resolution and the final roster update, never across an await or while canceling the match. Bans, lock-ins and trades are rejected once their sub-phase has closed |
 | `PvpGame` | `LobbyServer2/BridgeServer/PvpGame.cs` | Matchmade game: fill teams, pick map, assign players, launch |
-| `CustomGame` | `LobbyServer2/LobbyServer/CustomGames/CustomGame.cs` | Player-created game: owner, team management via `GameInfoUpdateRequest`, starts when owner launches. Keeps the Custom sub types from its creation; its draft has bans if the sub type of the name its owner's client sends has them |
-| `CustomGameManager` | `LobbyServer2/LobbyServer/CustomGames/CustomGameManager.cs` | Static registry of custom games + subscriber list for the custom-game browser |
+| `CustomGame` | `LobbyServer2/LobbyServer/CustomGames/CustomGame.cs` | Player-created game: owner, team management via `GameInfoUpdateRequest` (the owner's; anyone else gets a failed response), starts when owner launches. Keeps the Custom sub types from its creation; its draft has bans if the sub type of the name its owner's client sends has them. Reaches its manager through `ICustomGameHost` (whether custom games are enabled, the browser update, its own deletion) |
+| `CustomGameManager` | `LobbyServer2/LobbyServer/CustomGames/CustomGameManager.cs` | Registry of the custom games in their lobby (by owner and by process code; a game is unlisted when it starts) + subscriber list for the custom-game browser. A container singleton over the game registry, which it registers its games with; the custom games' `ICustomGameHost`. `Enabled` is switched by the admin queue pause and by `LobbyShutdown` |
 | `CustomGameInvites` | `LobbyServer2/LobbyServer/CustomGames/CustomGameInvites.cs` | Pending custom game invites (`CustomGameManager.Invites`), see below |
+| `CustomGameModule` | `LobbyServer2/LobbyServer/CustomGames/CustomGameModule.cs` | The player's custom game requests (doc 03, "Lobby modules"): creating (for `GameLifecycleModule`), joining, the owner's settings and teams, invites, the browser |
 | `SoloGame` (abstract) | `LobbyServer2/BridgeServer/SoloGame.cs` | Single-human game launched right away on a `CreateGameRequest` (no queue, no character select). `SoloGame.Start` reserves a server before the response so failures go into `CreateGameResponse`; no accolades, stats or GG window (`FinalizationPolicy.Solo`) |
 | `TutorialGame` / `TutorialManager` | `LobbyServer2/LobbyServer/Tutorial/` | `SoloGame` on `CargoShip_Tutorial1` as Lockwood; the game server's script spawns the NPCs |
 | `PracticeGame` / `PracticeManager` | `LobbyServer2/LobbyServer/Practice/` | `SoloGame` on `VR_Practice` with the selected freelancer; the map's NPC spawners add the bots (they aren't in `TeamInfo`); gated by `GameTypePracticeAvailable`, and refuses characters that `CharacterRules.CheckCharacter` rejects (Will Fill, test freelancers, unknown types) |
@@ -127,7 +128,8 @@ state, handle disconnect/reconnect/dodge, and finalize results (stats, Elo, Disc
 ## Solo games (Tutorial, Practice)
 
 The client sends `CreateGameRequest` with the game type; `GameLifecycleModule` routes Tutorial
-and Practice to their managers (everything else is a custom game). For Practice the client first
+and Practice to their managers (everything else is a custom game, which `CustomGameModule`
+creates). For Practice the client first
 sends its ready state (`PlayerInfoUpdateRequest`) and only requests the game once that is
 acknowledged; `MatchmakingModule.UpdateGroupReadyState` doesn't queue non-queueable game types.
 `SoloGame.Start` refuses players in a group of more than one (`BadGroupSizeForQueue@Matchmaking`); the
@@ -144,7 +146,9 @@ disconnect them first ("Reconnection"), which ends the game.
 ## Creating a custom game
 
 A custom game takes in the creator's whole group: `CustomGame` puts every member in team A, and
-`GameLifecycleModule` joins each member's connection to it. `JoinGame` replaces whatever game the
+`CustomGameModule` joins each member's connection to it. The module reads the members once, so the
+ones it checks below are the ones on the team and in the game; a player who joins the group
+meanwhile is in neither. `JoinGame` replaces whatever game the
 connection was in, so a member who is in a game keeps the game from being created
 (`OtherPlayerInGame@Invite`, which the client shows in a popup). Otherwise the lobby would take
 them out of their game while their client stays in it: a match not launched yet would be cancelled
@@ -172,7 +176,7 @@ game has got:
 
 ## Custom game invites
 
-`GameLifecycleModule` handles both messages. Anyone in a custom game lobby can invite with
+`CustomGameModule` handles both messages. Anyone in a custom game lobby can invite with
 `GameInvitationRequest` (client `/invitetogame` or the friend list). The lobby checks:
 - the custom game hasn't launched;
 - the `InviteRules` checks from doc 06;
@@ -262,6 +266,7 @@ coming back leaves no human connected, and the game server ends the game ("Solo 
   `IGameServerConnection` interface exists, auth is clean. But `Game` itself is a god class
   aggregating team assembly, character selection and penalty policy; the draft and the end of
   the game are components of their own (`DraftController`, `MatchFinalizer`).
-- `ServerManager`/`GameManager` (instances, but still reached through static forwarders by `Game` and the bridge) and the static `CustomGameManager` use ad-hoc locking
-  (`lock (_serverPool)` around a plain `Dictionary`, `ConcurrentDictionary` elsewhere).
+- `ServerManager`/`GameManager` (instances, but still reached through static forwarders by `Game` and the bridge) and `CustomGameManager` use ad-hoc locking
+  (`lock (_serverPool)` around a plain `Dictionary`, `ConcurrentDictionary` elsewhere; `CustomGameManager` locks its
+  game dictionaries and, separately, the browser's subscribers, and terminates a deleted game under the first).
 - `ReserveForGame` has an acknowledged leak (`// TODO release if game did not start?`).

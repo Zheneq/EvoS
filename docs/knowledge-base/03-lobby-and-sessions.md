@@ -110,9 +110,12 @@ set). The modules live in the feature folders under `LobbyServer2/LobbyServer/`:
 - **`GroupModule`**: invite, join request, confirmation, suggestion, leave, kick, promote,
   the leader's game type; the moves themselves are `GroupManager`'s (doc 06).
 - **`MatchmakingModule`**: join/leave queue, sub type selection.
-- **`GameLifecycleModule`**: create/join/leave/rejoin games (custom, practice, tutorial),
-  custom game browser and invites, in-game requests (overcons, GG packs), leaderboard and
-  freelancer stats stubs.
+- **`GameLifecycleModule`**: the player's current game; create (practice, tutorial, and
+  custom through `CustomGameModule`, once the creator's block is checked), leave, rejoin,
+  in-game requests (overcons, GG packs), leaderboard and freelancer stats stubs.
+- **`CustomGameModule`**: custom games (doc 04): creating one for `GameLifecycleModule`,
+  joining, the owner's settings and teams, invites, the custom game browser. It reaches the
+  player's current game through the connection, which forwards to `GameLifecycleModule`.
 - **`DraftModule`**: hover/ban/selection/trade requests, passed to
   `DraftController.Hover`/`Ban`/`Select`/`Trade` of the current game (doc 04); the module
   only maps results onto responses.
@@ -140,8 +143,8 @@ callbacks (`SendGameInfoNotifications`, `BroadcastRefreshFriendList`,
   a session's invites when the session ends would fix that.
 - Cross-links are pervasive: `LobbyServerProtocol` and the managers call each other in both
   directions. The connection and its modules reach the session, group, game and matchmaking
-  managers through injected interfaces (`CustomGameManager` and the other managers that are
-  still static, statically); the managers reach connections through
+  managers through injected interfaces, `CustomGameManager` as an injected instance (the
+  managers that are still static, statically); the managers reach connections through
   `SessionManager.GetClientConnection`, which returns `IClientConnection`.
 - `SessionManager.Broadcast` delegates to *any* live connection's `Broadcast` because the
   broadcast registry lives in the connection base class — a smell worth fixing.

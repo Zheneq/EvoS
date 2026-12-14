@@ -18,7 +18,7 @@ remaining steps (section E).
 | 0 – Cheap wins and test foundation | Done: ratchet tests for section F, shared test helpers, in-memory DAOs, all DAOs in the container, the hosts get the lobby's services, a shutdown service, hosted periodic services | — |
 | 1 – Handler modules | Done | — |
 | 2 – `IClientNotifier` | Done | — |
-| 3 – De-static the managers | 3a, 3b; 3c items 1–5: one composition root (`LobbyServices`), no cycles between the converted managers, modules and `LobbyServerProtocol` use injected interfaces only for them, nothing outside `LobbyServer/Session` has `LobbyServerProtocol` in a signature | The callers of the converted managers' static forwarders and of `ClientNotifier.Get()`, and the statics left inside converted classes (B1); 3c items 6–8; 3d–3f |
+| 3 – De-static the managers | 3a, 3b; 3c items 1–6: one composition root (`LobbyServices`), no cycles between the converted managers, modules and `LobbyServerProtocol` use injected interfaces only for them, nothing outside `LobbyServer/Session` has `LobbyServerProtocol` in a signature | The callers of the converted managers' static forwarders and of `ClientNotifier.Get()`, and the statics left inside converted classes (B1); 3c items 7–8; 3d–3f |
 | 4 – Split `Game` | 4a: the draft is a `DraftController` behind `IDraftHost`; 4b: the end of the game is a `MatchFinalizer` behind `IFinalizationHost` | 4c, 4d |
 | 5 – Hygiene | `PatchAccountData` writes only on change; the sub type catalog, pulled forward (E): the sub types and the matchmaking config are reloaded when their files change, and a match keeps the ones it was made with | Everything else |
 | 6 – Scenario tests | Not started | Everything; after 3f |
@@ -37,14 +37,14 @@ run against a real connection's callbacks (doc 11).
 Seven managers are instance classes behind interfaces, registered in DI and built from
 constructor parameters: `SessionManager`, `GroupManager`, `ServerManager`, `GameManager`,
 `MatchmakingManager`, `QueuePenaltyManager`, `QueuePriorityManager`, plus the client
-notifier. `GameTypeAvailabilityManager`, `SubTypeCatalog` and `GameServerKeyManager` are
-container singletons with no static `Instance`. Modules and `LobbyServerProtocol` reach them
-through injected
+notifier. `GameTypeAvailabilityManager`, `SubTypeCatalog`, `GameServerKeyManager` and
+`CustomGameManager` are container singletons with no static `Instance`. Modules and
+`LobbyServerProtocol` reach them through injected
 interfaces. Each of the seven still keeps a static `Instance` and static forwarders for the
 callers that are not converted, and `ClientNotifier.Get()` hands the notifier out the same
 way. The callers outside the tests, by the step that converts them:
 
-- the `Game` family (`Game`, `CustomGame`, `SoloGame`): 3d; `CustomGameManager`: 3c item 6;
+- the `Game` family (`Game`, `CustomGame`, `SoloGame`): 3d;
 - unconverted managers (the Discord classes, `ChatManager`, `FriendManager` with
   `FriendsTask`, `TrustWarManager`, `AdminManager`, `CrashReportManager`): 3c item 7;
 - hosts (`AdminController`, and `StatusController` for the `Player.Of` overload
@@ -58,7 +58,7 @@ To size a step, count the calls it removes with a search across line breaks
 method groups such as `.Select(GroupManager.GetGroup)` count, nested types such as
 `QueuePenaltyManager.PardonReason` don't.
 
-Not converted at all: `CustomGameManager`, `FriendManager`, `PracticeManager`,
+Not converted at all: `FriendManager`, `PracticeManager`,
 `TutorialManager`, `CrashReportManager`, `UsernameRequestManager`, `AdminMessageManager`
 (static classes); `ChatManager`, `DiscordManager`, `AdminManager`, `StatsApi` (`Get()`
 singletons; the container hands `ChatManager.Get()` out as `IChatBotPlatform`, its chat bots' side); `DB.Get()`, used throughout; `EvosConfiguration`, `LobbyConfiguration` and
@@ -67,7 +67,7 @@ singletons; the container hands `ChatManager.Get()` out as `IChatBotPlatform`, i
 Converted classes are not free of statics either:
 
 - Most modules call `DB.Get()`, and some call the static managers above:
-  `GameLifecycleModule` → `CustomGameManager`, `FriendModule` → `FriendManager`,
+  `GameLifecycleModule` → `PracticeManager`, `TutorialManager`, `FriendModule` → `FriendManager`,
   `TelemetryModule` → `CrashReportManager`.
 - Configuration is read statically inside `QueuePenaltyManager`, `ServerManager`,
   `MatchmakingQueue`, `GroupManager`, `QueuePriorityManager` and
@@ -108,8 +108,7 @@ hidden dependencies, initialization-order fragility.
   constructor parameter list is
   deliberately not hidden behind a parameter object: the split is the fix.
 - `AdminController` (static), which the admin panel rework made large.
-- Growing: `GameLifecycleModule` (custom game invites are a good part of it, 3c item 6)
-  and `GroupModule`.
+- Growing: `GroupModule`.
 
 ### B3. Layering violations & naming drift
 
@@ -436,17 +435,10 @@ refuses while a player of the event is in a game).
   (`GameTypeAvailabilityManager.GetSoloGameTypeAvailability`). Once the block is lifted, Solo stays
   selected: the menu moves only off a button that turns grey. Readying up then makes the
   client send `CreateGameRequest` for Solo with no sub types (`AppState_GroupCharacterSelect.CreateGame`).
-  The lobby takes it for a custom game (`HandleCreateCustomGameRequest`), whose constructor
+  The lobby takes it for a custom game (`CustomGameModule.CreateGame`), whose constructor
   fails on the missing sub types: an error in the log ("Failed to create a custom game") and
   an "unknown error" popup. Picking any mode in the play menu gets the player out of it. Fix
   in `hc` (`#if EVOS`): skip Solo in that fallback.
-- **Creating a custom game reads the creator's group three times** (minor).
-  `HandleCreateCustomGameRequest` checks the members of one read (blocked from games, in a
-  game already), `CustomGame`'s constructor builds the team from a second, and the members
-  of a third get `JoinGame`. A player who joins the group in between is put on the team
-  without those checks; one who joins after the constructor has the game as their current
-  game without being on its team, and one who leaves is on the team without having joined
-  it. Fix: read the members once and pass them to `CustomGameManager.CreateGame`.
 
 #### Match events
 
@@ -493,10 +485,13 @@ See doc 05, "Match events".
   the assignment through the account id overload of `SendGameAssignmentNotification`
   (which `CustomGame` overrides) instead of requiring `MatchPlayerData`. Games with one
   human stay unrejoinable after it (doc 04, "Solo games").
-- **A `GameInfoUpdateRequest` from anyone but a listed custom game's owner throws** (minor).
-  `GameLifecycleModule.HandleGameInfoUpdateRequest` uses `CustomGameManager.GetMyGame`
-  (games by owner, unlisted once started) without a null check; the handler's exception is
-  logged and the client gets no response.
+- **The custom game browser can show a stale list** (minor: until the next change).
+  `CustomGameManager` builds the list before taking the subscribers' lock (`NotifyUpdate`,
+  `Subscribe`): building it under that lock would take the games' lock inside it, while
+  `CreateGame` notifies, through `DeleteGame`, with the games' lock held. Two changes at once
+  can reach a subscriber in the wrong order, and a player who subscribes while a game is
+  created can miss it. Fix: `CreateGame` notifies after releasing the games' lock, as rule F
+  asks; then the list can be built under the subscribers' lock.
 - **A PvP match cancelled before it has a `GameInfo` stays registered** (minor). `FillTeam`
   cancels when a player is offline; `Terminate` unregisters by `ProcessCode`
   (`GameInfo?.GameServerProcessCode`), which is null then, so the game stays in
@@ -624,8 +619,8 @@ See doc 09, "Service API".
   constructor, tested against `RecordingClientConnection`, with
   `LobbyHandlerRegistrationTest` locking the set of handled message types.
 - `IClientNotifier` + `RecordingClientNotifier`.
-- `CustomGameInvites`: a small instance class with its own lock and its own tests. This is
-  the shape new stateful code should have (it only needs to stop hanging off a static).
+- `CustomGameInvites`: a small instance class with its own lock and its own tests, owned by
+  the custom game manager. This is the shape new stateful code should have.
 - `GameTypeAvailabilityManager`: a container singleton from the start, with events for
   the services that act on a block.
 - `CharacterRules`, `InviteRules.ResolveInvitee`, `DraftController.GetDraftPhases`,
@@ -646,7 +641,6 @@ Only features with a follow-up left.
 | Feature | Where it landed | Fit | Follow-up |
 |---------|-----------------|-----|-----------|
 | Practice, Tutorial (`SoloGame`) | `Game` subclass + static `PracticeManager`/`TutorialManager` + static `SoloGame.Start` | Reuses lifecycle well; exposes that base `Game` carries PvP-only behavior | Stage 4 (composition), 3d (a `SoloGameLauncher` replaces the static managers) |
-| Custom game invites | `CustomGameInvites` + handlers in `GameLifecycleModule` | Good | Own module once `CustomGameManager` is an instance (3c item 6) |
 | Queue requirements, `ProtocolPatcher` | Framework types + patch step in `SendImpl` | Good | B8 (cache protocol version) |
 | Asymmetric sub types, Elo per role | `AsymmetricSubType`, `SubTypeLoader` (validation), `MatchmakingQueue` (the shared pool), `Elo`, `MatchEntry.SubType` | OK; the queue computes the pool twice (`GetAndConvertQueuedGroups`, `GetEffectiveQueuedGroups`, kept in sync by hand) | Stage 5 (the rest of `MatchmakingQueue`) |
 | Queue penalties (leave time, pardons) | `QueuePenaltyManager` (an instance), state on `Game.PenalizedPlayers` | Well tested through `TestGame`; state lives in the wrong class | Stage 4c |
@@ -702,7 +696,7 @@ Decisions (2026-11-13 to 2026-11-16):
 Order (revised 2026-12-03). Every step is one reviewable change with no behavior change
 unless stated.
 
-1. **3c items 6–8** (leaves first).
+1. **3c items 7–8** (leaves first).
 2. **3d**, the game factory.
 3. **4c, 4d**, the rest of `Game`.
 4. **3e** (hosts), then **3f** (delete the shims).
@@ -742,10 +736,11 @@ the remaining managers are converted. Tests of a converted manager already build
 G describes how the cycles were broken.
 
 **3c. Convert consumers, bottom-up.** For each class: add constructor parameters for
-what it uses, replace static calls, give it tests that build it directly. Items 1–5 are
+what it uses, replace static calls, give it tests that build it directly. Items 1–6 are
 done (modules and `LobbyServerProtocol`, the concrete connection type, the notifier, the
 group, penalty, priority and matchmaking managers, `GameServerKeyManager` and
-`BridgeServerProtocol`). Still static inside the converted managers besides
+`BridgeServerProtocol`, `CustomGameManager` with its `CustomGameModule`). Still static
+inside the converted managers besides
 configuration: `GroupMessages` and log lines look handles up through
 `LobbyServerUtils.GetHandle` (`DB.Get()`), and `Game.StopTime`, which the penalty manager
 compares with its own clock, is set from the clock `Game` gives its `MatchFinalizer`, the
@@ -753,9 +748,6 @@ system clock until 3d.
 `IServerPool.AddServer` still names the concrete `BridgeServerProtocol` (B4), because
 `Game` uses its events. Left:
 
-6. `CustomGameManager` (static → instance, owning `CustomGameInvites`); custom game
-   handlers split out of `GameLifecycleModule` into a `CustomGameModule`. Together with
-   3d: `CustomGame` calls the manager back.
 7. The rest, leaves first, each a step of its own: `StatsApi` (DAOs and configuration
    only) → `TrustWarManager` → `ChatManager` → `FriendManager` (with `FriendsTask`) →
    `AdminMessageManager`, `CrashReportManager` → `AdminManager` →
@@ -790,8 +782,9 @@ being called by it, so the finalizer stops taking `IMatchmakingManager` (check t
 services (the match history DAO, the reports, the clock), which `Game`'s constructor builds
 from statics until then; `IFinalizationHost` itself is unchanged by 3d. To keep
 working: practice and tutorial games call `DB.Get()` while their base constructor runs, and
-`CustomGame`'s constructor reaches the group registry, a DAO and the notifier, and calls a
-virtual send method.
+`CustomGame`'s constructor reaches a DAO and the notifier, and calls a virtual send method.
+A `CustomGame` reaches its manager through `ICustomGameHost`, which the manager, the one that
+creates custom games, passes the factory.
 
 Without subclassing, tests reach a game once the setters of `GameInfo`, `TeamInfo`,
 `Map`, `GameSummary`, `StopTime` and `GameSubType`, and `OnStatusUpdate` and
@@ -951,8 +944,11 @@ a per-test graph:
 ## G. Decisions from completed stages still worth knowing
 
 - Modules that need other modules get them through their constructor from the composition
-  root (`CharacterModule` takes `MatchmakingModule` and `GameLifecycleModule`), not
-  through `IClientConnection`.
+  root (`CharacterModule` takes `MatchmakingModule` and `GameLifecycleModule`,
+  `GameLifecycleModule` takes `CustomGameModule`), not through `IClientConnection`. The
+  player's current game is the exception: `CustomGameModule` reaches it through the connection
+  (`CurrentGame`, `JoinGame`), which forwards to `GameLifecycleModule`, so that the two modules
+  do not take each other.
 - `Status` (`PlayerOnlineStatus`) and the game callbacks (`OnStartGame`, `OnGameAssigned`,
   `SendGameUnassignmentNotification`) deliberately live on the connection, not in
   `GameLifecycleModule`.
