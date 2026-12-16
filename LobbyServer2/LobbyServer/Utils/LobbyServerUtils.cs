@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
 using System.Net;
@@ -21,6 +22,8 @@ namespace CentralServer.LobbyServer.Utils
     public static class LobbyServerUtils
     {
         private static readonly ILog log = LogManager.GetLogger(typeof(LobbyServerUtils));
+
+        private static readonly ConcurrentDictionary<IPAddress, bool> _reportedMissingForwardedFor = new();
         
         public static long ResolveAccountId(long accountId, string handle)
         {
@@ -81,13 +84,13 @@ namespace CentralServer.LobbyServer.Utils
             {
                 if (!context.Request.Headers.TryGetValue("X-Forwarded-For", out StringValues forwardedFor))
                 {
-                    log.Error($"Proxy {ipAddress} has not set forwarded-for header!");
+                    LogMissingForwardedForOnce(ipAddress);
                     return ipAddress;
                 }
                 string forwardedForString = forwardedFor.ToString();
                 if (string.IsNullOrWhiteSpace(forwardedForString))
                 {
-                    log.Error($"Proxy {ipAddress} has not set forwarded-for header!");
+                    LogMissingForwardedForOnce(ipAddress);
                     return ipAddress;
                 }
                 log.Debug($"Proxy {ipAddress} has set forwarded-for header to {forwardedForString}");
@@ -104,7 +107,15 @@ namespace CentralServer.LobbyServer.Utils
 
             return ipAddress;
         }
-        
+
+        private static void LogMissingForwardedForOnce(IPAddress ipAddress)
+        {
+            if (_reportedMissingForwardedFor.TryAdd(ipAddress, true))
+            {
+                log.Error($"Proxy {ipAddress} has not set forwarded-for header!");
+            }
+        }
+
         /**
          * Get the ip address request is coming from, according to local reverse proxy (if it exists)
          */
