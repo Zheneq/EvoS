@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using CentralServer.BridgeServer;
 using CentralServer.LobbyServer.Character;
 using CentralServer.LobbyServer.Chat;
@@ -39,6 +40,9 @@ namespace CentralServer.LobbyServer
     public class LobbyServerProtocol : WebSocketBehaviorBase<WebSocketMessage>, IClientConnection, IHandlerRegistry
     {
         private static readonly ILog log = LogManager.GetLogger(typeof(LobbyServerProtocol));
+        
+        private static int _connectionCounter;
+        private readonly int _connectionMark = Interlocked.Increment(ref _connectionCounter);
 
         public long AccountId { get; private set; }
         public string UserName { get; private set; }
@@ -60,7 +64,7 @@ namespace CentralServer.LobbyServer
 
         protected override string GetConnContext()
         {
-            return "C " + AccountId;
+            return AccountId == 0 ? ConnectionMark : "C " + AccountId;
         }
 
         protected override void HandleOpen()
@@ -134,6 +138,7 @@ namespace CentralServer.LobbyServer
         }
 
         public string? ProxyName => Proxy?.Name;
+        public string ConnectionMark => "C ~" + _connectionMark;
 
         public PlayerOnlineStatus Status { get; set; } = PlayerOnlineStatus.Online;
 

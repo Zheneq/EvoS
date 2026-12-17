@@ -49,5 +49,7 @@ public interface IClientConnection
     void Initialize(long accountId, string userName, long sessionToken);
     void CloseConnection();
     string? ProxyName { get; }
+    /// <summary>The connection's pre-login log context (its <c>conn</c> tag), stable until and past login.</summary>
+    string ConnectionMark { get; }
     CharacterType? ActiveCharacterType { get; }
 }

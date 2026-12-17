@@ -67,7 +67,7 @@ public class LoginModule : ILobbyModule
         {
             _sessionRegistry.OnPlayerConnect(_conn, request);
 
-            log.Info(string.Format(Messages.LoginSuccess, _conn.UserName));
+            log.Info(string.Format(Messages.LoginSuccess, _conn.UserName, _conn.ConnectionMark));
             LobbySessionInfo sessionInfo = _sessionRegistry.GetSessionInfo(request.SessionInfo.AccountId);
             RegisterGameClientResponse response = new RegisterGameClientResponse
             {

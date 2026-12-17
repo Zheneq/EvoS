@@ -91,5 +91,6 @@ public class RecordingClientConnection : IClientConnection
     }
     public void CloseConnection() => CloseConnectionCalls++;
     public string? ProxyName => null;
+    public string ConnectionMark { get; set; } = "C ~0";
     public CharacterType? ActiveCharacterType { get; set; }
 }
