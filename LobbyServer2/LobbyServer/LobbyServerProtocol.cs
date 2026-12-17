@@ -64,7 +64,7 @@ namespace CentralServer.LobbyServer
 
         protected override string GetConnContext()
         {
-            return AccountId == 0 ? ConnectionMark : "C " + AccountId;
+            return AccountId == 0 ? ConnectionMark : "C " + AccountId; // TODO cache?
         }
 
         protected override void HandleOpen()
@@ -243,7 +243,7 @@ namespace CentralServer.LobbyServer
         protected override void HandleClose(WsCloseEventArgs e)
         {
             UnregisterAllHandlers();
-            log.Info(string.Format(Messages.PlayerDisconnected, this.UserName));
+            log.Info($"{UserName} disconnected from lobby server");
             ConnectionEndStatus.WithLabels(e.Code.ToString()).Observe(1);
 
             CurrentGame?.OnPlayerDisconnectedFromLobby(AccountId);

@@ -36,6 +36,8 @@ public class LoginModule : ILobbyModule
     private readonly ISessionRegistry _sessionRegistry;
     private readonly IGroupRegistry _groupRegistry;
     private readonly GameTypeAvailabilityManager _availability;
+    
+    public const string LoginFailed = "Login failed";
 
     public LoginModule(
         IClientConnection conn,
@@ -58,7 +60,7 @@ public class LoginModule : ILobbyModule
     {
         if (request == null)
         {
-            SendError(new RegisterGameClientResponse(), 0, Messages.LoginFailed);
+            SendError(new RegisterGameClientResponse(), 0, LoginFailed);
             _conn.CloseConnection();
             return;
         }
@@ -67,7 +69,7 @@ public class LoginModule : ILobbyModule
         {
             _sessionRegistry.OnPlayerConnect(_conn, request);
 
-            log.Info(string.Format(Messages.LoginSuccess, _conn.UserName, _conn.ConnectionMark));
+            log.Info($"{_conn.UserName} connected to lobby server ({_conn.ConnectionMark})");
             LobbySessionInfo sessionInfo = _sessionRegistry.GetSessionInfo(request.SessionInfo.AccountId);
             RegisterGameClientResponse response = new RegisterGameClientResponse
             {
