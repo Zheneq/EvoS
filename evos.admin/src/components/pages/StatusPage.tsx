@@ -254,7 +254,7 @@ function StatusPage() {
             {/* KPI Metric Summary Cards */}
             {status && (
                 <Grid container spacing={1.5}>
-                    <Grid size={{ xs: 12, sm: 6, md: 2.4 }}>
+                    <Grid size={{ xs: 12, sm: 6, md: 4, xl: 2.4 }}>
                         <Card variant="outlined" sx={{ p: 2, height: '100%', display: 'flex', alignItems: 'center', gap: 1.5 }}>
                             <Box
                                 sx={{
@@ -280,7 +280,7 @@ function StatusPage() {
                         </Card>
                     </Grid>
 
-                    <Grid size={{ xs: 12, sm: 6, md: 2.4 }}>
+                    <Grid size={{ xs: 12, sm: 6, md: 4, xl: 2.4 }}>
                         <Card variant="outlined" sx={{ p: 2, height: '100%', display: 'flex', alignItems: 'center', gap: 1.5 }}>
                             <Box
                                 sx={{
@@ -311,7 +311,7 @@ function StatusPage() {
                         </Card>
                     </Grid>
 
-                    <Grid size={{ xs: 12, sm: 6, md: 2.4 }}>
+                    <Grid size={{ xs: 12, sm: 6, md: 4, xl: 2.4 }}>
                         <Card variant="outlined" sx={{ p: 2, height: '100%', display: 'flex', alignItems: 'center', gap: 1.5 }}>
                             <Box
                                 sx={{
@@ -342,7 +342,7 @@ function StatusPage() {
                         </Card>
                     </Grid>
 
-                    <Grid size={{ xs: 12, sm: 6, md: 2.4 }}>
+                    <Grid size={{ xs: 12, sm: 6, md: 4, xl: 2.4 }}>
                         <Card variant="outlined" sx={{ p: 2, height: '100%', display: 'flex', alignItems: 'center', gap: 1.5 }}>
                             <Box
                                 sx={{
@@ -373,7 +373,7 @@ function StatusPage() {
                         </Card>
                     </Grid>
 
-                    <Grid size={{ xs: 12, sm: 6, md: 2.4 }}>
+                    <Grid size={{ xs: 12, sm: 6, md: 4, xl: 2.4 }}>
                         <Card variant="outlined" sx={{ p: 2, height: '100%', display: 'flex', alignItems: 'center', gap: 1.5 }}>
                             <Box
                                 sx={{
