@@ -429,7 +429,7 @@ when an event is completed or cancelled; a cancel that ends a match raises both,
 Each passes the event's status as the change left it, and is raised after the lock is released,
 so a handler may call the manager; a handler that throws is logged, and the change stands. A
 refused operation raises nothing. `MatchEventWebhooks` (doc 09, "Service API") sends them to the
-event's owner as webhooks. The admin page reads the events every 10 seconds.
+event's owner as webhooks. The admin page reads the events every 5 seconds.
 
 The manager's refusals (`MatchEventError`) are kinds of their own; the admin API and the service
 API answer 400 for `InvalidRequest`, 404 for `NotFound` and 409 for the others (doc 09).

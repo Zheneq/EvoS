@@ -5,6 +5,7 @@ import {
     Button,
     Card,
     Chip,
+    Collapse,
     Link,
     Stack,
     Table,
@@ -22,14 +23,12 @@ import {
 import {Link as RouterLink, useNavigate} from 'react-router-dom';
 import {useAuthHeader} from 'react-auth-kit';
 import MapRoundedIcon from '@mui/icons-material/MapRounded';
-import RefreshRoundedIcon from '@mui/icons-material/RefreshRounded';
 import {
     abortMapPickBan,
     formatDate,
     formatRelativeTime,
     getMapPickBanSessions,
     getMapPickBanSettings,
-    getStatus,
     MapPickBanAction,
     MapPickBanSession,
     MapPickBanSettings,
@@ -41,10 +40,8 @@ import {EvosError, processError} from '../../lib/Error';
 import useInterval from '../../lib/useInterval';
 import BaseDialog from '../generic/BaseDialog';
 import ErrorDialog from '../generic/ErrorDialog';
-import PlayerPicker from '../controls/PlayerPicker';
-
-// Captains take a turn in a minute or two, so the list is kept fresh
-const REFRESH_MS = 5000;
+import SectionHeader, {FormToggle} from '../generic/SectionHeader';
+import PlayerPicker from './PlayerPicker';
 
 const STATE_COLORS: Record<MapPickBanState, 'info' | 'success' | 'default'> = {
     [MapPickBanState.InProgress]: 'info',
@@ -203,10 +200,9 @@ function ownerNote(session: MapPickBanSession): string {
 
 // Map pick/ban sessions: two captains ban and pick the maps of their match by whispering the Maps chat bot
 // (MapPickBanController), the ones services started on the service API included
-export default function MapPickBanPage() {
+export default function MapPickBanSection({refresh, onlinePlayers}: { refresh: number, onlinePlayers: PlayerData[] }) {
     const [sessions, setSessions] = useState<MapPickBanSession[]>();
     const [settings, setSettings] = useState<MapPickBanSettings>();
-    const [onlinePlayers, setOnlinePlayers] = useState<PlayerData[]>([]);
     const [loadError, setLoadError] = useState<EvosError>();
     const [error, setError] = useState<EvosError>();
     // The session being aborted, or 'new' while one is started
@@ -214,6 +210,7 @@ export default function MapPickBanPage() {
     // For the time the captains have left
     const [now, setNow] = useState(() => Date.now());
 
+    const [formOpen, setFormOpen] = useState(false);
     const [captainA, setCaptainA] = useState<number>();
     const [captainB, setCaptainB] = useState<number>();
     // Changed to clear the captain pickers
@@ -252,12 +249,9 @@ export default function MapPickBanPage() {
                 setLoadError(undefined);
             })
             .catch(e => processError(e, setLoadError, navigate));
-        getStatus(authHeader)
-            .then(resp => setOnlinePlayers(resp.data.players))
-            .catch(() => {});
     }, [authHeader, navigate]);
 
-    useInterval(load, REFRESH_MS);
+    useEffect(() => load(), [load, refresh]);
 
     const anyInProgress = !!sessions?.some(s => s.state === MapPickBanState.InProgress);
     useInterval(() => setNow(Date.now()), anyInProgress ? 1000 : undefined);
@@ -321,7 +315,7 @@ export default function MapPickBanPage() {
     );
 
     return (
-        <Box sx={{width: '100%', display: 'flex', flexDirection: 'column', gap: 3}}>
+        <Box sx={{width: '100%'}}>
             {error && <ErrorDialog error={error} onDismiss={() => setError(undefined)}/>}
             <BaseDialog
                 title={aborting && `Abort the pick/ban of ${handleOf(aborting, aborting.captainAAccountId)} `
@@ -337,141 +331,113 @@ export default function MapPickBanPage() {
                 onDismiss={() => setAborting(undefined)}
             />
 
-            {/* Header */}
-            <Box
-                sx={{
-                    display: 'flex',
-                    flexDirection: {xs: 'column', md: 'row'},
-                    justifyContent: 'space-between',
-                    alignItems: {xs: 'flex-start', md: 'center'},
-                    gap: 2,
-                    pb: 2,
-                    borderBottom: '1px solid',
-                    borderColor: 'divider',
-                }}
-            >
-                <Box>
-                    <Box sx={{display: 'flex', alignItems: 'center', gap: 1.5, mb: 0.5}}>
-                        <MapRoundedIcon color="primary" sx={{fontSize: 32}}/>
-                        <Typography variant="h4" component="h1" sx={{fontWeight: 700, letterSpacing: '-0.5px'}}>
-                            Pick/Ban
-                        </Typography>
-                    </Box>
-                    <Typography variant="body2" color="text.secondary">
-                        The maps of a match, banned and picked by the two teams' captains in the game. The Maps bot
-                        whispers each captain in turn the maps left, and they whisper back a number or a map name. A
-                        captain has a time limit for each turn; a turn not taken in time is taken at random. The bot
-                        tells both teams each ban and pick, and the maps of the match at the end. Both captains must
-                        be online to start, and in no other session; a captain who logs out is asked again at login. A
-                        finished session is listed for a day. Services start sessions too, on the service API: those
-                        are listed here as well, with the service that started them.
-                    </Typography>
-                </Box>
-                <Button variant="outlined" size="small" startIcon={<RefreshRoundedIcon/>} onClick={load}>
-                    Refresh
-                </Button>
-            </Box>
+            <SectionHeader
+                icon={<MapRoundedIcon color="primary"/>}
+                title="Pick/Ban"
+                action={<FormToggle label="New session" open={formOpen} onToggle={() => setFormOpen(open => !open)}/>}
+            />
 
             {loadError && (
-                <Alert severity="error" onClose={() => setLoadError(undefined)}>
+                <Alert severity="error" onClose={() => setLoadError(undefined)} sx={{mb: 2}}>
                     Failed to load the sessions: {loadError.text}
                 </Alert>
             )}
 
             {/* New session */}
-            <Card variant="outlined" sx={{p: 2}}>
-                <Stack spacing={2}>
-                    <Typography variant="h6">New session</Typography>
-                    <Stack direction={{xs: 'column', md: 'row'}} spacing={2}>
-                        <Stack spacing={0.5} sx={{flex: 1, maxWidth: 400}}>
-                            <PlayerPicker
-                                key={`a-${formKey}`}
-                                label="Captain A (bans first)"
-                                onChange={setCaptainA}
-                                onlineOptions={onlinePlayers}
-                                authHeader={authHeader}
-                            />
-                            {offlineNote(captainA)}
+            <Collapse in={formOpen}>
+                <Card variant="outlined" sx={{p: 2, mb: 2}}>
+                    <Stack spacing={2}>
+                        <Stack direction={{xs: 'column', md: 'row'}} spacing={2}>
+                            <Stack spacing={0.5} sx={{flex: 1, maxWidth: 400}}>
+                                <PlayerPicker
+                                    key={`a-${formKey}`}
+                                    label="Captain A (bans first)"
+                                    onChange={setCaptainA}
+                                    onlineOptions={onlinePlayers}
+                                    authHeader={authHeader}
+                                />
+                                {offlineNote(captainA)}
+                            </Stack>
+                            <Stack spacing={0.5} sx={{flex: 1, maxWidth: 400}}>
+                                <PlayerPicker
+                                    key={`b-${formKey}`}
+                                    label="Captain B"
+                                    onChange={setCaptainB}
+                                    onlineOptions={onlinePlayers}
+                                    authHeader={authHeader}
+                                />
+                                {sameCaptain
+                                    ? <Typography variant="caption" color="error.main">The captains must be two
+                                        players</Typography>
+                                    : offlineNote(captainB)}
+                            </Stack>
                         </Stack>
-                        <Stack spacing={0.5} sx={{flex: 1, maxWidth: 400}}>
-                            <PlayerPicker
-                                key={`b-${formKey}`}
-                                label="Captain B"
-                                onChange={setCaptainB}
-                                onlineOptions={onlinePlayers}
-                                authHeader={authHeader}
-                            />
-                            {sameCaptain
-                                ? <Typography variant="caption" color="error.main">The captains must be two
-                                    players</Typography>
-                                : offlineNote(captainB)}
-                        </Stack>
-                    </Stack>
-                    <Stack spacing={0.5}>
-                        <ToggleButtonGroup
-                            exclusive
-                            size="small"
-                            value={pickCount ?? null}
-                            onChange={(_, value: number | null) => value !== null && setPickCount(value)}
-                        >
-                            {settings?.pickCounts.map(count => (
-                                <ToggleButton key={count} value={count}>{mapsCount(count)}</ToggleButton>
-                            ))}
-                        </ToggleButtonGroup>
-                        {pickCount !== undefined && (
-                            <Typography variant="caption" color="text.secondary">
-                                {TURNS[pickCount] ?? ''} The captains take turns, A first.
-                            </Typography>
-                        )}
-                    </Stack>
-                    <Stack spacing={1}>
-                        <Typography variant="subtitle2">
-                            Pool{' '}
-                            <Typography component="span" variant="caption"
-                                        color={poolValid ? 'success.main' : 'warning.main'}>
-                                {pool.length} of {settings?.poolSize} maps
-                            </Typography>
-                            {settings && !isDefaultPool && (
-                                <Button size="small" sx={{ml: 1}} onClick={() => setPool(settings.defaultPool)}>
-                                    Default pool
-                                </Button>
+                        <Stack spacing={0.5}>
+                            <ToggleButtonGroup
+                                exclusive
+                                size="small"
+                                value={pickCount ?? null}
+                                onChange={(_, value: number | null) => value !== null && setPickCount(value)}
+                            >
+                                {settings?.pickCounts.map(count => (
+                                    <ToggleButton key={count} value={count}>{mapsCount(count)}</ToggleButton>
+                                ))}
+                            </ToggleButtonGroup>
+                            {pickCount !== undefined && (
+                                <Typography variant="caption" color="text.secondary">
+                                    {TURNS[pickCount] ?? ''} The captains take turns, A first.
+                                </Typography>
                             )}
-                        </Typography>
-                        <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap">
-                            {settings?.maps.map(map => {
-                                const inPool = pool.includes(map.name);
-                                return (
-                                    <Tooltip key={map.name} title={map.name}>
-                                        <Chip
-                                            label={map.displayName}
-                                            color={inPool ? 'primary' : 'default'}
-                                            variant={inPool ? 'filled' : 'outlined'}
-                                            onClick={() => togglePoolMap(map.name)}
-                                        />
-                                    </Tooltip>
-                                );
-                            })}
                         </Stack>
+                        <Stack spacing={1}>
+                            <Typography variant="subtitle2">
+                                Pool{' '}
+                                <Typography component="span" variant="caption"
+                                            color={poolValid ? 'success.main' : 'warning.main'}>
+                                    {pool.length} of {settings?.poolSize} maps
+                                </Typography>
+                                {settings && !isDefaultPool && (
+                                    <Button size="small" sx={{ml: 1}} onClick={() => setPool(settings.defaultPool)}>
+                                        Default pool
+                                    </Button>
+                                )}
+                            </Typography>
+                            <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap">
+                                {settings?.maps.map(map => {
+                                    const inPool = pool.includes(map.name);
+                                    return (
+                                        <Tooltip key={map.name} title={map.name}>
+                                            <Chip
+                                                label={map.displayName}
+                                                color={inPool ? 'primary' : 'default'}
+                                                variant={inPool ? 'filled' : 'outlined'}
+                                                onClick={() => togglePoolMap(map.name)}
+                                            />
+                                        </Tooltip>
+                                    );
+                                })}
+                            </Stack>
+                        </Stack>
+                        <TextField
+                            label="Seconds for each turn"
+                            value={stepTime}
+                            onChange={e => setStepTime(e.target.value)}
+                            error={!!settings && !stepTimeValid}
+                            helperText={settings
+                                ? `From ${formatSeconds(settings.minStepTimeSeconds)} `
+                                + `to ${formatSeconds(settings.maxStepTimeSeconds)}`
+                                : ''}
+                            type="number"
+                            size="small"
+                            slotProps={{htmlInput: {min: 0}}}
+                            sx={{width: 240}}
+                        />
+                        <Box>
+                            <Button variant="contained" disabled={!canStart} onClick={handleStart}>Start</Button>
+                        </Box>
                     </Stack>
-                    <TextField
-                        label="Seconds for each turn"
-                        value={stepTime}
-                        onChange={e => setStepTime(e.target.value)}
-                        error={!!settings && !stepTimeValid}
-                        helperText={settings
-                            ? `From ${formatSeconds(settings.minStepTimeSeconds)} `
-                            + `to ${formatSeconds(settings.maxStepTimeSeconds)}`
-                            : ''}
-                        type="number"
-                        size="small"
-                        slotProps={{htmlInput: {min: 0}}}
-                        sx={{width: 240}}
-                    />
-                    <Box>
-                        <Button variant="contained" disabled={!canStart} onClick={handleStart}>Start</Button>
-                    </Box>
-                </Stack>
-            </Card>
+                </Card>
+            </Collapse>
 
             {/* Sessions */}
             <Card variant="outlined">

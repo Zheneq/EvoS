@@ -48,15 +48,16 @@ Endpoints are defined as static minimal-API style controller classes:
   that created it (`owner`, its id and name), if one did. The manager's refusals
   are a 400 for a wrong request, a 404 for no such event and a 409 for the rest (the event's
   state, a player busy or offline, no game server free), with a body of a `message` and the
-  kind of refusal (`error`, `MatchEventError`). The admin page's Events (`pages/EventsPage.tsx`,
-  `/events`) uses it, with `controls/PlayerPicker.tsx` (online players, a search by handle, or
-  an account id) and `controls/CharacterPicker.tsx` (playable characters only): a form for a
-  new event that shows when each team fills its sub type, the events read every 10 seconds, a
-  service's event with its token's name (a link to the Service Tokens page, the token's id on
-  hover), the actions the event's state allows (completing and cancelling confirmed first, the
-  confirmation saying which service created the event and may be running it), a map picked
-  from the sub type's pool for a start, and the event replaced by the answer to each action, or
-  the list reloaded after a refusal.
+  kind of refusal (`error`, `MatchEventError`). The admin page's Events (`/events`, "Admin web
+  UI" below) uses it in its Match events section (`controls/MatchEventsSection.tsx`), with
+  `controls/PlayerPicker.tsx` (online players, a search by handle, or an account id) and
+  `controls/CharacterPicker.tsx` (playable characters only): a form for a new event that shows
+  when each team fills its sub type, the events, a service's event with its token's name (a
+  link to the Service Tokens page, the token's id on hover), the actions the event's state
+  allows (completing and cancelling confirmed first, the confirmation saying which service
+  created the event and may be running it), a map picked from the sub type's pool for a
+  start, and the event replaced by the answer to each action, or the list reloaded after a
+  refusal.
 - `ConfirmationPromptController` — the `Confirm` bot's prompts (doc 06, "Confirmation
   prompts"), under `/api/admin/prompt`: list (GET; the pending ones and the ones finished
   in the last day, newest first), one (GET `/{id}`), what a new one may have and has by
@@ -68,14 +69,14 @@ Endpoints are defined as static minimal-API style controller classes:
   was created, expires and finished. Admins see and cancel every prompt, the services'
   included. Refusals are a 400 for a wrong request or an unknown player, a 404 for no such
   prompt (or one finished more than a day ago) and a 409 for one finished already, with the
-  kind in `error` (`ConfirmationPromptError`). The admin page's Prompts (`pages/PromptsPage.tsx`,
-  `/prompts`) uses it: a form for a new prompt (a `PlayerPicker`, the question with its
-  length, the lifetime as a number of minutes, hours or days, set to the default), which
-  keeps the player and the lifetime for the next one; the prompts read every 10 seconds,
-  with their state, a pending prompt's player marked offline, a service's prompt with its
-  token's name (a link to the Service Tokens page, the token's id on hover), and Cancel,
-  confirmed first (the confirmation saying which service created the prompt and may be
-  waiting for the answer).
+  kind in `error` (`ConfirmationPromptError`). The admin page's Events uses it in its Prompts
+  section (`controls/PromptsSection.tsx`): a form for a new prompt (a `PlayerPicker`, the
+  question with its length, the lifetime as a number of minutes, hours or days, set to the
+  default), which keeps the player and the lifetime for the next one; the prompts, with their
+  state, a pending prompt's player marked offline, a service's prompt with its token's name
+  (a link to the Service Tokens page, the token's id on hover), and Cancel, confirmed first
+  (the confirmation saying which service created the prompt and may be waiting for the
+  answer).
 - `MapPickBanController` — the `Maps` bot's sessions (doc 06, "Map pick/ban"), under
   `/api/admin/mapPickBan`: list (GET; the ones in progress and the ones finished in the last
   day, newest first), one (GET `/{id}`), what a new one may have and has by default (GET
@@ -93,12 +94,12 @@ Endpoints are defined as static minimal-API style controller classes:
   Refusals are a 400 for a wrong request or an unknown player, a 404 for no such session (or
   one finished more than a day ago) and a 409 for a captain offline or in another session or
   a session finished already, with the kind in `error` (`MapPickBanError`). The admin page's
-  Pick/Ban (`pages/MapPickBanPage.tsx`, `/pick-ban`) uses it: a form for a new session (two
-  `PlayerPicker`s, marking a captain not online and one picked twice, the map count with
-  its order of turns, the pool as the maps to toggle, set to the default, and the seconds for
-  a turn), which keeps all but the captains for the next one; the sessions read every 5
-  seconds, with each captain's turn and its time left counting down, a captain of a session
-  in progress marked offline, the bans and picks (the random ones marked) with the maps left,
+  Events uses it in its Pick/Ban section (`controls/MapPickBanSection.tsx`): a form for a new
+  session (two `PlayerPicker`s, marking a captain not online and one picked twice, the map
+  count with its order of turns, the pool as the maps to toggle, set to the default, and the
+  seconds for a turn), which keeps all but the captains for the next one; the sessions, with
+  each captain's turn and its time left counting down, a captain of a session in progress
+  marked offline, the bans and picks (the random ones marked) with the maps left,
   the maps of the match with who picked each, a service's session with its token's name (a
   link to the Service Tokens page, the token's id on hover), and Abort, confirmed first (the
   confirmation saying which service started the session and may be waiting for the maps).
@@ -110,13 +111,13 @@ Endpoints are defined as static minimal-API style controller classes:
   when it was created, and the admin who created it with their handle or, for a service's,
   its token's id and name (`owner`). Admins see, rename and end either kind. Refusals are a
   400 for no name or one too long, a 404 for no such tournament and a 409 while one exists,
-  with the kind in `error` (`TournamentError`). The admin page's Tournament
-  (`pages/TournamentPage.tsx`, `/tournament`) uses it, read every 10 seconds: with none, a
-  form for a tryout tournament, which says that the lobby takes its commands itself; with
-  one, its name (a tryout marked), when and by whom it was created (a service's with its
-  token's name, a link to the Service Tokens page, the token's id on hover), Rename in
-  place, and End, confirmed first (for a service's, saying that the service is told and its
-  players' commands stop reaching it).
+  with the kind in `error` (`TournamentError`). The admin page's Events uses it in its
+  Tournament section (`controls/TournamentSection.tsx`): with none, a form for a tryout
+  tournament, which says that the lobby takes its commands itself; with one, its name (a
+  tryout marked), when and by whom it was created (a service's with its token's name, a link
+  to the Service Tokens page, the token's id on hover), Rename in place, and End, confirmed
+  first (for a service's, saying that the service is told and its players' commands stop
+  reaching it).
 - `ServiceTokenController` — the service API's tokens (below), under
   `/api/admin/service/token`: list (GET; with every scope there is and the longest
   lifetime, for the form, and each token's webhook URL), create (POST: name, optional
@@ -378,8 +379,17 @@ account id and handle of each), `tournament.status` and `tournament.withdraw`, e
 
 Create-React-App TypeScript app (MUI v7, axios, react-auth-kit). Pages under
 `src/components/pages` (dashboard, users, penalties, registration codes, server keys,
-match events, confirmation prompts, map pick/ban, the tournament, service tokens, shutdown control...); API client in `src/lib`. Static game imagery under `public/img`.
-Deployed separately; talks to the Admin API.
+events, service tokens, shutdown control...); API client in `src/lib`. Static game imagery
+under `public/img`. Deployed separately; talks to the Admin API.
+
+Events (`pages/EventsPage.tsx`, `/events`) holds what tournaments are run with, one section
+after another: the tournament, match events, map pick/ban and confirmation prompts
+(`controls/*Section.tsx`; each with its controller, above). A section has its title and
+description (`generic/SectionHeader.tsx`), and its form for a new one behind a button
+(`FormToggle`); a closed form stays mounted, so what was typed in it is kept until the admin
+leaves the page. The page has every section read its list again every 5 seconds (pick/ban
+captains take a turn in a minute or two), all at once, and on its one Refresh button. It
+reads the online players itself, for the sections' player pickers and offline marks.
 
 ## Metrics
 

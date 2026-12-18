@@ -115,7 +115,7 @@ the invitee being online.
 
 `ConfirmationPromptManager` (`LobbyServer/Chat/`, a container singleton) puts yes/no
 questions to players for admins, through the admin API's `ConfirmationPromptController` and
-the admin page's Prompts (`/prompts`), and for services, through the service API's
+the admin page's Events (`/events`), and for services, through the service API's
 `ServiceApiPromptController` (doc 09). The `Confirm` bot whispers a prompt to its player,
 who answers by whispering back `yes` or `1`, `no` or `0` (any case, trimmed); anything else
 is answered with "Sorry, I didn't understand" and the question again. Prompts are stored
@@ -176,8 +176,8 @@ answer, a cancellation and an expiry cannot both take effect.
 ## Map pick/ban (`Maps` bot)
 
 `MapPickBanManager` (`LobbyServer/Chat/`, a container singleton) runs map drafts for
-admins, through the admin API's `MapPickBanController` and the admin page's Pick/Ban
-(`/pick-ban`), and for services, through the service API's `ServiceApiMapPickBanController`
+admins, through the admin API's `MapPickBanController` and the admin page's Events
+(`/events`), and for services, through the service API's `ServiceApiMapPickBanController`
 (doc 09): two captains take turns banning and picking maps from a pool until the maps of
 their match are set. The `Maps` bot whispers the captain whose turn it is the maps left,
 numbered, and how long they have; they answer by whispering back a number, a map's display
@@ -239,7 +239,7 @@ the service API's `ServiceApiTournamentController` (doc 09) and runs it: the bot
 command to the service's webhook as a call and whispers the answer back. The service keeps
 the teams and decides (whether registration is open, team sizes, who may do what); the
 lobby keeps no team state. An admin may create one to try the bot out, through the admin
-API's `TournamentController` and the admin page's Tournament (`/tournament`): the lobby
+API's `TournamentController` and the admin page's Events (`/events`): the lobby
 takes its commands itself.
 
 - The tournament is an id (a new GUID), a name (trimmed, at most 100 characters), when it

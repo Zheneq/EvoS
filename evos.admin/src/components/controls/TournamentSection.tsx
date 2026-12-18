@@ -1,9 +1,8 @@
-import React, {useCallback, useState} from 'react';
-import {Alert, Box, Button, Card, Chip, Link, Stack, TextField, Tooltip, Typography} from '@mui/material';
+import React, {useCallback, useEffect, useState} from 'react';
+import {Alert, Box, Button, Card, Chip, Collapse, Link, Stack, TextField, Tooltip, Typography} from '@mui/material';
 import {Link as RouterLink, useNavigate} from 'react-router-dom';
 import {useAuthHeader} from 'react-auth-kit';
 import MilitaryTechRoundedIcon from '@mui/icons-material/MilitaryTechRounded';
-import RefreshRoundedIcon from '@mui/icons-material/RefreshRounded';
 import {
     createTournament,
     endTournament,
@@ -15,12 +14,9 @@ import {
     TOURNAMENT_MAX_NAME_LENGTH,
 } from '../../lib/Evos';
 import {EvosError, processError} from '../../lib/Error';
-import useInterval from '../../lib/useInterval';
 import BaseDialog from '../generic/BaseDialog';
 import ErrorDialog from '../generic/ErrorDialog';
-
-// A service may create or end its tournament at any time
-const REFRESH_MS = 10000;
+import SectionHeader, {FormToggle} from '../generic/SectionHeader';
 
 // What the admin is told before ending the tournament
 function endNote(tournament: Tournament): string {
@@ -41,13 +37,14 @@ function useName(initial: string) {
 
 // The tournament the Tournament chat bot takes players' commands for (TournamentController): one at a time, created
 // by a service on the service API, or here by an admin to try the bot out
-export default function TournamentPage() {
+export default function TournamentSection({refresh}: { refresh: number }) {
     // Null when there is none
     const [tournament, setTournament] = useState<Tournament | null>();
     const [loadError, setLoadError] = useState<EvosError>();
     const [error, setError] = useState<EvosError>();
     const [busy, setBusy] = useState(false);
     const [ending, setEnding] = useState(false);
+    const [formOpen, setFormOpen] = useState(false);
     // A new tournament's name, and the tournament's new name while the admin renames it
     const newName = useName('');
     const [renaming, setRenaming] = useState(false);
@@ -66,7 +63,7 @@ export default function TournamentPage() {
             .catch(e => processError(e, setLoadError, navigate));
     }, [authHeader, navigate]);
 
-    useInterval(load, REFRESH_MS);
+    useEffect(() => load(), [load, refresh]);
 
     // A refusal reloads the tournament: what the page showed was likely stale
     const act = (request: Promise<{ data: Tournament }>, then: (tournament: Tournament) => void) => {
@@ -85,6 +82,7 @@ export default function TournamentPage() {
         act(createTournament(new AbortController(), authHeader, newName.trimmed), created => {
             setTournament(created);
             newName.setName('');
+            setFormOpen(false);
         });
     };
 
@@ -108,7 +106,7 @@ export default function TournamentPage() {
         `${name.trimmed.length} of ${TOURNAMENT_MAX_NAME_LENGTH} characters`;
 
     return (
-        <Box sx={{width: '100%', display: 'flex', flexDirection: 'column', gap: 3}}>
+        <Box sx={{width: '100%'}}>
             {error && <ErrorDialog error={error} onDismiss={() => setError(undefined)}/>}
             <BaseDialog
                 title={ending && tournament ? `End ${tournament.name}?` : undefined}
@@ -122,74 +120,58 @@ export default function TournamentPage() {
                 onDismiss={() => setEnding(false)}
             />
 
-            {/* Header */}
-            <Box
-                sx={{
-                    display: 'flex',
-                    flexDirection: {xs: 'column', md: 'row'},
-                    justifyContent: 'space-between',
-                    alignItems: {xs: 'flex-start', md: 'center'},
-                    gap: 2,
-                    pb: 2,
-                    borderBottom: '1px solid',
-                    borderColor: 'divider',
-                }}
-            >
-                <Box>
-                    <Box sx={{display: 'flex', alignItems: 'center', gap: 1.5, mb: 0.5}}>
-                        <MilitaryTechRoundedIcon color="primary" sx={{fontSize: 32}}/>
-                        <Typography variant="h4" component="h1" sx={{fontWeight: 700, letterSpacing: '-0.5px'}}>
-                            Tournament
-                        </Typography>
-                    </Box>
-                    <Typography variant="body2" color="text.secondary">
-                        The tournament the Tournament bot takes players' commands for: they whisper it in the game to
-                        register a team, add and remove players, ask for their status, or withdraw. A service creates
-                        the tournament on the service API and runs it: the bot sends it each command, and whispers its
-                        answer back. One tournament runs at a time.
-                    </Typography>
-                </Box>
-                <Button variant="outlined" size="small" startIcon={<RefreshRoundedIcon/>} onClick={load}>
-                    Refresh
-                </Button>
-            </Box>
+            <SectionHeader
+                icon={<MilitaryTechRoundedIcon color="primary"/>}
+                title="Tournament"
+                action={tournament === null && (
+                    <FormToggle label="New tournament" open={formOpen} onToggle={() => setFormOpen(open => !open)}/>
+                )}
+            />
 
             {loadError && (
-                <Alert severity="error" onClose={() => setLoadError(undefined)}>
+                <Alert severity="error" onClose={() => setLoadError(undefined)} sx={{mb: 2}}>
                     Failed to load the tournament: {loadError.text}
                 </Alert>
             )}
 
+            {/* New tournament */}
+            <Collapse in={formOpen && tournament === null}>
+                <Card variant="outlined" sx={{p: 2, mb: 2}}>
+                    <Stack spacing={2}>
+                        <Alert severity="info">
+                            A tournament created here is for trying the bot out: the lobby takes every command itself
+                            and sends it nowhere, so players are told it is done. Services create tournaments for
+                            players on the service API.
+                        </Alert>
+                        <TextField
+                            label="Name"
+                            value={newName.name}
+                            onChange={e => newName.setName(e.target.value)}
+                            placeholder="Spring Cup"
+                            error={newName.tooLong}
+                            helperText={nameHelp(newName)}
+                            size="small"
+                            sx={{maxWidth: 400}}
+                        />
+                        <Box>
+                            <Button variant="contained" disabled={!newName.valid || busy} onClick={handleCreate}>
+                                Create a tournament to try out
+                            </Button>
+                        </Box>
+                    </Stack>
+                </Card>
+            </Collapse>
+
             {tournament === undefined
-                ? <Typography color="text.secondary">Loading...</Typography>
+                ? (
+                    <Card variant="outlined">
+                        <Typography sx={{p: 2}} color="text.secondary">Loading...</Typography>
+                    </Card>
+                )
                 : tournament === null
                     ? (
-                        /* New tournament */
-                        <Card variant="outlined" sx={{p: 2}}>
-                            <Stack spacing={2}>
-                                <Typography variant="h6">No tournament is running</Typography>
-                                <Alert severity="info">
-                                    A tournament created here is for trying the bot out: the lobby takes every command
-                                    itself and sends it nowhere, so players are told it is done. Services create
-                                    tournaments for players on the service API.
-                                </Alert>
-                                <TextField
-                                    label="Name"
-                                    value={newName.name}
-                                    onChange={e => newName.setName(e.target.value)}
-                                    placeholder="Spring Cup"
-                                    error={newName.tooLong}
-                                    helperText={nameHelp(newName)}
-                                    size="small"
-                                    sx={{maxWidth: 400}}
-                                />
-                                <Box>
-                                    <Button variant="contained" disabled={!newName.valid || busy}
-                                            onClick={handleCreate}>
-                                        Create a tournament to try out
-                                    </Button>
-                                </Box>
-                            </Stack>
+                        <Card variant="outlined">
+                            <Typography sx={{p: 2}} color="text.secondary">No tournament is running.</Typography>
                         </Card>
                     )
                     : (

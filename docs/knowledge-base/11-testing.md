@@ -259,8 +259,7 @@
   event, prompt, map pick/ban, tournament, service token and service API handlers (called
   directly; only the service API's also through their routes, by `ServiceApiServerTest`),
   Discord.
-- The admin UI (`evos.admin`), the Events, Prompts, Pick/Ban, Tournament and Service Tokens
-  pages included.
+- The admin UI (`evos.admin`), the Events and Service Tokens pages included.
 - The `Tournament` bot over the real chat and a service's webhook end to end: the bot's
   tests use fake organizers, the calls' tests a recording transport.
 - Webhooks over `https`: the transport is tested against receivers on the loopback over

@@ -5,6 +5,7 @@ import {
     Button,
     Card,
     Chip,
+    Collapse,
     Link,
     MenuItem,
     Stack,
@@ -21,7 +22,6 @@ import {
 import {Link as RouterLink, useNavigate} from 'react-router-dom';
 import {useAuthHeader} from 'react-auth-kit';
 import QuestionAnswerRoundedIcon from '@mui/icons-material/QuestionAnswerRounded';
-import RefreshRoundedIcon from '@mui/icons-material/RefreshRounded';
 import {
     cancelConfirmationPrompt,
     ConfirmationPrompt,
@@ -32,17 +32,13 @@ import {
     formatRelativeTime,
     getConfirmationPrompts,
     getConfirmationPromptSettings,
-    getStatus,
     PlayerData,
 } from '../../lib/Evos';
 import {EvosError, processError} from '../../lib/Error';
-import useInterval from '../../lib/useInterval';
 import BaseDialog from '../generic/BaseDialog';
 import ErrorDialog from '../generic/ErrorDialog';
-import PlayerPicker from '../controls/PlayerPicker';
-
-// Players answer in the game, so the list is kept fresh
-const REFRESH_MS = 10000;
+import SectionHeader, {FormToggle} from '../generic/SectionHeader';
+import PlayerPicker from './PlayerPicker';
 
 const STATE_COLORS: Record<ConfirmationPromptState, 'info' | 'success' | 'error' | 'default'> = {
     [ConfirmationPromptState.Pending]: 'info',
@@ -84,15 +80,15 @@ function ownerNote(prompt: ConfirmationPrompt): string {
 
 // Confirmation prompts: yes/no questions the Confirm chat bot whispers to a player (ConfirmationPromptController), the
 // ones services created on the service API included
-export default function PromptsPage() {
+export default function PromptsSection({refresh, onlinePlayers}: { refresh: number, onlinePlayers: PlayerData[] }) {
     const [prompts, setPrompts] = useState<ConfirmationPrompt[]>();
     const [settings, setSettings] = useState<ConfirmationPromptSettings>();
-    const [onlinePlayers, setOnlinePlayers] = useState<PlayerData[]>([]);
     const [loadError, setLoadError] = useState<EvosError>();
     const [error, setError] = useState<EvosError>();
     // The prompt being cancelled, or 'new' while one is created
     const [busy, setBusy] = useState<string>();
 
+    const [formOpen, setFormOpen] = useState(false);
     const [accountId, setAccountId] = useState<number>();
     const [text, setText] = useState('');
     // As typed, in the unit picked: the default until the admin changes it
@@ -127,12 +123,9 @@ export default function PromptsPage() {
                 setLoadError(undefined);
             })
             .catch(e => processError(e, setLoadError, navigate));
-        getStatus(authHeader)
-            .then(resp => setOnlinePlayers(resp.data.players))
-            .catch(() => {});
     }, [authHeader, navigate]);
 
-    useInterval(load, REFRESH_MS);
+    useEffect(() => load(), [load, refresh]);
 
     const trimmed = text.trim();
     const textTooLong = !!settings && trimmed.length > settings.maxTextLength;
@@ -170,10 +163,10 @@ export default function PromptsPage() {
     };
 
     return (
-        <Box sx={{width: '100%', display: 'flex', flexDirection: 'column', gap: 3}}>
+        <Box sx={{width: '100%'}}>
             {error && <ErrorDialog error={error} onDismiss={() => setError(undefined)}/>}
             <BaseDialog
-                title={cancelling && `Cancel the prompt to ${cancelling.handle ?? cancelling.accountId}?`}
+                title={cancelling &&`Cancel the prompt to ${cancelling.handle ?? cancelling.accountId}?`}
                 content={'If it is the one they are shown, they are told it was cancelled, and shown their next one.'
                     + (cancelling ? ownerNote(cancelling) : '')}
                 dismissText="Keep it"
@@ -185,100 +178,74 @@ export default function PromptsPage() {
                 onDismiss={() => setCancelling(undefined)}
             />
 
-            {/* Header */}
-            <Box
-                sx={{
-                    display: 'flex',
-                    flexDirection: {xs: 'column', md: 'row'},
-                    justifyContent: 'space-between',
-                    alignItems: {xs: 'flex-start', md: 'center'},
-                    gap: 2,
-                    pb: 2,
-                    borderBottom: '1px solid',
-                    borderColor: 'divider',
-                }}
-            >
-                <Box>
-                    <Box sx={{display: 'flex', alignItems: 'center', gap: 1.5, mb: 0.5}}>
-                        <QuestionAnswerRoundedIcon color="primary" sx={{fontSize: 32}}/>
-                        <Typography variant="h4" component="h1" sx={{fontWeight: 700, letterSpacing: '-0.5px'}}>
-                            Prompts
-                        </Typography>
-                    </Box>
-                    <Typography variant="body2" color="text.secondary">
-                        Yes/no questions the Confirm bot whispers to a player in the game. A player is shown one prompt
-                        at a time, their oldest pending one, and again at each login until it is finished. They answer
-                        by whispering back yes or no. A prompt is pending until they answer, it is cancelled or it
-                        expires; a finished one is listed for a day. Services put prompts to players too, on the
-                        service API: those are listed here as well, with the service that created them.
-                    </Typography>
-                </Box>
-                <Button variant="outlined" size="small" startIcon={<RefreshRoundedIcon/>} onClick={load}>
-                    Refresh
-                </Button>
-            </Box>
+            <SectionHeader
+                icon={<QuestionAnswerRoundedIcon color="primary"/>}
+                title="Prompts"
+                action={<FormToggle label="New prompt" open={formOpen} onToggle={() => setFormOpen(open => !open)}/>}
+            />
 
             {loadError && (
-                <Alert severity="error" onClose={() => setLoadError(undefined)}>
+                <Alert severity="error" onClose={() => setLoadError(undefined)} sx={{mb: 2}}>
                     Failed to load prompts: {loadError.text}
                 </Alert>
             )}
 
             {/* New prompt */}
-            <Card variant="outlined" sx={{p: 2}}>
-                <Stack spacing={2}>
-                    <Typography variant="h6">New prompt</Typography>
-                    <PlayerPicker
-                        label="Player"
-                        onChange={setAccountId}
-                        onlineOptions={onlinePlayers}
-                        authHeader={authHeader}
-                        sx={{maxWidth: 400}}
-                    />
-                    <TextField
-                        label="Question"
-                        value={text}
-                        onChange={e => setText(e.target.value)}
-                        placeholder="Will you play for team A tonight?"
-                        error={textTooLong}
-                        helperText={settings ? `${trimmed.length} of ${settings.maxTextLength} characters` : ''}
-                        multiline
-                        minRows={2}
-                        fullWidth
-                        size="small"
-                    />
-                    <Stack direction="row" spacing={1} alignItems="flex-start">
-                        <TextField
-                            label="Lifetime"
-                            value={lifetime}
-                            onChange={e => setLifetime(e.target.value)}
-                            error={!!settings && !lifetimeValid}
-                            helperText={settings
-                                ? `From ${formatLifetime(settings.minLifetimeMinutes)} `
-                                + `to ${formatLifetime(settings.maxLifetimeMinutes)}`
-                                : ''}
-                            type="number"
-                            size="small"
-                            slotProps={{htmlInput: {min: 0}}}
-                            sx={{width: 200}}
+            <Collapse in={formOpen}>
+                <Card variant="outlined" sx={{p: 2, mb: 2}}>
+                    <Stack spacing={2}>
+                        <PlayerPicker
+                            label="Player"
+                            onChange={setAccountId}
+                            onlineOptions={onlinePlayers}
+                            authHeader={authHeader}
+                            sx={{maxWidth: 400}}
                         />
                         <TextField
-                            select
-                            value={unitMinutes}
-                            onChange={e => setUnitMinutes(Number(e.target.value))}
+                            label="Question"
+                            value={text}
+                            onChange={e => setText(e.target.value)}
+                            placeholder="Will you play for team A tonight?"
+                            error={textTooLong}
+                            helperText={settings ? `${trimmed.length} of ${settings.maxTextLength} characters` : ''}
+                            multiline
+                            minRows={2}
+                            fullWidth
                             size="small"
-                            sx={{width: 120}}
-                        >
-                            {UNITS.map(unit => (
-                                <MenuItem key={unit.minutes} value={unit.minutes}>{unit.many}</MenuItem>
-                            ))}
-                        </TextField>
+                        />
+                        <Stack direction="row" spacing={1} alignItems="flex-start">
+                            <TextField
+                                label="Lifetime"
+                                value={lifetime}
+                                onChange={e => setLifetime(e.target.value)}
+                                error={!!settings && !lifetimeValid}
+                                helperText={settings
+                                    ? `From ${formatLifetime(settings.minLifetimeMinutes)} `
+                                    + `to ${formatLifetime(settings.maxLifetimeMinutes)}`
+                                    : ''}
+                                type="number"
+                                size="small"
+                                slotProps={{htmlInput: {min: 0}}}
+                                sx={{width: 200}}
+                            />
+                            <TextField
+                                select
+                                value={unitMinutes}
+                                onChange={e => setUnitMinutes(Number(e.target.value))}
+                                size="small"
+                                sx={{width: 120}}
+                            >
+                                {UNITS.map(unit => (
+                                    <MenuItem key={unit.minutes} value={unit.minutes}>{unit.many}</MenuItem>
+                                ))}
+                            </TextField>
+                        </Stack>
+                        <Box>
+                            <Button variant="contained" disabled={!canCreate} onClick={handleCreate}>Send prompt</Button>
+                        </Box>
                     </Stack>
-                    <Box>
-                        <Button variant="contained" disabled={!canCreate} onClick={handleCreate}>Send prompt</Button>
-                    </Box>
-                </Stack>
-            </Card>
+                </Card>
+            </Collapse>
 
             {/* Prompts */}
             <Card variant="outlined">

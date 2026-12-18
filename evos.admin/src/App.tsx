@@ -15,9 +15,6 @@ import ReportHistoryPage from './components/pages/ReportHistoryPage';
 import GameServersPage from './components/pages/GameServersPage';
 import EventsPage from './components/pages/EventsPage';
 import ServiceTokensPage from './components/pages/ServiceTokensPage';
-import PromptsPage from './components/pages/PromptsPage';
-import MapPickBanPage from './components/pages/MapPickBanPage';
-import TournamentPage from './components/pages/TournamentPage';
 import AppTheme from './theme/AppTheme';
 import { DashboardLayout } from './components/layout';
 
@@ -56,9 +53,6 @@ function App() {
             <Route path="/account/:accountId/feedback" element={page('Report History', <ReportHistoryPage />)} />
             <Route path="/game-servers" element={page('Game Servers', <GameServersPage />)} />
             <Route path="/events" element={page('Events', <EventsPage />)} />
-            <Route path="/prompts" element={page('Prompts', <PromptsPage />)} />
-            <Route path="/pick-ban" element={page('Pick/Ban', <MapPickBanPage />)} />
-            <Route path="/tournament" element={page('Tournament', <TournamentPage />)} />
             <Route path="/service-tokens" element={page('Service Tokens', <ServiceTokensPage />)} />
           </Routes>
         </DashboardLayout>
