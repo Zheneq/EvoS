@@ -1,6 +1,7 @@
 import {useState} from "react";
 import {
     GameData,
+    isDedicatedServer,
     PlayerData,
     ServerData,
     shutdownServer,
@@ -75,7 +76,7 @@ export default function Server({info, game, playerData}: Props) {
                 <Tooltip arrow title={info.id}>
                     <Typography variant="h3">{buildTitle(info, game)}</Typography>
                 </Tooltip>
-                {game && info.name !== "Custom game" && (
+                {game && isDedicatedServer(info) && (
                     <Button
                         disabled={processing}
                         variant="contained"

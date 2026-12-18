@@ -1,5 +1,5 @@
 import React, {useCallback, useMemo, useState} from 'react';
-import {getStatus, Status} from "../../lib/Evos";
+import {getStatus, isDedicatedServer, Status} from "../../lib/Evos";
 import {
     alpha,
     Box,
@@ -133,10 +133,14 @@ function StatusPage() {
         return sortedServers.filter(s => games.get(s.id));
     }, [sortedServers, games]);
 
+    const fleetServers = useMemo(() => sortedServers.filter(isDedicatedServer), [sortedServers]);
+
     const idleServers = useMemo(() => {
         if (!games) return [];
-        return sortedServers.filter(s => !games.get(s.id));
-    }, [sortedServers, games]);
+        return fleetServers.filter(s => !games.get(s.id));
+    }, [fleetServers, games]);
+
+    const activeFleetCount = fleetServers.length - idleServers.length;
 
     const activeQueues = useMemo(() => {
         if (!status) return [];
@@ -389,9 +393,9 @@ function StatusPage() {
                                     Dedicated Servers
                                 </Typography>
                                 <Typography variant="h6" fontWeight={700} lineHeight={1.2}>
-                                    {status.servers.length}{' '}
+                                    {fleetServers.length}{' '}
                                     <Typography component="span" variant="caption" color="text.secondary">
-                                        ({activeServers.length} active)
+                                        ({activeFleetCount} active)
                                     </Typography>
                                 </Typography>
                             </Box>
@@ -438,7 +442,7 @@ function StatusPage() {
                     value="servers"
                     icon={<DnsRoundedIcon sx={{ fontSize: 18 }} />}
                     iconPosition="start"
-                    label={`Servers (${status?.servers?.length ?? 0})`}
+                    label={`Servers (${fleetServers.length})`}
                     sx={{ textTransform: 'none', fontWeight: 600 }}
                 />
             </Tabs>
@@ -562,7 +566,7 @@ function StatusPage() {
                                 Dedicated Server Fleet
                             </Typography>
                             <Chip
-                                label={`${activeServers.length} Active / ${idleServers.length} Idle`}
+                                label={`${activeFleetCount} Active / ${idleServers.length} Idle`}
                                 size="small"
                                 color="secondary"
                                 variant="outlined"
@@ -572,7 +576,7 @@ function StatusPage() {
                     </Box>
 
                     <Grid container spacing={1.5}>
-                        {sortedServers.map((s) => {
+                        {fleetServers.map((s) => {
                             const isRunningGame = !!games?.get(s.id);
                             const game = games?.get(s.id);
                             return (

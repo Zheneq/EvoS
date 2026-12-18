@@ -55,6 +55,13 @@ export interface ServerData {
     name: string;
 }
 
+// The lobby lists each custom game that has not started yet as a server with this name
+const CUSTOM_GAME_SERVER_NAME = "Custom game";
+
+export function isDedicatedServer(server: ServerData): boolean {
+    return server.name !== CUSTOM_GAME_SERVER_NAME;
+}
+
 export interface GameData {
     id: string;
     ts: string;
