@@ -255,7 +255,7 @@ function StatusPage() {
             {status && (
                 <Grid container spacing={1.5}>
                     <Grid size={{ xs: 12, sm: 6, md: 2.4 }}>
-                        <Card variant="outlined" sx={{ p: 2, display: 'flex', alignItems: 'center', gap: 1.5 }}>
+                        <Card variant="outlined" sx={{ p: 2, height: '100%', display: 'flex', alignItems: 'center', gap: 1.5 }}>
                             <Box
                                 sx={{
                                     p: 1.25,
@@ -281,7 +281,7 @@ function StatusPage() {
                     </Grid>
 
                     <Grid size={{ xs: 12, sm: 6, md: 2.4 }}>
-                        <Card variant="outlined" sx={{ p: 2, display: 'flex', alignItems: 'center', gap: 1.5 }}>
+                        <Card variant="outlined" sx={{ p: 2, height: '100%', display: 'flex', alignItems: 'center', gap: 1.5 }}>
                             <Box
                                 sx={{
                                     p: 1.25,
@@ -312,7 +312,7 @@ function StatusPage() {
                     </Grid>
 
                     <Grid size={{ xs: 12, sm: 6, md: 2.4 }}>
-                        <Card variant="outlined" sx={{ p: 2, display: 'flex', alignItems: 'center', gap: 1.5 }}>
+                        <Card variant="outlined" sx={{ p: 2, height: '100%', display: 'flex', alignItems: 'center', gap: 1.5 }}>
                             <Box
                                 sx={{
                                     p: 1.25,
@@ -343,7 +343,7 @@ function StatusPage() {
                     </Grid>
 
                     <Grid size={{ xs: 12, sm: 6, md: 2.4 }}>
-                        <Card variant="outlined" sx={{ p: 2, display: 'flex', alignItems: 'center', gap: 1.5 }}>
+                        <Card variant="outlined" sx={{ p: 2, height: '100%', display: 'flex', alignItems: 'center', gap: 1.5 }}>
                             <Box
                                 sx={{
                                     p: 1.25,
@@ -374,7 +374,7 @@ function StatusPage() {
                     </Grid>
 
                     <Grid size={{ xs: 12, sm: 6, md: 2.4 }}>
-                        <Card variant="outlined" sx={{ p: 2, display: 'flex', alignItems: 'center', gap: 1.5 }}>
+                        <Card variant="outlined" sx={{ p: 2, height: '100%', display: 'flex', alignItems: 'center', gap: 1.5 }}>
                             <Box
                                 sx={{
                                     p: 1.25,
@@ -575,61 +575,68 @@ function StatusPage() {
                         </Box>
                     </Box>
 
-                    <Grid container spacing={1.5}>
+                    {/* A CSS grid rather than <Grid>: gridAutoRows '1fr' evens out the heights across wrapped lines too */}
+                    <Box
+                        sx={{
+                            display: 'grid',
+                            gap: 1.5,
+                            gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, 1fr)', md: 'repeat(3, 1fr)', lg: 'repeat(4, 1fr)' },
+                            gridAutoRows: '1fr',
+                        }}
+                    >
                         {fleetServers.map((s) => {
                             const isRunningGame = !!games?.get(s.id);
                             const game = games?.get(s.id);
                             return (
-                                <Grid key={s.id} size={{ xs: 12, sm: 6, md: 4, lg: 3 }}>
-                                    <Paper
-                                        variant="outlined"
-                                        sx={{
-                                            p: 1.75,
-                                            display: 'flex',
-                                            flexDirection: 'column',
-                                            gap: 1,
-                                            borderRadius: 2,
-                                            backgroundColor: (theme) =>
-                                                isRunningGame
-                                                    ? alpha(theme.palette.primary.main, 0.04)
-                                                    : alpha(theme.palette.primary.main, 0.1),
-                                            borderLeft: '4px solid',
-                                            borderLeftColor: isRunningGame ? 'primary.main' : 'success.main',
-                                        }}
-                                    >
-                                        <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                                            <Stack direction="row" spacing={1} alignItems="center">
-                                                <StorageRoundedIcon
-                                                    sx={{
-                                                        fontSize: 20,
-                                                        color: isRunningGame ? 'primary.main' : 'text.secondary',
-                                                    }}
-                                                />
-                                                <Typography variant="body2" fontWeight={700}>
-                                                    {s.name}
-                                                </Typography>
-                                            </Stack>
-                                            <Chip
-                                                label={isRunningGame ? "In Match" : "Ready"}
-                                                size="small"
-                                                color={isRunningGame ? "primary" : "success"}
-                                                variant={isRunningGame ? "filled" : "outlined"}
-                                                sx={{ height: 20, fontSize: '0.675rem', fontWeight: 700 }}
+                                <Paper
+                                    key={s.id}
+                                    variant="outlined"
+                                    sx={{
+                                        p: 1.75,
+                                        display: 'flex',
+                                        flexDirection: 'column',
+                                        gap: 1,
+                                        borderRadius: 2,
+                                        backgroundColor: (theme) =>
+                                            isRunningGame
+                                                ? alpha(theme.palette.primary.main, 0.04)
+                                                : alpha(theme.palette.primary.main, 0.1),
+                                        borderLeft: '4px solid',
+                                        borderLeftColor: isRunningGame ? 'primary.main' : 'success.main',
+                                    }}
+                                >
+                                    <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                                        <Stack direction="row" spacing={1} alignItems="center">
+                                            <StorageRoundedIcon
+                                                sx={{
+                                                    fontSize: 20,
+                                                    color: isRunningGame ? 'primary.main' : 'text.secondary',
+                                                }}
                                             />
-                                        </Box>
-                                        <Typography variant="caption" color="text.secondary" sx={{ fontFamily: 'monospace' }}>
-                                            ID: {s.id}
-                                        </Typography>
-                                        {game && (
-                                            <Typography variant="caption" color="primary" fontWeight={600}>
-                                                {game.gameType} • {game.gameSubType?.split('@')[0]}
+                                            <Typography variant="body2" fontWeight={700}>
+                                                {s.name}
                                             </Typography>
-                                        )}
-                                    </Paper>
-                                </Grid>
+                                        </Stack>
+                                        <Chip
+                                            label={isRunningGame ? "In Match" : "Ready"}
+                                            size="small"
+                                            color={isRunningGame ? "primary" : "success"}
+                                            variant={isRunningGame ? "filled" : "outlined"}
+                                            sx={{ height: 20, fontSize: '0.675rem', fontWeight: 700 }}
+                                        />
+                                    </Box>
+                                    <Typography variant="caption" color="text.secondary" sx={{ fontFamily: 'monospace' }}>
+                                        ID: {s.id}
+                                    </Typography>
+                                    {game && (
+                                        <Typography variant="caption" color="primary" fontWeight={600}>
+                                            {game.gameType} • {game.gameSubType?.split('@')[0]}
+                                        </Typography>
+                                    )}
+                                </Paper>
                             );
                         })}
-                    </Grid>
+                    </Box>
                 </Box>
             )}
         </Box>

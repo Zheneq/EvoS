@@ -296,7 +296,7 @@ export const MatchHistory: React.FC<MatchHistoryProps> = ({accountId}: MatchHist
             {!loading && matches.length > 0 && (
                 <Grid container spacing={1.5} sx={{ mb: 2.5 }}>
                     <Grid size={{ xs: 12, sm: 6, md: 3 }}>
-                        <Card variant="outlined" sx={{ p: 1.75, display: 'flex', alignItems: 'center', gap: 1.5 }}>
+                        <Card variant="outlined" sx={{ p: 1.75, height: '100%', display: 'flex', alignItems: 'center', gap: 1.5 }}>
                             <Box
                                 sx={{
                                     p: 1,
@@ -322,7 +322,7 @@ export const MatchHistory: React.FC<MatchHistoryProps> = ({accountId}: MatchHist
                     </Grid>
 
                     <Grid size={{ xs: 12, sm: 6, md: 3 }}>
-                        <Card variant="outlined" sx={{ p: 1.75, display: 'flex', alignItems: 'center', gap: 1.5 }}>
+                        <Card variant="outlined" sx={{ p: 1.75, height: '100%', display: 'flex', alignItems: 'center', gap: 1.5 }}>
                             <Box
                                 sx={{
                                     p: 1,
@@ -353,7 +353,7 @@ export const MatchHistory: React.FC<MatchHistoryProps> = ({accountId}: MatchHist
                     </Grid>
 
                     <Grid size={{ xs: 12, sm: 6, md: 3 }}>
-                        <Card variant="outlined" sx={{ p: 1.75, display: 'flex', alignItems: 'center', gap: 1.5 }}>
+                        <Card variant="outlined" sx={{ p: 1.75, height: '100%', display: 'flex', alignItems: 'center', gap: 1.5 }}>
                             <Box
                                 sx={{
                                     p: 1,
@@ -379,7 +379,7 @@ export const MatchHistory: React.FC<MatchHistoryProps> = ({accountId}: MatchHist
                     </Grid>
 
                     <Grid size={{ xs: 12, sm: 6, md: 3 }}>
-                        <Card variant="outlined" sx={{ p: 1.75, display: 'flex', alignItems: 'center', gap: 1.5 }}>
+                        <Card variant="outlined" sx={{ p: 1.75, height: '100%', display: 'flex', alignItems: 'center', gap: 1.5 }}>
                             <Box
                                 sx={{
                                     p: 1,

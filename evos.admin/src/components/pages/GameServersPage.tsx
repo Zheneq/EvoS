@@ -256,7 +256,7 @@ export default function GameServersPage() {
             {/* Metrics Overview Cards */}
             <Grid container spacing={2}>
                 <Grid size={{ xs: 6, sm: 3 }}>
-                    <Card variant="outlined" sx={{ p: 2, display: 'flex', alignItems: 'center', gap: 2 }}>
+                    <Card variant="outlined" sx={{ p: 2, height: '100%', display: 'flex', alignItems: 'center', gap: 2 }}>
                         <DnsRoundedIcon color="primary" sx={{ fontSize: 32, opacity: 0.8 }} />
                         <Box>
                             <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 600 }}>
@@ -269,7 +269,7 @@ export default function GameServersPage() {
                     </Card>
                 </Grid>
                 <Grid size={{ xs: 6, sm: 3 }}>
-                    <Card variant="outlined" sx={{ p: 2, display: 'flex', alignItems: 'center', gap: 2 }}>
+                    <Card variant="outlined" sx={{ p: 2, height: '100%', display: 'flex', alignItems: 'center', gap: 2 }}>
                         <CheckCircleRoundedIcon color="success" sx={{ fontSize: 32, opacity: 0.8 }} />
                         <Box>
                             <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 600 }}>
@@ -282,7 +282,7 @@ export default function GameServersPage() {
                     </Card>
                 </Grid>
                 <Grid size={{ xs: 6, sm: 3 }}>
-                    <Card variant="outlined" sx={{ p: 2, display: 'flex', alignItems: 'center', gap: 2 }}>
+                    <Card variant="outlined" sx={{ p: 2, height: '100%', display: 'flex', alignItems: 'center', gap: 2 }}>
                         <HourglassEmptyRoundedIcon color="warning" sx={{ fontSize: 32, opacity: 0.8 }} />
                         <Box>
                             <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 600 }}>
@@ -295,7 +295,7 @@ export default function GameServersPage() {
                     </Card>
                 </Grid>
                 <Grid size={{ xs: 6, sm: 3 }}>
-                    <Card variant="outlined" sx={{ p: 2, display: 'flex', alignItems: 'center', gap: 2 }}>
+                    <Card variant="outlined" sx={{ p: 2, height: '100%', display: 'flex', alignItems: 'center', gap: 2 }}>
                         <SecurityRoundedIcon color="error" sx={{ fontSize: 32, opacity: 0.8 }} />
                         <Box>
                             <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 600 }}>
