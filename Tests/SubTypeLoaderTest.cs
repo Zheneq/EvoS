@@ -2,6 +2,7 @@ using CentralServer.LobbyServer.Gamemode;
 using CentralServer.LobbyServer.Matchmaking;
 using CentralServer.LobbyServer.Utils;
 using EvoS.Framework.Network.Static;
+using Newtonsoft.Json.Linq;
 using Tests.Lib;
 using Xunit.Abstractions;
 using static Tests.Lib.TestSubTypeFiles;
@@ -179,16 +180,20 @@ public class SubTypeLoaderTest(ITestOutputHelper output) : EvosTest(output)
         Assert.Empty(_errors);
     }
 
-    // A copy to change, as a game is given
+    // A copy to change, as a game is given: a game sets its turn time (Game.BuildGameInfo)
     [Fact]
     public void CloneSubTypes_Copies()
     {
-        SubTypeSnapshot snapshot = Load(new FakeConfigFiles().With(DeathMatch, SubTypes(SubType(Base))));
+        JObject entry = SubType(Base);
+        entry["GameOverrides"] = new JObject { ["TurnTimeSpan"] = "00:00:20" };
+        SubTypeSnapshot snapshot = Load(new FakeConfigFiles().With(DeathMatch, SubTypes(entry)));
 
         List<GameSubType> copies = snapshot.CloneSubTypes();
         copies[0].LocalizedName = Other;
+        copies[0].GameOverrides.TurnTimeSpan = TimeSpan.FromSeconds(30);
 
         Assert.Equal([Base], Names(snapshot));
+        Assert.Equal(TimeSpan.FromSeconds(20), snapshot.GetSubType(0).GameOverrides.TurnTimeSpan);
     }
 
     [Fact]

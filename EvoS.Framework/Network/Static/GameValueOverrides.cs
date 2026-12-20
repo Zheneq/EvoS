@@ -6,6 +6,8 @@ namespace EvoS.Framework.Network.Static
     [EvosMessage(161)]
     public class GameValueOverrides
     {
+        public GameValueOverrides Clone() => (GameValueOverrides)MemberwiseClone(); // custom
+
         public void SetIntOverride(OverrideAbleGameValue overrideValueType, int? value)
         {
             if (overrideValueType == OverrideAbleGameValue.InitialTimeBankConsumables)

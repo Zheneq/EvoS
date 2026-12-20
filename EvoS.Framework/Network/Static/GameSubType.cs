@@ -18,6 +18,7 @@ namespace EvoS.Framework.Network.Static
             {
                 gameSubType.GameMapConfigs.Add(gameMapConfig.Clone());
             }
+            gameSubType.GameOverrides = GameOverrides?.Clone(); // custom
 
             return gameSubType;
         }
