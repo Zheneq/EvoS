@@ -64,6 +64,15 @@ namespace EvoS.Framework.DataAccess.Mock
                 .FirstOrDefault();
         }
 
+        public List<RegistrationCodeDao.RegistrationCodeEntry> FindUsedByDiscordUser(ulong discordUserId, int limit)
+        {
+            return _entries.Values
+                .Where(entry => entry.DiscordUserId == discordUserId && entry.IsUsed)
+                .OrderBy(entry => entry.UsedAt)
+                .Take(limit)
+                .ToList();
+        }
+
         public void Save(RegistrationCodeDao.RegistrationCodeEntry entry)
         {
             _entries[entry.Code] = entry;

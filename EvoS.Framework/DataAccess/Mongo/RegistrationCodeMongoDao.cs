@@ -70,6 +70,15 @@ namespace EvoS.Framework.DataAccess.Mongo
                 .FirstOrDefault();
         }
 
+        public List<RegistrationCodeDao.RegistrationCodeEntry> FindUsedByDiscordUser(ulong discordUserId, int limit)
+        {
+            return c
+                .Find(f.And(f.Eq("DiscordUserId", discordUserId), f.Ne("UsedBy", 0L)))
+                .Sort(s.Ascending("UsedAt"))
+                .Limit(limit)
+                .ToList();
+        }
+
         public void Save(RegistrationCodeDao.RegistrationCodeEntry entry)
         {
             insert(entry.Code, entry);

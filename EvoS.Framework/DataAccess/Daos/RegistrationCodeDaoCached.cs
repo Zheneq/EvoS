@@ -78,6 +78,13 @@ namespace EvoS.Framework.DataAccess.Daos
             return entry;
         }
 
+        public List<RegistrationCodeDao.RegistrationCodeEntry> FindUsedByDiscordUser(ulong discordUserId, int limit)
+        {
+            List<RegistrationCodeDao.RegistrationCodeEntry> daoEntries = dao.FindUsedByDiscordUser(discordUserId, limit);
+            daoEntries.ForEach(Cache);
+            return daoEntries;
+        }
+
         public void Save(RegistrationCodeDao.RegistrationCodeEntry entry)
         {
             dao.Save(entry);

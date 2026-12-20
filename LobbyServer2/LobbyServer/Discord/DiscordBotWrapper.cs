@@ -45,6 +45,9 @@ namespace CentralServer.LobbyServer.Discord
         private const string MODAL_DECLINE = "req_decline_modal";
         private const string MODAL_REASON_INPUT = "reason";
 
+        // Keeps the admin notification's field within Discord's 1024 characters
+        private const int MaxListedAccounts = 10;
+
         public DiscordBotWrapper()
         {
             log.Info("Discord bot is enabled");
@@ -347,7 +350,17 @@ namespace CentralServer.LobbyServer.Discord
             };
             dao.Save(entry);
 
-            await SendUsernameRequestNotification(command, entry);
+            await SendUsernameRequestNotification(
+                command,
+                entry,
+                expiredRequest: existing is
+                {
+                    State: RegistrationCodeDao.RegistrationState.Issued,
+                    IsUsed: false,
+                    HasExpired: true
+                }
+                    ? existing
+                    : null);
 
             await command.RespondAsync(
                 $"Your request for `{name}` has been submitted for review. " +
@@ -399,7 +412,7 @@ namespace CentralServer.LobbyServer.Discord
                 entry.RequestedAt = DateTime.UtcNow;
                 dao.Save(entry);
 
-                await SendUsernameRequestNotification(command, entry);
+                await SendUsernameRequestNotification(command, entry, resent: true);
 
                 await command.RespondAsync(
                     "Your registration code has expired. Your request has been sent back for review.",
@@ -592,7 +605,9 @@ namespace CentralServer.LobbyServer.Discord
 
         private async Task SendUsernameRequestNotification(
             SocketSlashCommand command,
-            RegistrationCodeDao.RegistrationCodeEntry entry)
+            RegistrationCodeDao.RegistrationCodeEntry entry,
+            bool resent = false,
+            RegistrationCodeDao.RegistrationCodeEntry expiredRequest = null)
         {
             var adminRequestChannelId = DiscordBotConfiguration.Get().AdminNotificationChannelId;
             if (adminRequestChannelId is null or 0)
@@ -601,32 +616,57 @@ namespace CentralServer.LobbyServer.Discord
             }
 
             string joined = entry.DiscordJoinedAt.HasValue
-                ? $"<t:{ToUnix(entry.DiscordJoinedAt.Value)}:D> (<t:{ToUnix(entry.DiscordJoinedAt.Value)}:R>)"
+                ? DiscordDate(entry.DiscordJoinedAt.Value)
                 : "Unknown";
 
             EmbedBuilder builder = new EmbedBuilder
             {
-                Title = "New username request",
+                Title = resent ? "Resent username request" : "New username request",
                 Color = Color.Gold,
                 Fields =
                 {
                     new EmbedFieldBuilder { Name = "Requested username", Value = $"`{entry.IssuedTo}`" },
                     new EmbedFieldBuilder { Name = "Discord user", Value = $"<@{entry.DiscordUserId}>" },
-                    new EmbedFieldBuilder
-                    {
-                        Name = "Registered",
-                        Value = $"<t:{ToUnix(entry.DiscordCreatedAt)}:D> (<t:{ToUnix(entry.DiscordCreatedAt)}:R>)"
-                    },
+                    new EmbedFieldBuilder { Name = "Registered", Value = DiscordDate(entry.DiscordCreatedAt) },
                     new EmbedFieldBuilder { Name = "Joined server", Value = joined },
                 }
             };
 
-            if (DoesRequesterHaveApprovedRole(command))
+            if (resent)
+            {
+                builder.Color = Color.Blue;
+                builder.AddField("🔁 Code expired", $"Approved {DiscordDate(entry.IssuedAt)}, never used");
+            }
+            else if (expiredRequest is not null)
+            {
+                builder.Color = Color.Blue;
+                string earlierRequest = expiredRequest.IssuedTo == entry.IssuedTo
+                    ? "An earlier request for this username"
+                    : $"An earlier request for a different username, `{expiredRequest.IssuedTo}`,";
+                builder.AddField(
+                    "⌛ Earlier request expired",
+                    $"{earlierRequest} was approved {DiscordDate(expiredRequest.IssuedAt)} and has expired unused");
+            }
+
+            List<RegistrationCodeDao.RegistrationCodeEntry> registered = DB.Get().RegistrationCodeDao
+                .FindUsedByDiscordUser(entry.DiscordUserId, MaxListedAccounts);
+            if (registered.Count > 0)
             {
                 builder.Color = Color.Orange;
                 builder.AddField(
                     "⚠️ Already registered",
-                    $"Already has the <@&{DiscordBotConfiguration.Get().ApprovedRoleId}> role");
+                    string.Join("\n", registered.Select(code =>
+                        $"`{DB.Get().AccountDao.GetAccount(code.UsedBy)?.UserName ?? code.IssuedTo}`, " +
+                        $"registered {DiscordDate(code.UsedAt)}")));
+            }
+            // The role is granted on approval, so an expired approval is where the requester's role came from.
+            else if (!resent && expiredRequest is null && DoesRequesterHaveApprovedRole(command))
+            {
+                builder.Color = Color.Orange;
+                builder.AddField(
+                    "⚠️ Possibly registered",
+                    $"Has the <@&{DiscordBotConfiguration.Get().ApprovedRoleId}> role, " +
+                    "but no game account is tied to this Discord user");
             }
 
             Embed embed = builder.Build();
@@ -667,6 +707,11 @@ namespace CentralServer.LobbyServer.Discord
         private static long ToUnix(DateTime utc)
         {
             return new DateTimeOffset(DateTime.SpecifyKind(utc, DateTimeKind.Utc)).ToUnixTimeSeconds();
+        }
+
+        private static string DiscordDate(DateTime utc)
+        {
+            return $"<t:{ToUnix(utc)}:D> (<t:{ToUnix(utc)}:R>)";
         }
 
         private static Task Log(LogMessage msg)
