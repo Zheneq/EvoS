@@ -53,6 +53,14 @@ namespace EvoS.Framework.Network.Static
             }
         }
 
+        // custom. The sets themselves are shared
+        public TeamCompositionRules Clone()
+        {
+            TeamCompositionRules clone = (TeamCompositionRules)MemberwiseClone();
+            clone.Rules = Rules is null ? null : new Dictionary<SlotTypes, FreelancerSet>(Rules);
+            return clone;
+        }
+
         [EvosMessage(135)]
         public Dictionary<SlotTypes, FreelancerSet> Rules;
 

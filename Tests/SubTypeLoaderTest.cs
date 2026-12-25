@@ -1,3 +1,4 @@
+using System.Reflection;
 using CentralServer.LobbyServer.Gamemode;
 using CentralServer.LobbyServer.Matchmaking;
 using CentralServer.LobbyServer.Utils;
@@ -194,6 +195,35 @@ public class SubTypeLoaderTest(ITestOutputHelper output) : EvosTest(output)
 
         Assert.Equal([Base], Names(snapshot));
         Assert.Equal(TimeSpan.FromSeconds(20), snapshot.GetSubType(0).GameOverrides.TurnTimeSpan);
+    }
+
+    // None of its lists and objects are the original's
+    [Fact]
+    public void Clone_SharesNothingThatCanChange()
+    {
+        GameSubType original = new()
+        {
+            GameMapConfigs = [new GameMapConfig("map")],
+            Mods = [GameSubType.SubTypeMods.Exclusive],
+            Requirements = RequirementCollection.Create(),
+            TeamComposition = new TeamCompositionRules { Rules = [] },
+            GameOverrides = new GameValueOverrides(),
+            RankedSelectionOrder = [GameSubType.RankedSelectionOrderType.Random],
+        };
+
+        GameSubType copy = original.Clone();
+
+        FieldInfo[] references = typeof(GameSubType).GetFields(BindingFlags.Instance | BindingFlags.Public)
+            .Where(field => !field.FieldType.IsValueType && field.FieldType != typeof(string))
+            .ToArray();
+        Assert.All(references, field =>
+        {
+            Assert.True(field.GetValue(original) is not null, $"{field.Name} is not set by the test");
+            Assert.NotSame(field.GetValue(original), field.GetValue(copy));
+        });
+        Assert.Equal(original.Mods, copy.Mods);
+        Assert.Equal(original.RankedSelectionOrder, copy.RankedSelectionOrder);
+        Assert.NotSame(original.TeamComposition.Rules, copy.TeamComposition.Rules);
     }
 
     [Fact]

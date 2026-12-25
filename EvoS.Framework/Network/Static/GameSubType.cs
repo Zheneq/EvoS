@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using EvoS.Framework.Constants.Enums;
 using EvoS.Framework.Misc;
 using Newtonsoft.Json;
@@ -18,7 +19,12 @@ namespace EvoS.Framework.Network.Static
             {
                 gameSubType.GameMapConfigs.Add(gameMapConfig.Clone());
             }
-            gameSubType.GameOverrides = GameOverrides?.Clone(); // custom
+            // custom: the original does not copy these
+            gameSubType.GameOverrides = GameOverrides?.Clone();
+            gameSubType.Mods = Mods?.ToList();
+            gameSubType.Requirements = Requirements?.Clone();
+            gameSubType.TeamComposition = TeamComposition?.Clone();
+            gameSubType.RankedSelectionOrder = RankedSelectionOrder?.ToList();
 
             return gameSubType;
         }

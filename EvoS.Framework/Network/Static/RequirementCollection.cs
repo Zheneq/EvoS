@@ -78,6 +78,15 @@ public class RequirementCollection : IEnumerable<QueueRequirement>, IEnumerable
 		m_dirty = true;
 	}
 
+	// custom. The requirements themselves are shared: each is a byte array nobody writes to
+	public RequirementCollection Clone()
+	{
+		RequirementCollection clone = (RequirementCollection)MemberwiseClone();
+		clone.RequirementsAsBinaryData = RequirementsAsBinaryData is null ? null : new List<byte[]>(RequirementsAsBinaryData);
+		clone.m_queueRequirementAsList = new List<QueueRequirement>(m_queueRequirementAsList);
+		return clone;
+	}
+
 	public bool Exists(Predicate<QueueRequirement> match)
 	{
 		foreach (QueueRequirement obj in this)
