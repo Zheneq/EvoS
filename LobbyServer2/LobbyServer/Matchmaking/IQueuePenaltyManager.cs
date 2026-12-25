@@ -10,13 +10,13 @@ public interface IQueuePenaltyManager
 
     /// <summary>
     /// The account got a queue block (a new one, or an existing one extended or re-applied), so it must not stay
-    /// in the queue. Not raised for a pardon. May be raised under the game's lock.
+    /// in the queue. Not raised for a pardon.
     /// </summary>
     event Action<long> QueueBlockApplied;
 
-    void IssueQueuePenalties(long accountId, Game game);
-    void OnGameEnded(Game game);
-    void PardonQueuePenalties(Game game, QueuePenaltyManager.PardonReason reason);
+    void IssueQueuePenalties(long accountId, IMatchFacts game);
+    void OnGameEnded(IMatchFacts game);
+    void PardonQueuePenalties(IMatchFacts game, QueuePenaltyManager.PardonReason reason);
     bool ClearQueuePenalties(long accountId);
 
     /// <summary>

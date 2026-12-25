@@ -46,6 +46,8 @@ public class GameEndedTest(ITestOutputHelper output) : EvosTest(output)
                 this,
                 FinalizationPolicy.Pvp with { ProcessAccolades = false },
                 DB.Get().MatchHistoryDao,
+                Lobby.Penalties,
+                new QueuePriorityCompensation(this, Lobby.Priority, TimeProvider.System),
                 new StubGameReports(),
                 new FakeTimeProvider(DateTimeOffset.UtcNow));
             // As the manager does when it creates a game

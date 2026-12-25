@@ -35,7 +35,7 @@ public abstract class Game : IDraftHost, IFinalizationHost
     protected readonly AccountDao Accounts;
     protected readonly TimeProvider Time;
     private readonly IQueuePenaltyManager _penalties;
-    private readonly IQueuePriorityManager _priority;
+    private readonly QueuePriorityCompensation _priorityCompensation;
     private readonly IGameReports _reports;
 
     // finalizationPolicy: how this kind of game ends
@@ -57,9 +57,10 @@ public abstract class Game : IDraftHost, IFinalizationHost
         Accounts = accounts;
         Time = time;
         _penalties = penalties;
-        _priority = priority;
         _reports = reports;
-        Finalizer = new MatchFinalizer(this, finalizationPolicy, history, reports, time);
+        _priorityCompensation = new QueuePriorityCompensation(this, priority, time);
+        Finalizer = new MatchFinalizer(
+            this, finalizationPolicy, history, penalties, _priorityCompensation, reports, time);
     }
 
     protected DateTime UtcNow => Time.GetUtcNow().UtcDateTime;
@@ -102,9 +103,7 @@ public abstract class Game : IDraftHost, IFinalizationHost
     // TODO fix GameStatus?
     public bool MatchStarted { private set; get; }
 
-    // Players penalized for leaving this game, with the block they got and when they last left,
-    // so that it can be re-applied if they leave again, or pardoned later
-    public Dictionary<long, QueuePenaltyManager.GamePenalty> PenalizedPlayers { get; } = new();
+    public LeaverPenalties LeaverPenalties { get; } = new();
 
     // Set when an admin ends the game
     private bool EndedByAdmin;
@@ -135,7 +134,7 @@ public abstract class Game : IDraftHost, IFinalizationHost
     // were when it was created. Null for a game of sub types that are not the catalog's (solo games).
     public SubTypeSnapshot SubTypeSnapshot { protected set; get; }
 
-    protected IReadOnlyDictionary<long, DateTime> QueueEntryTimes { get; set; } = new Dictionary<long, DateTime>();
+    public IReadOnlyDictionary<long, DateTime> QueueEntryTimes { get; protected set; } = new Dictionary<long, DateTime>();
 
     public string ProcessCode => GameInfo?.GameServerProcessCode;
     public GameStatus GameStatus => GameInfo?.GameStatus ?? GameStatus.None;
@@ -656,45 +655,10 @@ public abstract class Game : IDraftHost, IFinalizationHost
         {
             _penalties.IssueQueuePenalties(dodgerAccountId.Value, this);
         }
-        GrantQueuePriorityToInnocents(dodgerAccountId);
+        _priorityCompensation.Grant(dodgerAccountId);
 
         UpdateFriendStatuses();
         Finalizer.EndCancelled();
-    }
-
-    // Match "formation" time; used to decide whether a cancellation happened early enough to
-    // warrant retaining queue priority. Null GameInfo means we never got past assembling.
-    private bool WithinQueuePriorityWindow()
-    {
-        if (GameInfo is null)
-        {
-            return true;
-        }
-        DateTime formedAt = new DateTime(GameInfo.CreateTimestamp, DateTimeKind.Utc);
-        return UtcNow - formedAt <= LobbyConfiguration.GetQueuePriorityMatchAgeWindow();
-    }
-
-    // Grants a queue priority credit to every matched human who is not at fault for the
-    // cancellation (i.e. not the dodger and not someone who left / was replaced with bots).
-    private void GrantQueuePriorityToInnocents(long? culpritAccountId)
-    {
-        if (!WithinQueuePriorityWindow())
-        {
-            return;
-        }
-        foreach (KeyValuePair<long, DateTime> entry in QueueEntryTimes)
-        {
-            long accountId = entry.Key;
-            if (accountId == culpritAccountId)
-            {
-                continue;
-            }
-            if (GetPlayerInfo(accountId)?.ReplacedWithBots == true)
-            {
-                continue;
-            }
-            _priority.GrantCredit(accountId, entry.Value);
-        }
     }
 
     protected virtual void LogDodge(string dodgerHandle)
@@ -1399,10 +1363,6 @@ public abstract class Game : IDraftHost, IFinalizationHost
     }
 
     void IFinalizationHost.RaiseGameFinished() => RaiseGameFinished();
-
-    void IFinalizationHost.GrantQueuePriorityToInnocents() => GrantQueuePriorityToInnocents(null);
-
-    void IFinalizationHost.PardonQueuePenalties() => _penalties.OnGameEnded(this);
 
     protected void UpdateFriendStatuses()
     {

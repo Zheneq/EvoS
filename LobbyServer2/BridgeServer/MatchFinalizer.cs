@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
+using CentralServer.LobbyServer.Matchmaking;
 using CentralServer.LobbyServer.Session;
 using CentralServer.LobbyServer.Utils;
 using EvoS.Framework;
@@ -15,12 +16,13 @@ namespace CentralServer.BridgeServer;
 
 // The end of a game: its result recorded (match history, Elo, accolades), the results and the reports sent, the leavers
 // pardoned, the game server shut down. One entry point for each way a game ends: the game server reports the end or is
-// lost (End), the match is cancelled (EndCancelled), the lobby shuts down (StopForShutdown). Reaches the game through
-// IFinalizationHost, whose comment says which of its members are transitional.
+// lost (End), the match is cancelled (EndCancelled), the lobby shuts down (StopForShutdown).
 public class MatchFinalizer(
     IFinalizationHost game,
     FinalizationPolicy policy,
     MatchHistoryDao history,
+    IQueuePenaltyManager penalties,
+    QueuePriorityCompensation priorityCompensation,
     IGameReports reports,
     TimeProvider timeProvider)
 {
@@ -42,7 +44,7 @@ public class MatchFinalizer(
             {
                 try
                 {
-                    game.GrantQueuePriorityToInnocents();
+                    priorityCompensation.Grant();
                 }
                 catch (Exception e)
                 {
@@ -111,7 +113,7 @@ public class MatchFinalizer(
 
         try
         {
-            game.PardonQueuePenalties();
+            penalties.OnGameEnded(game);
         }
         catch (Exception e)
         {
@@ -141,7 +143,7 @@ public class MatchFinalizer(
             if (wasRunning)
             {
                 // Stopped before the game server could send the summary, so the game has no result
-                game.PardonQueuePenalties();
+                penalties.OnGameEnded(game);
             }
             game.SendGameInfoNotifications();
             foreach (IClientConnection conn in game.GetClients())

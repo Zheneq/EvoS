@@ -696,7 +696,7 @@ namespace CentralServer.LobbyServer.Discord
             }
         }
 
-        private static string FormatGameForQueuePenalty(Game game)
+        private static string FormatGameForQueuePenalty(IMatchFacts game)
         {
             return $"{(game.IsDraft ? "Draft" : "PvP")} game {game.ProcessCode}";
         }

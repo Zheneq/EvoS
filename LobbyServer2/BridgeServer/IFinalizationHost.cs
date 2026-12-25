@@ -8,22 +8,8 @@ namespace CentralServer.BridgeServer;
 
 // What the end of a game (MatchFinalizer) needs from the game. Game implements the members it does not already have
 // explicitly.
-//
-// Future (doc 12, 4c):
-// - PardonQueuePenalties and GrantQueuePriorityToInnocents are transitional and go in 4c.
-//   - The pardon pass is a callback because IQueuePenaltyManager.OnGameEnded takes the Game. 4c makes the penalty
-//     state (today Game.PenalizedPlayers, guarded by the game object) an object of its own, held by the game; the
-//     finalizer then takes the penalty manager and hands it that state and the match facts (MatchStarted, HasResult,
-//     EndedNaturally).
-//   - Queue priority compensation also runs when a match is cancelled, so 4c makes it a small component that both
-//     MatchCancellation and the finalizer call.
-// - The rest stays: what the game is, the summary and stop time it ends with, its own notifications and termination.
-//   GetClients narrows when the connection gets role interfaces (doc 12, B4).
-public interface IFinalizationHost
+public interface IFinalizationHost : IMatchFacts
 {
-    // Null before the game started assembling
-    LobbyGameInfo GameInfo { get; }
-    string ProcessCode { get; }
     // The result changes nobody's Elo, and the game is saved to the match history as unrated
     bool SkipEloUpdate { get; }
     // The players the match was made with; none for a custom or solo game
@@ -36,13 +22,10 @@ public interface IFinalizationHost
 
     // What the game server reported at the end; null if it was lost
     LobbyGameSummary GameSummary { get; set; }
-    // Until when a player who leaves after the end is still blocked for leaving (QueuePenaltyManager)
-    DateTime StopTime { get; set; }
+    new DateTime StopTime { get; set; }
 
     // The connections of the game's humans who have not left it
     List<IClientConnection> GetClients();
-    // No bots, no characters controlled by another player, no spectators
-    IEnumerable<LobbyServerPlayerInfo> GetHumanPlayerInfos();
 
     // Raises Game.OnGameFinished: once, and not for a game that has not begun
     void RaiseGameFinished();
@@ -50,8 +33,4 @@ public interface IFinalizationHost
     void SendGameInfoNotifications();
     // Shuts the game server down and unregisters the game
     void Terminate();
-
-    // Transitional, until 4c (see above)
-    void GrantQueuePriorityToInnocents();
-    void PardonQueuePenalties();
 }

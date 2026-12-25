@@ -138,6 +138,23 @@ public class QueuePenaltyClockTest : EvosTest
         Assert.Equal(expectedOffenseCount, Penalties().QueueDodgeCount);
     }
 
+    // A handler takes locks of its own (matchmaking takes the player's group out of the queue)
+    [Fact]
+    public void Notified_WithoutTheLockOfTheMatchsPenalties()
+    {
+        LeftMatch match = new();
+        List<(string Event, bool UnderLock)> raised = [];
+        void Record(string name) => raised.Add((name, match.LeaverPenalties.Lock.IsHeldByCurrentThread));
+        _penalties.QueueBlockApplied += _ => Record("block");
+        _penalties.OnPenalty += _ => Record("penalty");
+        _penalties.OnPardon += _ => Record("pardon");
+
+        _penalties.IssueQueuePenalties(Leaver, match);
+        _penalties.PardonQueuePenalties(match, QueuePenaltyManager.PardonReason.NoResult);
+
+        Assert.Equal([("block", false), ("penalty", false), ("pardon", false)], raised);
+    }
+
     [Fact]
     public void QueueBlockApplied_RaisedForBlockButNotForPardon()
     {

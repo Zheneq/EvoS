@@ -1,4 +1,5 @@
 using CentralServer.BridgeServer;
+using CentralServer.LobbyServer.Matchmaking;
 using EvoS.Framework;
 using EvoS.Framework.Constants.Enums;
 using EvoS.Framework.DataAccess.Daos;
@@ -14,7 +15,7 @@ namespace Tests;
 /// <summary>
 /// Tests for <see cref="MatchFinalizer"/> on a <see cref="FakeFinalizationHost"/>, which records the steps of the end
 /// of the game in order, the players' messages among them. The waits are on a fake clock that only a test advances;
-/// the match history is a mock that records its steps, the reports a stand-in. The summaries name
+/// the match history, the penalty and the priority manager are mocks that record their steps, the reports a stand-in. The summaries name
 /// no players, so the history is given no entries. <see cref="GameEndedTest"/> runs the finalizer in a real game, with
 /// the real Elo update, penalty manager and match history.
 /// </summary>
@@ -32,6 +33,8 @@ public class MatchFinalizerTest : EvosTest
     private readonly FakeFinalizationHost _game = new();
     private readonly EndTime _time = new();
     private readonly Mock<MatchHistoryDao> _history = new();
+    private readonly Mock<IQueuePenaltyManager> _penalties = new();
+    private readonly Mock<IQueuePriorityManager> _priority = new();
     private readonly StubGameReports _reports = new();
 
     public MatchFinalizerTest(ITestOutputHelper output) : base(output)
@@ -42,6 +45,13 @@ public class MatchFinalizerTest : EvosTest
             .Setup(history => history.Save(It.IsAny<ICollection<MatchHistoryDao.MatchEntry>>()))
             .Callback(() => _game.Step("history"));
         _reports.OnSend = () => _game.Step("reports");
+        _penalties.Setup(penalties => penalties.OnGameEnded(_game)).Callback(() => _game.Take("pardon"));
+        // A player from the queue, in a match just formed, to give the priority back to
+        _game.QueueEntryTimes[1] = _time.GetUtcNow().UtcDateTime;
+        _game.GameInfo!.CreateTimestamp = _time.GetUtcNow().Ticks;
+        _priority
+            .Setup(priority => priority.GrantCredit(1, _game.QueueEntryTimes[1]))
+            .Callback(() => _game.Take("queue priority"));
     }
 
     // Fake time that counts the waits the end of the game starts: the GG window (if the game has one and a summary),
@@ -68,7 +78,9 @@ public class MatchFinalizerTest : EvosTest
     }
 
     private MatchFinalizer Finalizer(FinalizationPolicy? policy = null) =>
-        new(_game, policy ?? Pvp, _history.Object, _reports, _time);
+        new(
+            _game, policy ?? Pvp, _history.Object, _penalties.Object,
+            new QueuePriorityCompensation(_game, _priority.Object, _time), _reports, _time);
 
     private static LobbyGameSummary Summary(GameResult result) => new() { GameResult = result };
 

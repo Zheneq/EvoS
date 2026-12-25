@@ -41,6 +41,8 @@ public class QueuePenaltyIssueTest : EvosTest
                 this,
                 FinalizationPolicy.Pvp with { ProcessAccolades = false },
                 Mock.Of<MatchHistoryDao>(),
+                Lobby.Penalties,
+                new QueuePriorityCompensation(this, Lobby.Priority, _endClock),
                 new StubGameReports(),
                 _endClock);
             GameSubType = new GameSubType
@@ -158,8 +160,8 @@ public class QueuePenaltyIssueTest : EvosTest
     private static void Backdate(TestGame game, int index, TimeSpan by)
     {
         long accountId = game.Player(index).AccountId;
-        QueuePenaltyManager.GamePenalty penalty = game.PenalizedPlayers[accountId];
-        game.PenalizedPlayers[accountId] = penalty with { LeftAt = penalty.LeftAt - by };
+        QueuePenaltyManager.GamePenalty penalty = game.LeaverPenalties.Entries[accountId];
+        game.LeaverPenalties.Entries[accountId] = penalty with { LeftAt = penalty.LeftAt - by };
     }
 
     // --- When leaving is penalized ---
@@ -279,7 +281,7 @@ public class QueuePenaltyIssueTest : EvosTest
         Leave(game, 0);
 
         Assert.Null(Penalties(game.Player(0).AccountId));
-        Assert.Empty(game.PenalizedPlayers);
+        Assert.Empty(game.LeaverPenalties.Entries);
     }
 
     [Theory]

@@ -28,8 +28,8 @@ public class QueuePenaltyManager(AccountDao accounts, IGroupRegistry groups, ICl
     }
 
     // LeftAgain: the player has left the same game again, so the block is re-applied, but it is the same offense
-    public record PenaltyReport(long AccountId, Game Game, TimeSpan Duration, int OffenseCount, bool LeftAgain);
-    public record PardonReport(long AccountId, Game Game, PardonReason Reason, int OffenseCount);
+    public record PenaltyReport(long AccountId, IMatchFacts Game, TimeSpan Duration, int OffenseCount, bool LeftAgain);
+    public record PardonReport(long AccountId, IMatchFacts Game, PardonReason Reason, int OffenseCount);
 
     // A penalty for leaving a game: the block the player got, and when they last left
     public record GamePenalty(TimeSpan AppliedSpan, DateTime LeftAt);
@@ -40,7 +40,25 @@ public class QueuePenaltyManager(AccountDao accounts, IGroupRegistry groups, ICl
 
     private DateTime UtcNow => time.GetUtcNow().UtcDateTime;
 
-    public void IssueQueuePenalties(long accountId, Game game)
+    // Changes the match's penalties under their lock, and then raises the events and sends the messages about the change
+    private static void ChangePenalties(IMatchFacts game, Action<List<Action>> change)
+    {
+        List<Action> notifications = [];
+        try
+        {
+            lock (game.LeaverPenalties.Lock)
+            {
+                change(notifications);
+            }
+        }
+        finally
+        {
+            // Also for what was changed before a failure
+            notifications.ForEach(notify => notify());
+        }
+    }
+
+    public void IssueQueuePenalties(long accountId, IMatchFacts game)
     {
         if (!LobbyConfiguration.GetMatchAbandoningPenalty() ||
             game.SkipQueuePenalties ||
@@ -50,73 +68,83 @@ public class QueuePenaltyManager(AccountDao accounts, IGroupRegistry groups, ICl
             return;
         }
 
-        lock (game)
+        ChangePenalties(game, notifications => Penalize(accountId, game, notifications));
+    }
+
+    private void Penalize(long accountId, IMatchFacts game, List<Action> notifications)
+    {
+        // Leaving character select (duplicate freelancer resolution or loadout selection) outside of Draft
+        // cancels the match before anyone has started loading, so it only gets a short block that doesn't escalate.
+        if (!game.IsDraft && game.GameStatus is GameStatus.FreelancerSelecting or GameStatus.LoadoutSelecting)
         {
-            // Leaving character select (duplicate freelancer resolution or loadout selection) outside of Draft
-            // cancels the match before anyone has started loading, so it only gets a short block that doesn't escalate.
-            if (!game.IsDraft && game.GameStatus is GameStatus.FreelancerSelecting or GameStatus.LoadoutSelecting)
-            {
-                SetQueuePenalty(
-                    accountId,
-                    GameType.PvP,
-                    LobbyConfiguration.GetQueuePenaltyCharacterSelectDuration(),
-                    escalate: false);
-                return;
-            }
+            SetQueuePenalty(
+                accountId,
+                GameType.PvP,
+                LobbyConfiguration.GetQueuePenaltyCharacterSelectDuration(),
+                notifications,
+                escalate: false);
+            return;
+        }
 
-            // Otherwise, only leaving a started match is penalized, plus leaving the draft itself in Draft.
-            // Dropping while loading is way more likely to be a technical issue than malice.
-            bool leftDraft = game.IsDraft && game.GameStatus is >= GameStatus.FreelancerSelecting and <= GameStatus.Launching;
-            if (!game.MatchStarted && !leftDraft)
-            {
-                return;
-            }
-            // Everyone leaving a running match, suggesting the game has broken rather than been abandoned
-            if (game.GameStatus != GameStatus.Stopped
-                && game.GetHumanPlayerInfos().All(p => p.ReplacedWithBots))
-            {
-                PardonQueuePenalties(game, PardonReason.EveryoneLeft);
-                return;
-            }
+        // Otherwise, only leaving a started match is penalized, plus leaving the draft itself in Draft.
+        // Dropping while loading is way more likely to be a technical issue than malice.
+        bool leftDraft = game.IsDraft && game.GameStatus is >= GameStatus.FreelancerSelecting and <= GameStatus.Launching;
+        if (!game.MatchStarted && !leftDraft)
+        {
+            return;
+        }
+        // Everyone leaving a running match, suggesting the game has broken rather than been abandoned
+        if (game.GameStatus != GameStatus.Stopped
+            && game.GetHumanPlayerInfos().All(p => p.ReplacedWithBots))
+        {
+            Pardon(game, PardonReason.EveryoneLeft, notifications);
+            return;
+        }
 
-            // Once enough players have left, the game has collapsed and further leavers are not to blame
-            int alreadyReplacedNum = game.TeamInfo.TeamPlayerInfo.Count(p => p.ReplacedWithBots && p.AccountId != accountId);
-            if (alreadyReplacedNum >= LobbyConfiguration.GetQueuePenaltyCollapseThreshold())
-            {
-                return;
-            }
-            if (game.GameStatus != GameStatus.Stopped)
-            {
-                //Left in Draft, punish harder, no leaving Draft cause they dont like the map or the Draft
-                TimeSpan baseDuration = game.IsDraft
-                    ? LobbyConfiguration.GetQueuePenaltyDraftBaseDuration()
-                    : LobbyConfiguration.GetQueuePenaltyPvPBaseDuration();
-                PenalizeLeaver(accountId, game, baseDuration);
-            }
-            else if (game.HasResult && game.StopTime > UtcNow)
-            {
-                SetQueuePenalty(accountId, GameType.PvP, UtcNow.Subtract(game.StopTime).Add(TimeSpan.FromSeconds(30)), escalate: false);
-            }
+        // Once enough players have left, the game has collapsed and further leavers are not to blame
+        int alreadyReplacedNum = game.TeamInfo.TeamPlayerInfo.Count(p => p.ReplacedWithBots && p.AccountId != accountId);
+        if (alreadyReplacedNum >= LobbyConfiguration.GetQueuePenaltyCollapseThreshold())
+        {
+            return;
+        }
+        if (game.GameStatus != GameStatus.Stopped)
+        {
+            //Left in Draft, punish harder, no leaving Draft cause they dont like the map or the Draft
+            TimeSpan baseDuration = game.IsDraft
+                ? LobbyConfiguration.GetQueuePenaltyDraftBaseDuration()
+                : LobbyConfiguration.GetQueuePenaltyPvPBaseDuration();
+            PenalizeLeaver(accountId, game, baseDuration, notifications);
+        }
+        else if (game.HasResult && game.StopTime > UtcNow)
+        {
+            SetQueuePenalty(
+                accountId,
+                GameType.PvP,
+                UtcNow.Subtract(game.StopTime).Add(TimeSpan.FromSeconds(30)),
+                notifications,
+                escalate: false);
         }
     }
 
     // Leaving the same game again re-applies the block, but it's still one offense
-    private void PenalizeLeaver(long accountId, Game game, TimeSpan baseDuration)
+    private void PenalizeLeaver(
+        long accountId, IMatchFacts game, TimeSpan baseDuration, List<Action> notifications)
     {
-        bool leftAgain = game.PenalizedPlayers.TryGetValue(accountId, out GamePenalty penalty);
+        bool leftAgain = game.LeaverPenalties.Entries.TryGetValue(accountId, out GamePenalty penalty);
         PenaltyEvaluation? eval = leftAgain
-            ? SetQueuePenalty(accountId, GameType.PvP, penalty.AppliedSpan)
-            : SetQueuePenalty(accountId, GameType.PvP, baseDuration, escalate: true);
+            ? SetQueuePenalty(accountId, GameType.PvP, penalty.AppliedSpan, notifications)
+            : SetQueuePenalty(accountId, GameType.PvP, baseDuration, notifications, escalate: true);
         if (eval is null)
         {
             return;
         }
 
-        game.PenalizedPlayers[accountId] = new GamePenalty(eval.Value.AppliedSpan, UtcNow);
-        OnPenalty(new PenaltyReport(accountId, game, eval.Value.AppliedSpan, eval.Value.Count, leftAgain));
+        game.LeaverPenalties.Entries[accountId] = new GamePenalty(eval.Value.AppliedSpan, UtcNow);
+        PenaltyReport report = new(accountId, game, eval.Value.AppliedSpan, eval.Value.Count, leftAgain);
+        notifications.Add(() => OnPenalty(report));
     }
 
-    public void OnGameEnded(Game game)
+    public void OnGameEnded(IMatchFacts game)
     {
         // A canceled match has no result, but whoever caused the cancellation is to blame for that,
         // so only started matches count
@@ -145,42 +173,45 @@ public class QueuePenaltyManager(AccountDao accounts, IGroupRegistry groups, ICl
 
     // Forgives players penalized for leaving this game: the offense no longer counts towards escalation,
     // and the block is cut down to a few seconds. Each penalty is pardoned at most once.
-    public void PardonQueuePenalties(Game game, PardonReason reason)
+    public void PardonQueuePenalties(IMatchFacts game, PardonReason reason)
     {
-        lock (game)
-        {
-            DateTime now = UtcNow;
-            TimeSpan lateLeaveWindow = LobbyConfiguration.GetQueuePenaltyLateLeaveWindow();
-            List<long> players = game.PenalizedPlayers
-                .Where(entry => reason switch
-                {
-                    PardonReason.CameBack => game.GetPlayerInfo(entry.Key)?.ReplacedWithBots == false,
-                    PardonReason.LeftNearEnd => lateLeaveWindow > TimeSpan.Zero
-                                                && now - entry.Value.LeftAt <= lateLeaveWindow,
-                    _ => true,
-                })
-                .Select(entry => entry.Key)
-                .ToList();
+        ChangePenalties(game, notifications => Pardon(game, reason, notifications));
+    }
 
-            foreach (long accountId in players)
+    private void Pardon(IMatchFacts game, PardonReason reason, List<Action> notifications)
+    {
+        DateTime now = UtcNow;
+        TimeSpan lateLeaveWindow = LobbyConfiguration.GetQueuePenaltyLateLeaveWindow();
+        List<long> players = game.LeaverPenalties.Entries
+            .Where(entry => reason switch
             {
-                game.PenalizedPlayers.Remove(accountId);
-                log.Info($"{LobbyServerUtils.GetHandle(accountId)}'s queue penalty for leaving {game.ProcessCode} is pardoned ({reason})");
-                TimeSpan duration = TimeSpan.FromSeconds(15);
-                PenaltyEvaluation? eval = SetQueuePenalty(accountId, GameType.PvP, duration, capPenalty: true);
-                if (eval is null)
-                {
-                    continue;
-                }
-                if (eval.Value.BlockChanged)
-                {
-                    LocalizationArg argDuration = LocalizationArg_TimeSpan.Create(duration);
-                    LocalizationPayload msg =
-                        LocalizationPayload.Create("QueueDodgerPenaltyAppliedToSelf", "Matchmaking", argDuration);
-                    notifier.SendSystemMessage(accountId, msg);
-                }
-                OnPardon(new PardonReport(accountId, game, reason, eval.Value.Count));
+                PardonReason.CameBack => game.GetPlayerInfo(entry.Key)?.ReplacedWithBots == false,
+                PardonReason.LeftNearEnd => lateLeaveWindow > TimeSpan.Zero
+                                            && now - entry.Value.LeftAt <= lateLeaveWindow,
+                _ => true,
+            })
+            .Select(entry => entry.Key)
+            .ToList();
+
+        foreach (long accountId in players)
+        {
+            game.LeaverPenalties.Entries.Remove(accountId);
+            log.Info($"{LobbyServerUtils.GetHandle(accountId)}'s queue penalty for leaving {game.ProcessCode} is pardoned ({reason})");
+            TimeSpan duration = TimeSpan.FromSeconds(15);
+            PenaltyEvaluation? eval = SetQueuePenalty(accountId, GameType.PvP, duration, notifications, capPenalty: true);
+            if (eval is null)
+            {
+                continue;
             }
+            if (eval.Value.BlockChanged)
+            {
+                LocalizationArg argDuration = LocalizationArg_TimeSpan.Create(duration);
+                LocalizationPayload msg =
+                    LocalizationPayload.Create("QueueDodgerPenaltyAppliedToSelf", "Matchmaking", argDuration);
+                notifications.Add(() => notifier.SendSystemMessage(accountId, msg));
+            }
+            PardonReport report = new(accountId, game, reason, eval.Value.Count);
+            notifications.Add(() => OnPardon(report));
         }
     }
 
@@ -291,6 +322,7 @@ public class QueuePenaltyManager(AccountDao accounts, IGroupRegistry groups, ICl
         long accountId,
         GameType gameType,
         TimeSpan timeSpan,
+        List<Action> notifications,
         bool overridePenalty = false,
         bool capPenalty = false,
         bool escalate = false)
@@ -347,7 +379,7 @@ public class QueuePenaltyManager(AccountDao accounts, IGroupRegistry groups, ICl
 
         if (!capPenalty)
         {
-            QueueBlockApplied(accountId);
+            notifications.Add(() => QueueBlockApplied(accountId));
         }
 
         return eval;
