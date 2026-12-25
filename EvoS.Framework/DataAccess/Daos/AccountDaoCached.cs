@@ -1,4 +1,6 @@
 using System;
+using System.Linq;
+using System.Threading;
 using BitFaster.Caching.Lru;
 using EvoS.Framework.Network.Static;
 
@@ -11,10 +13,16 @@ namespace EvoS.Framework.DataAccess.Daos
         private const int Capacity = 1024;
         private readonly FastConcurrentLru<long, PersistedAccountData> cache = new(Capacity);
 
+        // Loads and saves of an account take its lock. Otherwise an account loaded before another thread's save could be
+        // cached after it, and the next save would write the old values back.
+        private readonly Lock[] locks = Enumerable.Range(0, 256).Select(_ => new Lock()).ToArray();
+
         public AccountDaoCached(AccountDao dao)
         {
             this.dao = dao;
         }
+
+        private Lock LockOf(long accountId) => locks[(ulong)accountId % (ulong)locks.Length];
 
         private void Cache(PersistedAccountData account)
         {
@@ -28,74 +36,109 @@ namespace EvoS.Framework.DataAccess.Daos
                 return account;
             }
 
-            var nonCachedAccount = dao.GetAccount(accountId);
-            if (nonCachedAccount != null)
+            lock (LockOf(accountId))
             {
-                Cache(nonCachedAccount);
+                if (cache.TryGet(accountId, out account))
+                {
+                    return account;
+                }
+
+                var nonCachedAccount = dao.GetAccount(accountId);
+                if (nonCachedAccount != null)
+                {
+                    Cache(nonCachedAccount);
+                }
+                return nonCachedAccount;
             }
-            return nonCachedAccount;
         }
 
         public void CreateAccount(PersistedAccountData data)
         {
-            dao.CreateAccount(data);
-            Cache(data);
+            lock (LockOf(data.AccountId))
+            {
+                dao.CreateAccount(data);
+                Cache(data);
+            }
         }
 
         public void UpdateAccount(PersistedAccountData data)
         {
-            data.UpdateDate = DateTime.UtcNow;
-            dao.UpdateAccount(data);
-            Cache(data);
+            lock (LockOf(data.AccountId))
+            {
+                data.UpdateDate = DateTime.UtcNow;
+                dao.UpdateAccount(data);
+                Cache(data);
+            }
         }
 
         public void UpdateAccountComponent(PersistedAccountData data)
         {
-            data.UpdateDate = DateTime.UtcNow;
-            dao.UpdateAccountComponent(data);
-            Cache(data);
+            lock (LockOf(data.AccountId))
+            {
+                data.UpdateDate = DateTime.UtcNow;
+                dao.UpdateAccountComponent(data);
+                Cache(data);
+            }
         }
 
         public void UpdateAdminComponent(PersistedAccountData data)
         {
-            data.UpdateDate = DateTime.UtcNow;
-            dao.UpdateAdminComponent(data);
-            Cache(data);
+            lock (LockOf(data.AccountId))
+            {
+                data.UpdateDate = DateTime.UtcNow;
+                dao.UpdateAdminComponent(data);
+                Cache(data);
+            }
         }
 
         public void UpdateBankComponent(PersistedAccountData data)
         {
-            data.UpdateDate = DateTime.UtcNow;
-            dao.UpdateBankComponent(data);
-            Cache(data);
+            lock (LockOf(data.AccountId))
+            {
+                data.UpdateDate = DateTime.UtcNow;
+                dao.UpdateBankComponent(data);
+                Cache(data);
+            }
         }
 
         public void UpdateSocialComponent(PersistedAccountData data)
         {
-            data.UpdateDate = DateTime.UtcNow;
-            dao.UpdateSocialComponent(data);
-            Cache(data);
+            lock (LockOf(data.AccountId))
+            {
+                data.UpdateDate = DateTime.UtcNow;
+                dao.UpdateSocialComponent(data);
+                Cache(data);
+            }
         }
 
         public void UpdateLastCharacter(PersistedAccountData data)
         {
-            data.UpdateDate = DateTime.UtcNow;
-            dao.UpdateLastCharacter(data);
-            Cache(data);
+            lock (LockOf(data.AccountId))
+            {
+                data.UpdateDate = DateTime.UtcNow;
+                dao.UpdateLastCharacter(data);
+                Cache(data);
+            }
         }
 
         public void UpdateCharacterComponent(PersistedAccountData data, CharacterType characterType)
         {
-            data.UpdateDate = DateTime.UtcNow;
-            dao.UpdateCharacterComponent(data, characterType);
-            Cache(data);
+            lock (LockOf(data.AccountId))
+            {
+                data.UpdateDate = DateTime.UtcNow;
+                dao.UpdateCharacterComponent(data, characterType);
+                Cache(data);
+            }
         }
 
         public void UpdateExperienceComponent(PersistedAccountData data)
         {
-            data.UpdateDate = DateTime.UtcNow;
-            dao.UpdateExperienceComponent(data);
-            Cache(data);
+            lock (LockOf(data.AccountId))
+            {
+                data.UpdateDate = DateTime.UtcNow;
+                dao.UpdateExperienceComponent(data);
+                Cache(data);
+            }
         }
 
         public long GetUserCountWithLoginsSince(DateTime dateTime)
