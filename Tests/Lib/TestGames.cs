@@ -6,7 +6,7 @@ namespace Tests.Lib;
 
 /// <summary>
 /// State the <c>PvpGame</c> test subclasses set up by hand. The subclasses stay (they reach protected
-/// setters; doc 12, 4c) and build their games with these.
+/// setters; doc 12, 4d) and build their games with these.
 /// </summary>
 public static class TestGames
 {

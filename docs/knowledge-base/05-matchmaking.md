@@ -190,12 +190,12 @@ tells no one; see "Per-player blocks" for the order). A block that lands while
 with per-player blocks.
 
 **When leaving is penalized** — `IssueQueuePenalties`, called from `Game.OnPlayerDisconnect`
-(the game server reports a lost connection) and `Game.CancelMatch` (the player whose
+(the game server reports a lost connection) and `MatchCancellation` (the player whose
 disconnect/AFK cancels the match):
 
 - Never in a match started with `MatchParameters.SkipQueuePenalties` (a match event's, see
   "Matches started outside the queue"): no block and no offense, whenever the player leaves, and
-  `Game.CancelMatch` does not log the dodge either. Leaving such a match does not affect the
+  `MatchCancellation` does not report the dodge either. Leaving such a match does not affect the
   player's queueing.
 
 - Normal PvP: only once the match has started. `Game.MatchStarted` is set when the game server
@@ -206,12 +206,12 @@ disconnect/AFK cancels the match):
   `LoadoutSelecting`): leaving cancels the match, which gets a flat
   `QueuePenaltyCharacterSelectDuration` (40 s) block. It isn't an offense: no escalation, the
   count and parole are untouched, a longer active block is kept, and no `OnPenalty` audit is sent
-  (the cancellation is already logged by `Game.LogDodge`).
+  (the dodge is already reported by `MatchCancellation`).
 - Draft: also during the draft itself (`FreelancerSelecting`…`Launching`), but not while loading.
 - Collapse: once `QueuePenaltyCollapseThreshold` (default 2) other players are replaced with
   bots, further leavers are not penalized.
 - One offense per game: leaving the same game again (after reconnecting) re-applies the block
-  recorded in `Game.PenalizedPlayers`, without escalating. The record also holds when the player
+  recorded in the match's `LeaverPenalties`, without escalating. The record also holds when the player
   last left (`GamePenalty.LeftAt`), for the `LeftNearEnd` pardon.
 - Right after the game ended (until `Game.StopTime`, 8 s after the summary, however long the
   Elo update takes, as the results are counted from it too): a short
@@ -245,6 +245,10 @@ offense no longer counts, and the block is cut to 15 s. Reasons (`PardonReason`)
   game server config), so for them the window effectively reaches back that much further.
 
 A pardon can't restore the parole window that the pardoned offense refreshed.
+
+The manager sees a match as `IMatchFacts`. The match holds its `LeaverPenalties`, whose lock is
+held while they and the accounts' blocks change. The events are raised and the messages sent
+after it is released, so their handlers may take locks of their own.
 
 ## Matches started outside the queue
 
