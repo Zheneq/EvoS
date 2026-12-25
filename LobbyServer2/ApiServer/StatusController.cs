@@ -142,16 +142,9 @@ namespace CentralServer.ApiServer
                 status = FriendManager.Status_InGame,
             };
 
-            // Used by AdminController and UserApiServer until they are converted
-            public static Player Of(PersistedAccountData acc)
+            public static Player Of(PersistedAccountData acc, ISessionRegistry sessions)
             {
-                return Of(acc, null);
-            }
-
-            // Used by AdminController until it is converted
-            public static Player Of(PersistedAccountData acc, LobbySessionInfo session)
-            {
-                return Of(acc, session, acc is null ? null : SessionManager.GetClientConnection(acc.AccountId));
+                return Of(acc, null, sessions.GetClientConnection(acc.AccountId));
             }
 
             // conn: the player's lobby connection, if online

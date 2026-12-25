@@ -8,6 +8,7 @@ using CentralServer.LobbyServer;
 using CentralServer.LobbyServer.Chat;
 using CentralServer.LobbyServer.Config;
 using CentralServer.LobbyServer.Matchmaking;
+using CentralServer.LobbyServer.Session;
 using CentralServer.LobbyServer.Utils;
 using CentralServer.Proxy;
 using EvoS.DirectoryServer.Account;
@@ -150,13 +151,13 @@ namespace CentralServer.ApiServer
             public DateTime? queueBlockedUntil { get; set; }
             public int queueDodgeCount { get; set; }
 
-            public static PlayerDetails Of(PersistedAccountData acc)
+            public static PlayerDetails Of(PersistedAccountData acc, ISessionRegistry sessions)
             {
                 QueuePenalties queuePenalties =
                     acc.AdminComponent.ActiveQueuePenalties?.GetValueOrDefault(GameType.PvP);
                 return new PlayerDetails
                 {
-                    player = StatusController.Player.Of(acc),
+                    player = StatusController.Player.Of(acc, sessions),
                     bannedUntil = acc.AdminComponent.Locked ? acc.AdminComponent.LockedUntil : null,
                     mutedUntil = acc.AdminComponent.Muted ? acc.AdminComponent.MutedUntil : null,
                     isVip = acc.AccountComponent.IsVip(),
@@ -168,7 +169,7 @@ namespace CentralServer.ApiServer
             }
         }
 
-        public static IResult GetUser(long accountId)
+        public static IResult GetUser(long accountId, ISessionRegistry sessions)
         {
             PersistedAccountData account = DB.Get().AccountDao.GetAccount(accountId);
             if (account == null)
@@ -176,7 +177,7 @@ namespace CentralServer.ApiServer
                 return Results.NotFound();
             }
 
-            return Results.Json(PlayerDetails.Of(account));
+            return Results.Json(PlayerDetails.Of(account, sessions));
         }
 
         public class BatchUserRequest
@@ -184,7 +185,7 @@ namespace CentralServer.ApiServer
             public List<long> accountIds { get; set; }
         }
 
-        public static IResult GetUsers([FromBody] BatchUserRequest request)
+        public static IResult GetUsers([FromBody] BatchUserRequest request, ISessionRegistry sessions)
         {
             if (request?.accountIds == null || request.accountIds.Count == 0)
             {
@@ -197,7 +198,7 @@ namespace CentralServer.ApiServer
                     .accountIds
                     .Select(DB.Get().AccountDao.GetAccount)
                     .Where(x => x != null)
-                    .Select(StatusController.Player.Of)
+                    .Select(acc => StatusController.Player.Of(acc, sessions))
                     .ToList()
             };
 
@@ -210,24 +211,24 @@ namespace CentralServer.ApiServer
         {
             public List<StatusController.Player> players { get; set; }
 
-            public static SearchResults Of(PersistedAccountData acc)
+            public static SearchResults Of(PersistedAccountData acc, ISessionRegistry sessions)
             {
                 return new SearchResults
                 {
-                    players = new List<StatusController.Player> { StatusController.Player.Of(acc) },
+                    players = new List<StatusController.Player> { StatusController.Player.Of(acc, sessions) },
                 };
             }
 
-            public static SearchResults Of(List<PersistedAccountData> accounts)
+            public static SearchResults Of(List<PersistedAccountData> accounts, ISessionRegistry sessions)
             {
                 return new SearchResults
                 {
-                    players = accounts.Select(StatusController.Player.Of).ToList(),
+                    players = accounts.Select(acc => StatusController.Player.Of(acc, sessions)).ToList(),
                 };
             }
         }
 
-        public static IResult FindUser(string query)
+        public static IResult FindUser(string query, ISessionRegistry sessions)
         {
             query = query.ToLower();
             int delimiter = query.IndexOf('#');
@@ -242,7 +243,7 @@ namespace CentralServer.ApiServer
                 PersistedAccountData acc = DB.Get().AccountDao.GetAccount(loginEntry.AccountId);
                 if (acc != null)
                 {
-                    return Results.Json(SearchResults.Of(acc));
+                    return Results.Json(SearchResults.Of(acc, sessions));
                 }
             }
 
@@ -253,7 +254,7 @@ namespace CentralServer.ApiServer
                 .ToList();
             if (!accounts.IsNullOrEmpty())
             {
-                return Results.Json(SearchResults.Of(accounts));
+                return Results.Json(SearchResults.Of(accounts, sessions));
             }
 
             return Results.NotFound();
@@ -723,7 +724,7 @@ namespace CentralServer.ApiServer
         }
 
 
-        public static IResult ShutDownServer([FromBody] ShutdownModel data, ClaimsPrincipal user)
+        public static IResult ShutDownServer([FromBody] ShutdownModel data, ClaimsPrincipal user, IGameRegistry registry)
         {
             if (!ValidateAdmin(user, out IResult error, out long adminAccountId, out string adminHandle))
             {
@@ -735,7 +736,7 @@ namespace CentralServer.ApiServer
                 return Results.BadRequest();
             }
 
-            List<Game> games = GameManager.GetGames();
+            List<Game> games = registry.GetGames();
             if (games == null)
             {
                 return Results.NotFound();

@@ -25,19 +25,9 @@ public class QueuePriorityManager(TimeProvider time) : IQueuePriorityManager
 
     private readonly ConcurrentDictionary<long, PriorityCredit> Credits = new();
 
-    // ---- Static forwarder, for the caller that is not converted yet: Game ----
-
-    public static void GrantCredit(long accountId, DateTime originalQueueTime)
-        => Instance.GrantCreditCore(accountId, originalQueueTime);
-
-    // ---- Explicit IQueuePriorityManager implementation of the forwarded method ----
-
-    void IQueuePriorityManager.GrantCredit(long accountId, DateTime originalQueueTime)
-        => GrantCreditCore(accountId, originalQueueTime);
-
     private DateTime UtcNow => time.GetUtcNow().UtcDateTime;
 
-    private void GrantCreditCore(long accountId, DateTime originalQueueTime)
+    public void GrantCredit(long accountId, DateTime originalQueueTime)
     {
         GrantCredit(accountId, originalQueueTime, UtcNow + LobbyConfiguration.GetQueuePriorityRequeueWindow());
     }

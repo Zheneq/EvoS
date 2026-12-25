@@ -19,16 +19,6 @@ namespace CentralServer.BridgeServer
 
         public event Action<BridgeServerProtocol> OnServerReconnected;
 
-        // --- Static forwarders (keep existing call sites compiling) ---
-
-        public static BridgeServerProtocol GetServer(bool custom = false) => Instance.GetServerCore(custom);
-
-        // --- IServerPool explicit implementation ---
-
-        BridgeServerProtocol IServerPool.GetServer(bool custom) => GetServerCore(custom);
-
-        // --- Core instance methods ---
-
         public void AddServer(BridgeServerProtocol gameServer)
         {
             lock (_serverPool)
@@ -62,7 +52,7 @@ namespace CentralServer.BridgeServer
             }
         }
 
-        private BridgeServerProtocol GetServerCore(bool custom = false)
+        public BridgeServerProtocol GetServer(bool custom = false)
         {
             lock (_serverPool)
             {

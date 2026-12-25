@@ -33,7 +33,7 @@ public class GameManager : IGameRegistry
     public GameManager(IServerPool serverPool)
     {
         _serverPool = serverPool;
-        _serverPool.OnServerReconnected += ReconnectServerCore;
+        _serverPool.OnServerReconnected += ReconnectServer;
     }
 
     // Called before each scrape, see LobbyMetrics
@@ -50,23 +50,7 @@ public class GameManager : IGameRegistry
         GameNum.WithLabels("Total", "").Set(GetRunningGamesNum());
     }
 
-    // --- Static forwarders (keep existing call sites compiling) ---
-
-    public static bool RegisterGame(string processCode, Game game) => Instance.RegisterGameCore(processCode, game);
-    public static bool UnregisterGame(string processCode) => Instance.UnregisterGameCore(processCode);
-    public static List<Game> GetGames() => Instance.GetGamesCore();
-
-    // --- IGameRegistry explicit implementation ---
-
-    bool IGameRegistry.RegisterGame(string processCode, Game game) => RegisterGameCore(processCode, game);
-    bool IGameRegistry.UnregisterGame(string processCode) => UnregisterGameCore(processCode);
-    Game IGameRegistry.GetGameWithPlayer(long accountId) => GetGameWithPlayerCore(accountId);
-    List<Game> IGameRegistry.GetGames() => GetGamesCore();
-    void IGameRegistry.StopAllGames() => StopAllGamesCore();
-
-    // --- Core instance methods ---
-
-    private bool RegisterGameCore(string processCode, Game game)
+    public bool RegisterGame(string processCode, Game game)
     {
         if (processCode is null)
         {
@@ -76,7 +60,7 @@ public class GameManager : IGameRegistry
         return _games.TryAdd(processCode, game);
     }
 
-    private bool UnregisterGameCore(string processCode)
+    public bool UnregisterGame(string processCode)
     {
         bool success = false;
         if (processCode is null)
@@ -96,7 +80,7 @@ public class GameManager : IGameRegistry
         return success;
     }
 
-    private Game GetGameWithPlayerCore(long accountId)
+    public Game GetGameWithPlayer(long accountId)
     {
         foreach (Game game in _games.Values)
         {
@@ -116,7 +100,7 @@ public class GameManager : IGameRegistry
         return null;
     }
 
-    private void ReconnectServerCore(BridgeServerProtocol server)
+    private void ReconnectServer(BridgeServerProtocol server)
     {
         if (_games.TryGetValue(server.ProcessCode, out Game game))
         {
@@ -128,7 +112,7 @@ public class GameManager : IGameRegistry
         }
     }
 
-    private List<Game> GetGamesCore()
+    public List<Game> GetGames()
     {
         return _games.Values.ToList();
     }
@@ -146,7 +130,7 @@ public class GameManager : IGameRegistry
         return _games.Values.Count(g => g.GameStatus == GameStatus.Started);
     }
 
-    private void StopAllGamesCore()
+    public void StopAllGames()
     {
         foreach (Game game in _games.Values)
         {

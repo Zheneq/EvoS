@@ -42,20 +42,9 @@ public class QueuePenaltyManager(AccountDao accounts, IGroupRegistry groups, ICl
     public event Action<PardonReport> OnPardon = delegate { };
     public event Action<long> QueueBlockApplied = delegate { };
 
-    // ---- Static forwarders, for Game until it is converted ----
-
-    public static void IssueQueuePenalties(long accountId, Game game) => Instance.IssueQueuePenaltiesCore(accountId, game);
-
-    public static void OnGameEnded(Game game) => Instance.OnGameEndedCore(game);
-
-    // ---- Explicit IQueuePenaltyManager implementation of the forwarded methods ----
-
-    void IQueuePenaltyManager.IssueQueuePenalties(long accountId, Game game) => IssueQueuePenaltiesCore(accountId, game);
-    void IQueuePenaltyManager.OnGameEnded(Game game) => OnGameEndedCore(game);
-
     private DateTime UtcNow => time.GetUtcNow().UtcDateTime;
 
-    private void IssueQueuePenaltiesCore(long accountId, Game game)
+    public void IssueQueuePenalties(long accountId, Game game)
     {
         if (!LobbyConfiguration.GetMatchAbandoningPenalty() ||
             game.SkipQueuePenalties ||
@@ -131,7 +120,7 @@ public class QueuePenaltyManager(AccountDao accounts, IGroupRegistry groups, ICl
         OnPenalty(new PenaltyReport(accountId, game, eval.Value.AppliedSpan, eval.Value.Count, leftAgain));
     }
 
-    private void OnGameEndedCore(Game game)
+    public void OnGameEnded(Game game)
     {
         // A canceled match has no result, but whoever caused the cancellation is to blame for that,
         // so only started matches count

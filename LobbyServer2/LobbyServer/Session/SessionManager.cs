@@ -128,46 +128,7 @@ namespace CentralServer.LobbyServer.Session
             }
         }
 
-        // -----------------------------------------------------------------------
-        // Public static forwarders — preserve all existing call sites unchanged
-        // -----------------------------------------------------------------------
-
-        public static IClientConnection? GetClientConnection(long accountId)
-            => Instance.GetClientConnectionCore(accountId);
-
-        public static LobbySessionInfo GetSessionInfo(long accountId)
-            => Instance.GetSessionInfoCore(accountId);
-
-        public static long? GetOnlinePlayerByHandleOrUsername(string handleOrUsername)
-            => Instance.GetOnlinePlayerByHandleOrUsernameCore(handleOrUsername);
-
-        // -----------------------------------------------------------------------
-        // ISessionRegistry explicit implementation
-        // -----------------------------------------------------------------------
-
-        IClientConnection? ISessionRegistry.GetClientConnection(long accountId)
-            => GetClientConnectionCore(accountId);
-
-        LobbySessionInfo? ISessionRegistry.GetSessionInfo(long accountId)
-            => GetSessionInfoCore(accountId);
-
-        long? ISessionRegistry.GetOnlinePlayerByHandleOrUsername(string handleOrUsername)
-            => GetOnlinePlayerByHandleOrUsernameCore(handleOrUsername);
-
-        void ISessionRegistry.OnPlayerConnect(IClientConnection client, RegisterGameClientRequest registerRequest)
-            => OnPlayerConnectCore(client, registerRequest);
-
-        void ISessionRegistry.OnPlayerReady(IClientConnection client)
-            => OnPlayerReadyCore(client);
-
-        void ISessionRegistry.OnPlayerDisconnect(IClientConnection client)
-            => OnPlayerDisconnectCore(client);
-
-        // -----------------------------------------------------------------------
-        // Private core methods — contain the original logic
-        // -----------------------------------------------------------------------
-
-        private void OnPlayerConnectCore(IClientConnection client, RegisterGameClientRequest registerRequest)
+        public void OnPlayerConnect(IClientConnection client, RegisterGameClientRequest registerRequest)
         {
             lock (SessionInfos)
             {
@@ -210,9 +171,9 @@ namespace CentralServer.LobbyServer.Session
 
         // Not under the session lock, so a handler may call back into the registry. A newer login can take the
         // session over meanwhile; its own OnPlayerReady follows.
-        private void OnPlayerReadyCore(IClientConnection client)
+        public void OnPlayerReady(IClientConnection client)
         {
-            if (GetClientConnectionCore(client.AccountId) != client)
+            if (GetClientConnection(client.AccountId) != client)
             {
                 log.Info($"{client.AccountId} is ready on a connection that no longer holds their session");
                 return;
@@ -222,7 +183,7 @@ namespace CentralServer.LobbyServer.Session
             OnSessionReady.InvokeEach(client, $"Failed to handle the client of {client.AccountId} being ready");
         }
 
-        private void OnPlayerDisconnectCore(IClientConnection client)
+        public void OnPlayerDisconnect(IClientConnection client)
         {
             lock (SessionInfos)
             {
@@ -249,13 +210,13 @@ namespace CentralServer.LobbyServer.Session
             }
         }
 
-        private IClientConnection? GetClientConnectionCore(long accountId)
+        public IClientConnection? GetClientConnection(long accountId)
         {
             SessionInfos.TryGetValue(accountId, out SessionInfo sessionInfo);
             return sessionInfo?.conn;
         }
 
-        private LobbySessionInfo GetSessionInfoCore(long accountId)
+        public LobbySessionInfo GetSessionInfo(long accountId)
         {
             SessionInfos.TryGetValue(accountId, out SessionInfo sessionInfo);
             return sessionInfo?.session;
@@ -263,7 +224,7 @@ namespace CentralServer.LobbyServer.Session
 
         public bool IsVanilla(long accountId)
         {
-            return GetSessionInfoCore(accountId)?.ProtocolVersion == ProtocolVersion.VANILLA;
+            return GetSessionInfo(accountId)?.ProtocolVersion == ProtocolVersion.VANILLA;
         }
 
         public long? GetOnlinePlayerByHandle(string handle)
@@ -271,7 +232,7 @@ namespace CentralServer.LobbyServer.Session
             return SessionInfos.Values.FirstOrDefault(si => si.session?.Handle == handle)?.session?.AccountId;
         }
 
-        private long? GetOnlinePlayerByHandleOrUsernameCore(string handleOrUsername)
+        public long? GetOnlinePlayerByHandleOrUsername(string handleOrUsername)
         {
             return SessionInfos.Values.FirstOrDefault(si =>
                 si.session?.Handle == handleOrUsername
@@ -372,7 +333,7 @@ namespace CentralServer.LobbyServer.Session
         public LobbySessionInfo KillSession(long accountId)
         {
             SessionInfo sessionInfo;
-            // As in OnPlayerDisconnectCore, so that the session ends once
+            // As in OnPlayerDisconnect, so that the session ends once
             lock (SessionInfos)
             {
                 if (!SessionInfos.TryRemove(accountId, out sessionInfo))

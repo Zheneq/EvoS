@@ -114,7 +114,6 @@ namespace CentralServer.LobbyServer.Matchmaking
                 TimeProvider.System);
         }
 
-        MatchmakingQueue IMatchmakingManager.GetQueue(GameType gameType) => GetQueueCore(gameType);
         public bool Enabled
         {
             get => _enabled;
@@ -127,20 +126,16 @@ namespace CentralServer.LobbyServer.Matchmaking
                 _enabled = value;
             }
         }
-        bool IQueueHost.IsBlockedFromMatch(long accountId, GameType gameType) => IsBlockedFromMatch(accountId, gameType);
 
         // Blocked from games, or a queue block for the game type; tells no one
-        private bool IsBlockedFromMatch(long accountId, GameType gameType)
+        public bool IsBlockedFromMatch(long accountId, GameType gameType)
             => _availability.GetBlockReason(accountId, DisableFlags.Games) is not null
                || _penalties.IsBlockedFromQueue(accountId, gameType);
-
-
-        // --- Instance methods ---
 
         public List<MatchmakingQueue> GetQueues() => _queues.Values.ToList();
 
         // null for game types that aren't queued, e.g. Practice
-        private MatchmakingQueue GetQueueCore(GameType gameType) => _queues.GetValueOrDefault(gameType);
+        public MatchmakingQueue GetQueue(GameType gameType) => _queues.GetValueOrDefault(gameType);
 
         /// <summary>
         /// Updates all the queues
@@ -495,7 +490,7 @@ namespace CentralServer.LobbyServer.Matchmaking
 
             // Game types that aren't queued (e.g. Practice) have nothing to filter the selected sub types against
             GameType gameType = groupInfo.SelectedGameType;
-            MatchmakingQueue queue = GetQueueCore(gameType);
+            MatchmakingQueue queue = GetQueue(gameType);
             ushort requestedMask = _groups.GetRequestedSubTypeMask(groupInfo.Leader, gameType);
             ushort newMask = queue?.FilterSubTypeMask(groupInfo, requestedMask) ?? requestedMask;
 

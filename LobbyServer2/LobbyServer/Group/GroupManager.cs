@@ -53,17 +53,9 @@ namespace CentralServer.LobbyServer.Group
             sessions.OnSessionEnded += EndSession;
         }
 
-        // ---- Static forwarders (preserve all existing call sites unchanged) ----
-
-        public static GroupInfo GetPlayerGroup(long accountId) => Instance.GetPlayerGroupCore(accountId);
-
-        // ---- Explicit IGroupRegistry implementation ----
-
         object IGroupRegistry.Lock => _lock;
-        GroupInfo IGroupRegistry.GetPlayerGroup(long accountId) => GetPlayerGroupCore(accountId);
-        bool IGroupRegistry.KickMember(long groupId, long accountId) => KickMemberCore(groupId, accountId);
 
-        // ---- Queue selection and ready state (instance only, nothing calls them statically) ----
+        // ---- Queue selection and ready state ----
 
         public bool SetGameType(long accountId, GameType gameType)
         {
@@ -138,7 +130,7 @@ namespace CentralServer.LobbyServer.Group
             }
         }
 
-        // ---- Core (instance) implementations ----
+        // ---- Groups and their members ----
 
         private DateTime UtcNow => _time.GetUtcNow().UtcDateTime;
 
@@ -158,7 +150,7 @@ namespace CentralServer.LobbyServer.Group
             return ActiveGroups.Values.ToList();
         }
 
-        private GroupInfo GetPlayerGroupCore(long accountId)
+        public GroupInfo GetPlayerGroup(long accountId)
         {
             GroupInfo group;
             lock (_lock)
@@ -410,7 +402,7 @@ namespace CentralServer.LobbyServer.Group
         }
 
         // Only if the player is still in that group: they may have left it since the leader asked
-        private bool KickMemberCore(long groupId, long accountId)
+        public bool KickMember(long groupId, long accountId)
         {
             Departure departure;
             GroupInfo soloGroup;
