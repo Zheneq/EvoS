@@ -204,6 +204,7 @@ namespace CentralServer.LobbyServer
             TrustWarManager trustWar,
             ChatManager chat,
             FriendManager friends,
+            CrashReportManager crashReports,
             AccountDao accounts)
         {
             _sessionRegistry = sessionRegistry;
@@ -229,7 +230,7 @@ namespace CentralServer.LobbyServer
                 new LoginModule(this, _sessionRegistry, _groupRegistry, availability, trustWar, _friends),
                 new ChatModule(this, chat),
                 new StoreModule(this, accounts),
-                new TelemetryModule(this, _sessionRegistry),
+                new TelemetryModule(this, _sessionRegistry, crashReports),
                 new AccountModule(this, accounts),
                 new GroupModule(this, _sessionRegistry, _groupRegistry, _gameRegistry, availability),
                 new FriendModule(this, _friends, _sessionRegistry, accounts),

@@ -51,6 +51,7 @@ namespace CentralServer.LobbyServer.Discord
         // The one whose penalties and pardons are audited, set in Start
         private IQueuePenaltyManager queuePenalties;
         private ChatManager chat;
+        private CrashReportManager crashReports;
 
         private readonly CancellationTokenSource cancelTokenSource = new();
 
@@ -108,10 +109,12 @@ namespace CentralServer.LobbyServer.Discord
         public async Task Start(
             IQueuePenaltyManager penalties,
             GameServerKeyManager gameServerKeys,
-            ChatManager chatManager)
+            ChatManager chatManager,
+            CrashReportManager crashReportManager)
         {
             queuePenalties = penalties;
             chat = chatManager;
+            crashReports = crashReportManager;
             // Does nothing without an admin system report channel, as before
             gameServerKeys.AdminAttentionNeeded += SendAdminLogMessageAsync;
 
@@ -143,12 +146,17 @@ namespace CentralServer.LobbyServer.Discord
                 queuePenalties.OnPardon += SendQueuePardonAudit;
             }
 
+            if (adminUserReportChannel is not null)
+            {
+                crashReports.OnFeedback += SendPlayerFeedback;
+            }
+
             if (adminClientReportChannel is not null)
             {
-                CrashReportManager.OnArchive += SendCrashReportAsync;
-                CrashReportManager.OnStatusReport += SendStatusReportAsync;
-                CrashReportManager.OnErrorReport += SendErrorReportAsync;
-                CrashReportManager.OnNewError += SendNewErrorReportAsync;
+                crashReports.OnArchive += SendCrashReportAsync;
+                crashReports.OnStatusReport += SendStatusReportAsync;
+                crashReports.OnErrorReport += SendErrorReportAsync;
+                crashReports.OnNewError += SendNewErrorReportAsync;
             }
 
             await StartBot();
@@ -208,12 +216,17 @@ namespace CentralServer.LobbyServer.Discord
                 queuePenalties.OnPardon -= SendQueuePardonAudit;
             }
 
+            if (adminUserReportChannel is not null)
+            {
+                crashReports.OnFeedback -= SendPlayerFeedback;
+            }
+
             if (adminClientReportChannel is not null)
             {
-                CrashReportManager.OnArchive -= SendCrashReportAsync;
-                CrashReportManager.OnStatusReport -= SendStatusReportAsync;
-                CrashReportManager.OnErrorReport -= SendErrorReportAsync;
-                CrashReportManager.OnNewError -= SendNewErrorReportAsync;
+                crashReports.OnArchive -= SendCrashReportAsync;
+                crashReports.OnStatusReport -= SendStatusReportAsync;
+                crashReports.OnErrorReport -= SendErrorReportAsync;
+                crashReports.OnNewError -= SendNewErrorReportAsync;
             }
 
             cancelTokenSource.Cancel();
@@ -959,7 +972,7 @@ namespace CentralServer.LobbyServer.Discord
             };
         }
 
-        public async void SendPlayerFeedback(long accountId, ClientFeedbackReport message)
+        private async void SendPlayerFeedback(long accountId, ClientFeedbackReport message)
         {
             if (adminUserReportChannel == null || !conf.AdminEnableUserReports)
             {

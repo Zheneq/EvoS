@@ -53,8 +53,6 @@ public class TelemetryModuleTest : EvosTest
     public void ClientFeedbackReport_NoCurrentGame_SavesFeedback()
     {
         // CurrentGame defaults to null on RecordingClientConnection.
-        // DiscordManager.SendPlayerFeedback early-returns when no Discord channel is configured
-        // — safe in tests.
         long accountId = TestIds.Next();
         var (_, conn, registry) = MakeModule(accountId);
 

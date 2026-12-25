@@ -75,7 +75,8 @@ namespace CentralServer
             await DiscordManager.Get().Start(
                 _app.Services.GetRequiredService<IQueuePenaltyManager>(),
                 _app.Services.GetRequiredService<GameServerKeyManager>(),
-                _app.Services.GetRequiredService<ChatManager>());
+                _app.Services.GetRequiredService<ChatManager>(),
+                _app.Services.GetRequiredService<CrashReportManager>());
             AdminManager.Get().Start(_app.Services.GetRequiredService<AccountPenaltyExpiry>());
 
             _appRunTask = _app.RunAsync($"http://0.0.0.0:{port}");

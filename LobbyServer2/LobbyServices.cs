@@ -43,6 +43,7 @@ public static class LobbyServices
         services.AddSingleton<IMatchmakingManager, MatchmakingManager>();
         services.AddSingleton<IClientNotifier, SessionManagerClientNotifier>();
         services.AddSingleton<FriendManager>();
+        services.AddSingleton<CrashReportManager>();
         services.AddSingleton<TrustWarManager>();
         services.AddSingleton<StatsApi>();
         services.AddSingleton<IGameReports, GameReports>();

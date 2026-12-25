@@ -240,7 +240,7 @@ public class UserApiServer : ApiServer
         return Results.Json(new ServerMessageModel { Text = text, Severity = (severityOverride ?? severity).ToString().ToLower() });
     }
 
-    protected IResult CrashReport(HttpContext httpContext, string id)
+    protected IResult CrashReport(HttpContext httpContext, string id, CrashReportManager crashReports)
     {
         
         if (!Guid.TryParse(id, out Guid guid) || httpContext.Request.ContentLength <= 0)
@@ -248,13 +248,13 @@ public class UserApiServer : ApiServer
             return Results.BadRequest();
         }
 
-        long accountId = CrashReportManager.Pop(guid);
+        long accountId = crashReports.Pop(guid);
         if (accountId <= 0)
         {
             return Results.NotFound();
         }
 
-        CrashReportManager.ProcessArchive(accountId, httpContext.Request.Body);
+        crashReports.ProcessArchive(accountId, httpContext.Request.Body);
         
         return Results.Ok();
     }
