@@ -47,9 +47,10 @@ public class GameEndedTest(ITestOutputHelper output) : EvosTest(output)
                 this,
                 FinalizationPolicy.Pvp with { ProcessAccolades = false },
                 DB.Get().MatchHistoryDao,
-                MatchmakingManager.Instance,
                 new StubGameReports(),
                 new FakeTimeProvider(DateTimeOffset.UtcNow));
+            // As the manager does when it creates a game
+            OnGameFinished += MatchmakingManager.Instance.UpdateElo;
 
             // Map configs, as every queue sub type has: the game's config is cloned with them
             GameSubType = new GameSubType
@@ -295,6 +296,19 @@ public class GameEndedTest(ITestOutputHelper output) : EvosTest(output)
 
         Assert.True(CurrentElo(teamA) > 1500);
         Assert.True(CurrentElo(teamB) < 1500);
+    }
+
+    [Fact]
+    public void GameEnded_SkipEloUpdate_EloKept()
+    {
+        using ClientNotifierScope _ = new();
+        (EndingGame game, MatchPlayerData teamA, MatchPlayerData teamB) = StartGame();
+        game.SetSkipEloUpdate(true);
+
+        game.End(Won(teamA, teamB));
+
+        Assert.Equal(1500, CurrentElo(teamA));
+        Assert.Equal(1500, CurrentElo(teamB));
     }
 
     // With the matchmaking config of the sub types the match was made with, whatever the queue has now: here one whose

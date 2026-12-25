@@ -115,7 +115,7 @@ namespace CentralServer.LobbyServer.Matchmaking
         private bool IsBlockedFromMatch(long accountId, GameType gameType)
             => _availability.GetBlockReason(accountId, DisableFlags.Games) is not null
                || _penalties.IsBlockedFromQueue(accountId, gameType);
-        void IMatchmakingManager.OnGameEnded(LobbyGameInfo gameInfo, LobbyGameSummary gameSummary, GameSubType gameSubType, List<MatchPlayerData> players, SubTypeSnapshot subTypes) => OnGameEndedCore(gameInfo, gameSummary, gameSubType, players, subTypes);
+
 
         // --- Instance methods ---
 
@@ -311,7 +311,7 @@ namespace CentralServer.LobbyServer.Matchmaking
             MatchParameters parameters = null)
         {
             log.Info($"Starting {gameType} game...");
-            PvpGame game = _games.CreatePvpGame();
+            PvpGame game = CreateGame();
             if (game == null)
             {
                 log.Info($"Failed to create {gameType} game");
@@ -332,7 +332,7 @@ namespace CentralServer.LobbyServer.Matchmaking
             MatchParameters parameters)
         {
             log.Info($"Starting {gameType} game...");
-            PvpGame game = _games.CreatePvpGame();
+            PvpGame game = CreateGame();
             if (game == null)
             {
                 log.Info($"Failed to create {gameType} game");
@@ -355,11 +355,27 @@ namespace CentralServer.LobbyServer.Matchmaking
             return StartGameAsync(teamA, teamB, gameType, gameSubTypes, subTypeSnapshot, subTypeIndex, queueEntryTimes, null);
         }
 
-        private void OnGameEndedCore(LobbyGameInfo gameInfo, LobbyGameSummary gameSummary, GameSubType gameSubType, List<MatchPlayerData> players, SubTypeSnapshot subTypes)
+        private PvpGame CreateGame()
         {
-            if (_queues.TryGetValue(gameInfo.GameConfig.GameType, out var queue))
+            PvpGame game = _games.CreatePvpGame();
+            if (game is not null)
             {
-                queue.OnGameEnded(gameInfo, gameSummary, gameSubType, players, subTypes);
+                // Before anyone else gets the game, so that Elo is updated when their handlers run
+                game.OnGameFinished += UpdateElo;
+            }
+            return game;
+        }
+
+        internal void UpdateElo(Game game)
+        {
+            if (game.SkipEloUpdate || game.GameSummary is null)
+            {
+                return;
+            }
+            if (_queues.TryGetValue(game.GameInfo.GameConfig.GameType, out MatchmakingQueue queue))
+            {
+                queue.OnGameEnded(
+                    game.GameInfo, game.GameSummary, game.GameSubType, game.Players.ToList(), game.SubTypeSnapshot);
             }
         }
 

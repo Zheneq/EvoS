@@ -36,7 +36,6 @@ public abstract class Game : IDraftHost, IFinalizationHost
             this,
             finalizationPolicy,
             DB.Get().MatchHistoryDao,
-            MatchmakingManager.Instance,
             GameReports.Instance,
             TimeProvider.System);
     }
@@ -48,7 +47,8 @@ public abstract class Game : IDraftHost, IFinalizationHost
     /// Raised once when the game ends, whichever way it does: the game server reports the end of the game or is lost,
     /// the match is cancelled (<see cref="IsCancelled"/>; a server lost while the game is being set up cancels it), or
     /// the lobby shuts down (<see cref="IGameRegistry.StopAllGames"/>). When the game server reports the end,
-    /// <see cref="GameSummary"/> is set and Elo is updated first; any other end has no summary. Raised before the
+    /// <see cref="GameSummary"/> is set, and Elo is updated by the first handler, matchmaking's; any other end has no
+    /// summary. Raised before the
     /// game's status becomes <see cref="GameStatus.Stopped"/> (a cancelled match keeps its status). Not raised for a
     /// game that has not begun (<see cref="HasBegun"/>): a custom game that ends in its lobby, whether it is closed,
     /// fails to start or the lobby shuts down, since its players were only gathering for it. A throwing handler is
@@ -69,7 +69,8 @@ public abstract class Game : IDraftHost, IFinalizationHost
     public LobbyGameSummary GameSummary { get; protected set; }
     private List<MatchPlayerData> TeamA;
     private List<MatchPlayerData> TeamB;
-    protected IEnumerable<MatchPlayerData> Players => (TeamA ?? []).Concat(TeamB ?? []);
+    // The players the match was made with; none for a custom or solo game
+    public IEnumerable<MatchPlayerData> Players => (TeamA ?? []).Concat(TeamB ?? []);
     public DateTime StopTime { protected set; get; }
     
     // Set when the game server reports Started, i.e. once every player has loaded (or timed out loading).
@@ -1354,8 +1355,6 @@ public abstract class Game : IDraftHost, IFinalizationHost
 
         return InitializeDefaultCharacterInfo(characterType);
     }
-
-    IEnumerable<MatchPlayerData> IFinalizationHost.Players => Players;
 
     string IFinalizationHost.ServerName => Server?.Name;
 

@@ -44,7 +44,6 @@ public class QueuePenaltyIssueTest : EvosTest
                 this,
                 FinalizationPolicy.Pvp with { ProcessAccolades = false },
                 Mock.Of<MatchHistoryDao>(),
-                Mock.Of<IMatchmakingManager>(),
                 new StubGameReports(),
                 _endClock);
             GameSubType = new GameSubType

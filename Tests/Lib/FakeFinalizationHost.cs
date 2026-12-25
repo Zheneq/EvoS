@@ -1,4 +1,3 @@
-using CentralServer.LobbyServer.Gamemode;
 using CentralServer.BridgeServer;
 using CentralServer.LobbyServer.Matchmaking;
 using CentralServer.LobbyServer.Session;
@@ -19,12 +18,10 @@ public class FakeFinalizationHost : IFinalizationHost
     private readonly List<string> _steps = [];
 
     public LobbyGameInfo? GameInfo { get; set; } = TestGames.PvpGameInfo(GameStatus.Started);
-    public GameSubType GameSubType { get; set; } = new() { LocalizedName = "Deathmatch@SubTypes" };
     public string? ProcessCode => GameInfo?.GameServerProcessCode;
     public bool SkipEloUpdate { get; set; }
     public List<MatchPlayerData> Players { get; } = [];
     IEnumerable<MatchPlayerData> IFinalizationHost.Players => Players;
-    public SubTypeSnapshot? SubTypeSnapshot { get; set; }
 
     public string ServerName { get; set; } = "Fake server";
     public string ServerAddress { get; set; } = "ws://fake:6061";

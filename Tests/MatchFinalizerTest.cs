@@ -1,6 +1,4 @@
-using CentralServer.LobbyServer.Gamemode;
 using CentralServer.BridgeServer;
-using CentralServer.LobbyServer.Matchmaking;
 using EvoS.Framework;
 using EvoS.Framework.Constants.Enums;
 using EvoS.Framework.DataAccess.Daos;
@@ -16,7 +14,7 @@ namespace Tests;
 /// <summary>
 /// Tests for <see cref="MatchFinalizer"/> on a <see cref="FakeFinalizationHost"/>, which records the steps of the end
 /// of the game in order, the players' messages among them. The waits are on a fake clock that only a test advances;
-/// the match history and the Elo update are mocks that record their steps, the reports a stand-in. The summaries name
+/// the match history is a mock that records its steps, the reports a stand-in. The summaries name
 /// no players, so the history is given no entries. <see cref="GameEndedTest"/> runs the finalizer in a real game, with
 /// the real Elo update, penalty manager and match history.
 /// </summary>
@@ -34,7 +32,6 @@ public class MatchFinalizerTest : EvosTest
     private readonly FakeFinalizationHost _game = new();
     private readonly EndTime _time = new();
     private readonly Mock<MatchHistoryDao> _history = new();
-    private readonly Mock<IMatchmakingManager> _matchmaking = new();
     private readonly StubGameReports _reports = new();
 
     public MatchFinalizerTest(ITestOutputHelper output) : base(output)
@@ -44,7 +41,6 @@ public class MatchFinalizerTest : EvosTest
         _history
             .Setup(history => history.Save(It.IsAny<ICollection<MatchHistoryDao.MatchEntry>>()))
             .Callback(() => _game.Step("history"));
-        SetUpEloUpdate().Callback(() => _game.Step("elo"));
         _reports.OnSend = () => _game.Step("reports");
     }
 
@@ -72,15 +68,7 @@ public class MatchFinalizerTest : EvosTest
     }
 
     private MatchFinalizer Finalizer(FinalizationPolicy? policy = null) =>
-        new(_game, policy ?? Pvp, _history.Object, _matchmaking.Object, _reports, _time);
-
-    private Moq.Language.Flow.ISetup<IMatchmakingManager> SetUpEloUpdate() =>
-        _matchmaking.Setup(matchmaking => matchmaking.OnGameEnded(
-            It.IsAny<LobbyGameInfo>(),
-            It.IsAny<LobbyGameSummary>(),
-            It.IsAny<GameSubType>(),
-            It.IsAny<List<MatchPlayerData>>(),
-            It.IsAny<SubTypeSnapshot>()));
+        new(_game, policy ?? Pvp, _history.Object, _reports, _time);
 
     private static LobbyGameSummary Summary(GameResult result) => new() { GameResult = result };
 
@@ -107,7 +95,7 @@ public class MatchFinalizerTest : EvosTest
         WaitFor(() => _game.Steps.Contains("terminate"), () => $"Steps so far: {string.Join(", ", _game.Steps)}");
     }
 
-    // With no GG window the results go out at once, before the history save and the Elo update. The reports start after
+    // With no GG window the results go out at once, before the history save. The reports start after
     // the pardons and nothing waits for them. After the shutdown wait the players get the stopped game and the game
     // server is shut down.
     [Fact]
@@ -115,36 +103,36 @@ public class MatchFinalizerTest : EvosTest
     {
         Finalizer(NoGGWindow).End(Summary(GameResult.TeamAWon));
 
-        Assert.Equal([Results, Results, "history", "elo", "event", "pardon", "reports"], _game.Steps);
+        Assert.Equal([Results, Results, "history", "event", "pardon", "reports"], _game.Steps);
 
         PassShutdownWait(1);
 
         Assert.Equal(
-            [Results, Results, "history", "elo", "event", "pardon", "reports", "game info", "terminate"],
+            [Results, Results, "history", "event", "pardon", "reports", "game info", "terminate"],
             _game.Steps);
     }
 
-    // The results wait for the GG window, counted from the end, not for the history save or the Elo update. The shutdown
+    // The results wait for the GG window, counted from the end, not for the history save. The shutdown
     // wait starts after them.
     [Fact]
     public void End_GGWindow_ResultsWhenItCloses()
     {
         Finalizer().End(Summary(GameResult.TeamAWon));
 
-        Assert.Equal(["history", "elo", "event", "pardon", "reports"], _game.Steps);
+        Assert.Equal(["history", "event", "pardon", "reports"], _game.Steps);
 
         WaitForWait(1);
         _time.Advance(LobbyConfiguration.GetServerGGTime() - Tick);
         Assert.DoesNotContain(Results, _game.Steps);
         _time.Advance(Tick);
-        WaitForSteps(7);
+        WaitForSteps(6);
 
-        Assert.Equal(["history", "elo", "event", "pardon", "reports", Results, Results], _game.Steps);
+        Assert.Equal(["history", "event", "pardon", "reports", Results, Results], _game.Steps);
 
         PassShutdownWait(2);
 
         Assert.Equal(
-            ["history", "elo", "event", "pardon", "reports", Results, Results, "game info", "terminate"],
+            ["history", "event", "pardon", "reports", Results, Results, "game info", "terminate"],
             _game.Steps);
     }
 
@@ -163,12 +151,12 @@ public class MatchFinalizerTest : EvosTest
     }
 
     // A player who leaves soon after the end is blocked until 8 s after it (QueuePenaltyManager), however long the
-    // history save and the Elo update take
+    // history save and the handlers of the event (the Elo update) take
     [Fact]
     public void End_StopTimeCountedFromTheEnd()
     {
         DateTime end = _time.GetUtcNow().UtcDateTime;
-        SetUpEloUpdate().Callback(() => _time.Advance(TimeSpan.FromSeconds(3)));
+        _game.OnGameFinished = () => _time.Advance(TimeSpan.FromSeconds(3));
 
         Finalizer().End(Summary(GameResult.TeamAWon));
 
@@ -187,36 +175,13 @@ public class MatchFinalizerTest : EvosTest
         Assert.Equal(granted, _game.Steps.Contains("queue priority"));
     }
 
-    // A summary with no result is not saved to the match history; the Elo update still gets it
+    // A summary with no result is not saved to the match history
     [Fact]
     public void End_NoResult_NotSavedToTheHistory()
     {
         Finalizer().End(Summary(GameResult.NoResult));
 
-        Assert.Equal(["queue priority", "elo", "event", "pardon", "reports"], _game.Steps);
-    }
-
-    [Fact]
-    public void End_SkipEloUpdate_NoEloUpdate()
-    {
-        _game.SkipEloUpdate = true;
-
-        Finalizer().End(Summary(GameResult.TeamAWon));
-
-        Assert.Equal(["history", "event", "pardon", "reports"], _game.Steps);
-    }
-
-    // The Elo update takes its config from the sub types the game's match was made with
-    [Fact]
-    public void End_EloUpdateGetsTheGamesSnapshot()
-    {
-        _game.SubTypeSnapshot = TestSubTypeFiles.Catalog().Get(GameType.PvP);
-
-        Finalizer().End(Summary(GameResult.TeamAWon));
-
-        _matchmaking.Verify(matchmaking => matchmaking.OnGameEnded(
-            _game.GameInfo, It.IsAny<LobbyGameSummary>(), _game.GameSubType, It.IsAny<List<MatchPlayerData>>(),
-            _game.SubTypeSnapshot));
+        Assert.Equal(["queue priority", "event", "pardon", "reports"], _game.Steps);
     }
 
     // The game server is lost: the game ends as a tie with no summary, which is not saved to the history nor reported.
@@ -231,9 +196,7 @@ public class MatchFinalizerTest : EvosTest
         Assert.Equal(GameResult.TieGame, gameInfo.GameResult);
         Assert.Equal(GameStatus.Stopped, gameInfo.GameStatus);
         Assert.Null(_game.GameSummary);
-        Assert.Equal(["queue priority", "elo", "event", "pardon", "game info", "terminate"], _game.Steps);
-        _matchmaking.Verify(matchmaking => matchmaking.OnGameEnded(
-            gameInfo, null, _game.GameSubType, It.IsAny<List<MatchPlayerData>>(), It.IsAny<SubTypeSnapshot>()));
+        Assert.Equal(["queue priority", "event", "pardon", "game info", "terminate"], _game.Steps);
     }
 
     // The game server can be lost before the game started assembling, when the game has no game info
@@ -244,7 +207,7 @@ public class MatchFinalizerTest : EvosTest
 
         Finalizer().End(null);
 
-        Assert.Equal(["elo", "event", "pardon", "game info", "terminate"], _game.Steps);
+        Assert.Equal(["event", "pardon", "game info", "terminate"], _game.Steps);
     }
 
     // A match history that can't be saved to is logged, and the end goes on
@@ -258,21 +221,8 @@ public class MatchFinalizerTest : EvosTest
         Finalizer(NoGGWindow).End(Summary(GameResult.TeamAWon));
         PassShutdownWait(1);
 
-        Assert.Equal([Results, Results, "elo", "event", "pardon", "reports", "game info", "terminate"], _game.Steps);
+        Assert.Equal([Results, Results, "event", "pardon", "reports", "game info", "terminate"], _game.Steps);
         Assert.Equal(GameStatus.Stopped, _game.GameInfo!.GameStatus);
-    }
-
-    [Fact]
-    public void End_EloUpdateFails_RestOfTheEndStillRuns()
-    {
-        SetUpEloUpdate().Throws(new InvalidOperationException("Elo update failed"));
-
-        Finalizer(NoGGWindow).End(Summary(GameResult.TeamAWon));
-        PassShutdownWait(1);
-
-        Assert.Equal(
-            [Results, Results, "history", "event", "pardon", "reports", "game info", "terminate"],
-            _game.Steps);
     }
 
     // As when a pardon's subscriber (the Discord audit) throws
@@ -285,7 +235,7 @@ public class MatchFinalizerTest : EvosTest
         PassShutdownWait(1);
 
         Assert.Equal(
-            [Results, Results, "history", "elo", "event", "pardon", "reports", "game info", "terminate"],
+            [Results, Results, "history", "event", "pardon", "reports", "game info", "terminate"],
             _game.Steps);
     }
 
@@ -303,7 +253,7 @@ public class MatchFinalizerTest : EvosTest
         Assert.Same(summary, _game.GameSummary);
         Assert.Equal(GameStatus.Stopped, _game.GameInfo!.GameStatus);
         Assert.Equal(
-            ["queue priority", Results, Results, "history", "elo", "event", "pardon", "reports", "game info", "terminate"],
+            ["queue priority", Results, Results, "history", "event", "pardon", "reports", "game info", "terminate"],
             _game.Steps);
     }
 
@@ -315,7 +265,7 @@ public class MatchFinalizerTest : EvosTest
 
         Finalizer().End(null);
 
-        Assert.Equal(["queue priority", "elo", "event", "pardon", "game info", "terminate"], _game.Steps);
+        Assert.Equal(["queue priority", "event", "pardon", "game info", "terminate"], _game.Steps);
     }
 
     // A player's connection that throws on the results is logged, and the game still ends
@@ -327,7 +277,7 @@ public class MatchFinalizerTest : EvosTest
         Finalizer(NoGGWindow).End(Summary(GameResult.TeamAWon));
         PassShutdownWait(1);
 
-        Assert.Equal(["history", "elo", "event", "pardon", "reports", "game info", "terminate"], _game.Steps);
+        Assert.Equal(["history", "event", "pardon", "reports", "game info", "terminate"], _game.Steps);
     }
 
     // The reports are not waited for: a stats API that never answers, or a report that fails or throws, does not keep
@@ -349,7 +299,7 @@ public class MatchFinalizerTest : EvosTest
         PassShutdownWait(1);
 
         Assert.Equal(
-            [Results, Results, "history", "elo", "event", "pardon", "reports", "game info", "terminate"],
+            [Results, Results, "history", "event", "pardon", "reports", "game info", "terminate"],
             _game.Steps);
     }
 

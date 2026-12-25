@@ -53,15 +53,6 @@ public interface IMatchmakingManager
         SubTypeSnapshot subTypeSnapshot,
         int subTypeIndex,
         MatchParameters parameters);
-    
-    // subTypes: the sub types the game's match was made with, whose matchmaking config the update takes; the queue's
-    // now if null
-    void OnGameEnded(
-        LobbyGameInfo gameInfo,
-        LobbyGameSummary gameSummary,
-        GameSubType gameSubType,
-        List<MatchPlayerData> players,
-        SubTypeSnapshot subTypes);
 
     /// <summary>
     /// Filters the group leader's selected sub types down to what the group can queue for and stores the result in

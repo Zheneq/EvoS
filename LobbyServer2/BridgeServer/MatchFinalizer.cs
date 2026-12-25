@@ -18,12 +18,10 @@ namespace CentralServer.BridgeServer;
 // pardoned, the game server shut down. One entry point for each way a game ends: the game server reports the end or is
 // lost (End), the match is cancelled (EndCancelled), the lobby shuts down (StopForShutdown). Reaches the game through
 // IFinalizationHost, whose comment says which of its members are transitional.
-// matchmaking: the Elo update (IMatchmakingManager.OnGameEnded); in 3d it subscribes to Game.OnGameFinished instead.
 public class MatchFinalizer(
     IFinalizationHost game,
     FinalizationPolicy policy,
     MatchHistoryDao history,
-    IMatchmakingManager matchmaking,
     IGameReports reports,
     TimeProvider timeProvider)
 {
@@ -103,18 +101,8 @@ public class MatchFinalizer(
         {
             log.Info($"Game {gameInfo?.Name} at {game.ServerName} ({game.ServerAddress}) finished abruptly");
         }
-        if (!game.SkipEloUpdate)
-        {
-            try
-            {
-                matchmaking.OnGameEnded(gameInfo, summary, game.GameSubType, game.Players.ToList(), game.SubTypeSnapshot);
-            }
-            catch (Exception e)
-            {
-                log.Error("Failed to update elo", e);
-            }
-        }
 
+        // The Elo update is a handler of this
         game.RaiseGameFinished();
 
         if (gameInfo is not null) // we can end up here before the game started assembling
