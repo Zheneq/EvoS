@@ -43,7 +43,8 @@ public abstract class ApiServer
     }
 
     // lobby: the lobby's container, whose services the handlers can take as parameters
-    public WebApplication Init(IServiceProvider lobby)
+    // Returns null if the server is not enabled or cannot start (its port is taken): the lobby runs without it
+    public async Task<WebApplication> Start(IServiceProvider lobby)
     {
         if (CollectionUtilities.IsNullOrEmpty(apiKey))
         {
@@ -54,13 +55,23 @@ public abstract class ApiServer
         WebApplication app = Build(lobby);
 
         string url = $"http://0.0.0.0:{apiPort}";
-        _ = app.RunAsync(url);
+        app.Urls.Add(url);
+        try
+        {
+            await app.StartAsync();
+        }
+        catch (Exception e)
+        {
+            log.Error($"Failed to start {authContext} api server at {url}", e);
+            await app.DisposeAsync();
+            return null;
+        }
 
         log.Info($"Started {authContext} api server at {url}");
         return app;
     }
 
-    // The server with its routes, not started: Init starts it on its port, a test on one of its own
+    // The server with its routes, not started: Start starts it on its port, a test on one of its own
     internal WebApplication Build(IServiceProvider lobby)
     {
         WebApplicationBuilder builder = WebApplication.CreateBuilder();

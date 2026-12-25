@@ -110,11 +110,13 @@ public static class LobbyServices
         services.AddSingleton(_ => Daos().ConfirmationPromptDao);
     }
 
-    // The lobby's background work, as hosted services the app starts and stops. Only the host calls this: a test's
+    // The lobby's background work, Discord and the API servers, as hosted services the app starts and stops. Only the host calls this: a test's
     // container or an API server's must not run it, and AddLobbyServicesFrom must not forward it, so it is not part of
     // AddLobbyServices.
     public static IServiceCollection AddLobbyBackgroundServices(this IServiceCollection services)
     {
+        // First, so that it stops last and reports what happens while the others stop
+        services.AddHostedService(provider => provider.GetRequiredService<DiscordManager>());
         services.AddHostedService<GroupRequestExpiryService>();
         services.AddHostedService<FriendListRefreshService>();
         services.AddHostedService<MuteExpiryService>();
@@ -123,6 +125,7 @@ public static class LobbyServices
         services.AddHostedService<WebhookDeliveryService>();
         services.AddHostedService<ConfirmationPromptService>();
         services.AddHostedService<MapPickBanService>();
+        services.AddHostedService<ApiServersService>();
         return services;
     }
 
@@ -152,5 +155,4 @@ public static class LobbyServices
     }
 
     private sealed record LobbySingletons(Type[] ServiceTypes);
-
 }

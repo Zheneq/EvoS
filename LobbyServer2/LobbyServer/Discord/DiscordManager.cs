@@ -20,11 +20,12 @@ using EvoS.Framework.Network.Static;
 using LobbyGameClientMessages;
 using log4net;
 using log4net.Core;
+using Microsoft.Extensions.Hosting;
 using Game = CentralServer.BridgeServer.Game;
 
 namespace CentralServer.LobbyServer.Discord
 {
-    public class DiscordManager
+    public class DiscordManager : IHostedService
     {
         private static readonly ILog log = LogManager.GetLogger(typeof(DiscordManager));
 
@@ -62,6 +63,7 @@ namespace CentralServer.LobbyServer.Discord
         private readonly TimeProvider time;
 
         private readonly CancellationTokenSource cancelTokenSource = new();
+        private Task statusLoop = Task.CompletedTask;
 
         private static readonly DiscordLobbyUtils.Status NO_STATUS = new()
             { totalPlayers = -1, inGame = -1, inQueue = -1 };
@@ -127,7 +129,7 @@ namespace CentralServer.LobbyServer.Discord
             return DiscordClientWrapper.Create(label, channel, conf) ?? fallback;
         }
 
-        public async Task Start()
+        public async Task StartAsync(CancellationToken cancellationToken)
         {
             // These do nothing without their channels
             gameServerKeys.AdminAttentionNeeded += SendAdminLogMessageAsync;
@@ -137,7 +139,7 @@ namespace CentralServer.LobbyServer.Discord
 
             if (lobbyChannel != null)
             {
-                _ = SendServerStatusLoop(cancelTokenSource.Token);
+                statusLoop = SendServerStatusLoop(cancelTokenSource.Token);
                 chat.OnGlobalChatMessage += SendGlobalChatMessage;
                 chat.OnBroadcastMessage += SendBroadcastToLobbyChannel;
             }
@@ -218,7 +220,7 @@ namespace CentralServer.LobbyServer.Discord
             _ = discordBot.PingUsernameRequestDeclined(entry.DiscordUserId, entry.DeclineReason);
         }
 
-        public void Shutdown()
+        public async Task StopAsync(CancellationToken cancellationToken)
         {
             gameServerKeys.AdminAttentionNeeded -= SendAdminLogMessageAsync;
             gameReports.OnDodge -= SendAdminLogMessageAsync;
@@ -267,7 +269,18 @@ namespace CentralServer.LobbyServer.Discord
                 crashReports.OnNewError -= SendNewErrorReportAsync;
             }
 
-            cancelTokenSource.Cancel();
+            await cancelTokenSource.CancelAsync();
+            try
+            {
+                await statusLoop;
+            }
+            catch (OperationCanceledException)
+            {
+            }
+            catch (Exception e)
+            {
+                log.Error("The server status updates on discord had stopped", e);
+            }
             cancelTokenSource.Dispose();
         }
 

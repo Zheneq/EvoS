@@ -2,12 +2,14 @@ using System.Reflection;
 using CentralServer;
 using CentralServer.BridgeServer;
 using CentralServer.LobbyServer;
+using CentralServer.LobbyServer.Discord;
 using CentralServer.LobbyServer.Group;
 using CentralServer.LobbyServer.Matchmaking;
 using CentralServer.LobbyServer.Session;
 using EvoS.Framework.DataAccess;
 using EvoS.Framework.DataAccess.Daos;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Tests.Lib;
 using Xunit.Abstractions;
 
@@ -137,5 +139,17 @@ public class LobbyServicesTest(ITestOutputHelper output) : EvosTest(output)
     {
         DB.Get().AccountDao.CreateAccount(TestAccountHelper.MakeAccount(accountId, $"services{accountId}", 1500, 0, "elo"));
         new TestLobby().LogIn(services.GetRequiredService<ISessionRegistry>(), accountId);
+    }
+
+    // Hosted services stop in reverse order: Discord outlasts the services whose events it mirrors
+    [Fact]
+    public async Task HostedServices_DiscordIsTheLobbysAndTheFirst()
+    {
+        await using ServiceProvider services = new ServiceCollection()
+            .AddLobbyServices(DB.CreateInMemory())
+            .AddLobbyBackgroundServices()
+            .BuildServiceProvider();
+
+        Assert.Same(services.GetRequiredService<DiscordManager>(), services.GetServices<IHostedService>().First());
     }
 }

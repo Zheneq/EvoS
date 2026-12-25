@@ -1,10 +1,8 @@
 ﻿using System;
 using System.Net.WebSockets;
 using System.Threading.Tasks;
-using CentralServer.ApiServer;
 using CentralServer.BridgeServer;
 using CentralServer.LobbyServer;
-using CentralServer.LobbyServer.CustomGames;
 using CentralServer.LobbyServer.Discord;
 using CentralServer.LobbyServer.Group;
 using CentralServer.LobbyServer.Matchmaking;
@@ -16,6 +14,7 @@ using log4net;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 
 namespace CentralServer
@@ -45,7 +44,10 @@ namespace CentralServer
             _app = builder.Build();
             LobbyServices.Activate(_app.Services);
             LobbyMetrics.Register(_app.Services);
-            _app.Services.GetRequiredService<LobbyShutdown>().SetHost(stopDirectoryServer, () => _app?.StopAsync());
+            _app.Services.GetRequiredService<LobbyShutdown>().SetHost(
+                stopDirectoryServer,
+                // Not StopAsync: RunUntilStopped stops the app on this signal, and it would stop twice
+                _app.Lifetime.StopApplication);
 
             _app.UseWebSockets(new WebSocketOptions
             {
@@ -61,17 +63,10 @@ namespace CentralServer
                 sub => sub.Run(context => AcceptConnection(context,
                     context.RequestServices.GetRequiredService<BridgeServerProtocol>())));
 
-            DiscordManager discord = _app.Services.GetRequiredService<DiscordManager>();
-            await discord.Start();
-            // Not in MainLoop: the container is gone once the app has stopped
-            _app.Lifetime.ApplicationStopped.Register(discord.Shutdown);
-
-            _appRunTask = _app.RunAsync($"http://0.0.0.0:{port}");
+            _app.Urls.Add($"http://0.0.0.0:{port}");
+            await _app.StartAsync();
+            _appRunTask = RunUntilStopped(_app);
             log.Info($"Started lobby server on port {port}");
-
-            var adminApi = new AdminApiServer().Init(_app.Services);
-            var userApi = new UserApiServer().Init(_app.Services);
-            var serviceApi = new ServiceApiServer().Init(_app.Services);
 
             if (EvosConfiguration.GetGameServerExecutable().IsNullOrEmpty())
             {
@@ -85,6 +80,14 @@ namespace CentralServer
             }
 
             return _app.Services;
+        }
+
+        private static async Task RunUntilStopped(WebApplication app)
+        {
+            await using (app)
+            {
+                await app.WaitForShutdownAsync();
+            }
         }
 
         public static void MainLoop()
