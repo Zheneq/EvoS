@@ -50,19 +50,22 @@ The source code for both client and server is available in a sibling repo `hc`.
      built, `LobbyServices.Activate` creates every lobby singleton (the group registry, game
      registry and matchmaking manager subscribe to events in their constructors), and
      `LobbyMetrics.Register` registers the Prometheus callbacks that read their state.
-   - Starts `DiscordManager` (doc 06), which subscribes to the events it mirrors and logs its
-     bot in; it unsubscribes when the app has stopped.
-   - Background work: hosted services the app starts in `RunAsync` and cancels in
-     `StopAsync` (`LobbyServices.AddLobbyBackgroundServices`, only the host registers them):
-     `GroupRequestExpiryService` (5 s), `FriendListRefreshService` (5 s, doc 06),
+   - Starts the app, and with it its hosted services
+     (`LobbyServices.AddLobbyBackgroundServices`, only the host registers them), one after
+     another, and then listens. They stop in reverse order. A start that fails ends the process.
+   - `DiscordManager` (doc 06) is the first hosted service: it subscribes to the events it
+     mirrors and logs its bot in, and unsubscribes after the others have stopped.
+   - Background work: `GroupRequestExpiryService` (5 s), `FriendListRefreshService` (5 s, doc 06),
      `MuteExpiryService` (5 min, lifts the mutes of online players that have run out), `MatchmakingService` (20 s, the matchmaking tick),
      `ServerStatisticsService` (30 min, the audience gauge), `WebhookDeliveryService` (1 s,
      doc 09), `ConfirmationPromptService` (5 s, doc 06) and `MapPickBanService` (5 s, doc
      06). They derive from `PeriodicService` (`Utils/`): one run at start, then one per
      period on an injected `TimeProvider`; a run that throws is logged and the next one
      happens on time; tests call `RunOnceAsync()`.
-   - Starts `AdminApiServer`, `UserApiServer` and `ServiceApiServer` (separate Kestrel hosts;
-     each stays off while its key is empty).
+   - `ApiServersService`, the last hosted service, starts and stops `AdminApiServer`,
+     `UserApiServer` and `ServiceApiServer` (separate Kestrel hosts; each stays off while its
+     key is empty). One that cannot start (its port is taken) is logged, and the lobby runs
+     without it.
 4. DirectoryServer started on its own thread (its own Kestrel `WebHost`).
 5. `CentralServer.MainLoop()` blocks on the app task. Shutdown goes through `LobbyShutdown`
    (`LobbyServer2/LobbyShutdown.cs`, a container singleton; an admin's request reaches it

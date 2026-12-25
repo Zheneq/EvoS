@@ -288,7 +288,7 @@ takes its commands itself.
 
 ## Discord (`LobbyServer2/LobbyServer/Discord/`)
 
-- `DiscordManager` (container singleton): channels for game log, lobby chat mirror, admin
+- `DiscordManager` (container singleton and hosted service, doc 01): channels for game log, lobby chat mirror, admin
   notifications, user/system/client reports. Uses `DiscordClientWrapper` (webhook) and
   `DiscordBotWrapper` (Discord.NET bot for two-way lobby↔Discord chat bridge). It only
   listens: `Start` subscribes to the events of the managers it mirrors (chat, admin, client

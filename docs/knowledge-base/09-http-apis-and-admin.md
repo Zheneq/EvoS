@@ -22,9 +22,12 @@ Endpoints are defined as static minimal-API style controller classes:
 - `StatusController` — lobby status, online players, queues, servers, games (also the
   public status feed used by community sites).
 - `AdminController` — pause queue, scheduled shutdown (`PendingShutdownType`), stop game (ends
-  it with no result via `Game.AdminEndGame`), clear queue penalty, broadcast (fullscreen
-  popup or chat-only), penalties (ban/mute), VIP, whispers, admin messages, registration
-  codes, username-change approvals, per-user detail batch queries.
+  it with no result via `Game.AdminEndGame`), broadcast (fullscreen popup or chat-only), the
+  messages of the day, the proxy config reload; `ValidateAdmin`, which every admin handler
+  calls.
+- `PlayerController` — finding players and their details, penalties (ban/mute), clearing a queue
+  penalty, VIP, whispers, admin messages, temporary passwords.
+- `RegistrationController` — registration codes, and the username requests made on Discord.
 - `ModerationController` — reported chat history, user feedback browsing.
 - `MatchController` — match history/details/freelancer stats models (large response models).
 - `GameServerKeyController` — approve/decline/revoke game-server keys (doc 04).
@@ -149,10 +152,10 @@ not (`StatusController.GetStatus(IServerPool, IGameRegistry, ISessionRegistry, .
 `UserApiServer.PlayerInfo(handle, AccountDao, ISessionRegistry)`), and a test calls it
 with services of its own (`StatusControllerTest`, `GameTypeBlockControllerTest`,
 `MatchEventControllerTest`, `ConfirmationPromptControllerTest`, `MapPickBanControllerTest`,
-`TournamentControllerTest`, `ServiceTokenControllerTest`, `ServiceApiLobbyControllerTest`).
-`GameServerKeyController` takes the key
-manager that way but still reads one DAO through `DB.Get()`, as `AdminController`,
-`MatchController` and `ModerationController` do with theirs.
+`TournamentControllerTest`, `ServiceTokenControllerTest`, `ServiceApiLobbyControllerTest`,
+`PlayerControllerTest`). `ApiServerRoutesTest` checks that each service a handler takes is in the
+container. Still static: `LoginManager`, and handles looked up through
+`LobbyServerUtils.GetHandle`.
 
 ## Service API (`ServiceApiServer`)
 

@@ -18,7 +18,7 @@ remaining steps (section E).
 | 0 – Cheap wins and test foundation | Done: ratchet tests for section F, shared test helpers, in-memory DAOs, all DAOs in the container, the hosts get the lobby's services, a shutdown service, hosted periodic services | — |
 | 1 – Handler modules | Done | — |
 | 2 – `IClientNotifier` | Done | — |
-| 3 – De-static the managers | 3a–3d, 3f: one composition root (`LobbyServices`), no cycles between the services, every manager and game built from constructor parameters, games created by `GameFactory`, no static `Instance`s or forwarders, a graph of its own for each `TestLobby`; nothing outside `LobbyServer/Session` has `LobbyServerProtocol` in a signature | 3e: the hosts (the API controllers and `DiscordManager`) |
+| 3 – De-static the managers | Done: one composition root (`LobbyServices`), no cycles between the services, every manager and game built from constructor parameters, games created by `GameFactory`, no static `Instance`s or forwarders, API handlers that take their services as parameters, Discord and the API servers run by the lobby's host, a graph of its own for each `TestLobby`; nothing outside `LobbyServer/Session` has `LobbyServerProtocol` in a signature | What is static still (B1), in Stage 5 and 6 |
 | 4 – Split `Game` | 4a: the draft is a `DraftController` behind `IDraftHost`; 4b: the end of the game is a `MatchFinalizer` behind `IFinalizationHost` | 4c, 4d |
 | 5 – Hygiene | `PatchAccountData` writes only on change; the sub type catalog, pulled forward (E): the sub types and the matchmaking config are reloaded when their files change, and a match keeps the ones it was made with | Everything else |
 | 6 – Scenario tests | Not started | Everything |
@@ -39,8 +39,8 @@ parameters, most behind interfaces; none has a static `Instance`. Modules,
 `LobbyServerProtocol`, the API handlers and the games (through `GameFactory`) are given them.
 What is static still:
 
-- `DB.Get()`: the API controllers (`AdminController` most), four modules (`GroupModule`,
-  `LoginModule`, `AccountModule`, `AdminModule`), and the helpers that look an account's handle
+- `DB.Get()`: four modules (`GroupModule`, `LoginModule`, `AccountModule`, `AdminModule`),
+  `LoginManager`, and the helpers that look an account's handle
   or emojis up (`LobbyServerUtils.GetHandle`, `InventoryManager`), which the managers call too.
 - Configuration: `EvosConfiguration`, `LobbyConfiguration` and `GameData` are static-lazy, and
   most services read them through static getters.
@@ -80,7 +80,6 @@ configuration.
   shared pool + match scoring orchestration + client notification composition. Its long
   constructor parameter list is
   deliberately not hidden behind a parameter object: the split is the fix.
-- `AdminController` (static), which the admin panel rework made large.
 - Growing: `GroupModule`.
 
 ### B3. Layering violations & naming drift
@@ -160,16 +159,15 @@ still pulls the concrete classes in; narrow these as their consumers are convert
   two updates of one group can race (the last write wins; the next update corrects it).
 - Sync-over-async (`Send` → `.GetAwaiter().GetResult()`), `async void`
   (`Game.OnServerDisconnect`, many in `DiscordManager`, and the `OnGameEnded` handler
-  `ServerManager.AddServer` subscribes, which awaits `DisconnectServer`), and a loop nothing
-  waits for (`DiscordManager.SendServerStatusLoop`).
+  `ServerManager.AddServer` subscribes, which awaits `DisconnectServer`).
 - Group notifications are sent after the group lock is released, but still under the
   session lock when a session ends, and when a session starts for a player still in an old
   group (B9); they block on socket writes. Draft snapshots are sent under the draft lock
   (B9).
 - Check-then-act around the group lock: callers check being online before a join outside
   the lock (B9). `SetGameType` checks leadership under it.
-- Time and delays hard-coded in `ServerManager.DisconnectServer`, `AdminController`,
-  `LoginModule`, the directory server and the Framework (`LoginManager`, some DAOs). The
+- Time and delays hard-coded in `ServerManager.DisconnectServer`, `LoginModule`,
+  the directory server and the Framework (`LoginManager`, some DAOs). The
   managers and the games are on the injected `TimeProvider`.
 
 ### B6. Shared mutable objects
@@ -221,6 +219,8 @@ getters.
   alive.
 - The connection registry in `WebSocketBehaviorBase` is static, so `Broadcast` reaches
   the connections of every object graph in the process (it matters for per-test graphs).
+- The process exits with code 0 after a fatal error at startup, though `Program.OnExecute`
+  (`EvoS.Sandbox`) returns 1, so whatever restarts the server cannot tell by it.
 - `ReserveForGame` has an acknowledged leak (`// TODO release if game did not start?`).
 
 ### B9. Known defects
@@ -627,7 +627,6 @@ Only features with a follow-up left.
 | Queue requirements, `ProtocolPatcher` | Framework types + patch step in `SendImpl` | Good | B8 (cache protocol version) |
 | Asymmetric sub types, Elo per role | `AsymmetricSubType`, `SubTypeLoader` (validation), `MatchmakingQueue` (the shared pool), `Elo`, `MatchEntry.SubType` | OK; the queue computes the pool twice (`GetAndConvertQueuedGroups`, `GetEffectiveQueuedGroups`, kept in sync by hand) | Stage 5 (the rest of `MatchmakingQueue`) |
 | Queue penalties (leave time, pardons) | `QueuePenaltyManager` (an instance), state on `Game.PenalizedPlayers` | Well tested through `TestGame`; state lives in the wrong class | Stage 4c |
-| Admin panel | `AdminController` | Works; one large static class | Split by area when controllers move to DI (3e) |
 | Match events | `MatchEventManager` and `MatchEventWebhooks` (container singletons), `MatchEventController`, `ServiceApiEventController`, the admin page's Events | Good; in memory only, as blocks are (decided); the manager raises the ends of matches and events, and the service API's webhooks listen | Persisting events and blocks later (`docs/tournaments-branch-review.md`) |
 | Tournament registration | `TournamentManager`, `TournamentBot`, `TournamentCalls` and `TournamentWebhooks` (container singletons), `TournamentController`, `ServiceApiTournamentController`, the admin page's Events; whispers through `IChatBotPlatform`, commands to the service as calls (`WebhookSender.CallAsync`) | Good; the lobby keeps the tournament only (stored, one at a time) and the service the teams; each command is a call off the receive loop, whose answer the bot whispers; the manager raises the end, and the service API's webhook listens | An orphaned tournament and unlimited calls (B9); several tournaments at once (`docs/tournaments-branch-review.md`) |
 | Service API | `ServiceApiServer`, `ServiceTokenManager` and `WebhookSender` (container singletons), the admin page's Service Tokens | Good; each feature maps its own routes under a scope of its own and sends its webhooks through the sender to the URLs admins set; pending webhooks in memory, as events are (decided) | The scopes a scope brings, in the backend (B9) |
@@ -668,7 +667,7 @@ Decisions (2026-11-13 to 2026-11-16):
    `CentralServer`, `LobbyServices`). Every part is on master now (P8 the last); the branch
    waits to be deleted.
 9. **Testability target: every class can be built alone with fakes now; scenario tests
-   after 3f** (Stage 6).
+   after Stage 3** (Stage 6).
 10. **Games get narrow constructor parameters from a factory**, not a `GameServices`
     bundle: after the split `Game` needs about six services, the hierarchy is three
     levels deep at most, and tests subclass only `PvpGame`. Practice and tutorial games
@@ -676,11 +675,10 @@ Decisions (2026-11-13 to 2026-11-16):
 
 Order. Every step is one reviewable change with no behavior change unless stated.
 
-1. **3e** (hosts), and **4c, 4d**, the rest of `Game`, in either order: neither needs the other.
-   4c has decisions to make first.
+1. **4c, 4d**, the rest of `Game`. 4c has decisions to make first.
 2. **Stage 6** (scenario tests), then the rest of **Stage 5**.
 
-### Stage 3 — Finish dependency injection
+### Stage 3 — Dependency injection (done)
 
 Target dependency direction (arrows point at what a class may take in its constructor):
 
@@ -698,12 +696,13 @@ modules, API controllers, the directory server, periodic tasks → any of the ab
 
 Signals in the other direction are events, not references; no cycle is left.
 
-**3a–3d, 3f**: done. `LobbyServices.AddLobbyServices` holds the registrations, and
+`LobbyServices.AddLobbyServices` holds the registrations, and
 `LobbyServices.Activate` creates every singleton it registers (some subscribe to events in their
 constructors). The API servers and the directory server have containers of their own, which hand
-out the lobby's services (`AddLobbyServicesFrom`). Tests build modules, connections, games and the
-protocol through `TestLobby`, each over services of its own, or a manager over fakes. G describes
-how the cycles were broken. Still static inside the converted classes besides configuration:
+out the lobby's services (`AddLobbyServicesFrom`); their handlers stay static methods that take
+the services as parameters, which a test can call as well as a class. Tests build modules,
+connections, games and the protocol through `TestLobby`, each over services of its own, or a
+manager over fakes. G describes how the cycles were broken. Still static inside the converted classes besides configuration:
 `GroupMessages`, the matchmaking log lines and the Discord reports look handles up through
 `LobbyServerUtils.GetHandle` (`DB.Get()`), and `ChatManager` the emojis a player may use through
 `InventoryManager`. `IServerPool.AddServer` still names the concrete `BridgeServerProtocol` (B4),
@@ -712,12 +711,6 @@ because `Game` uses its events.
 Modules take the DAOs they use through their constructors as they are touched;
 `LobbyServerUtils.GetHandle` (called all over) gets an injected equivalent when the scenario
 tests need per-test DAOs (Stage 6), not before.
-
-**3e. Hosts.** API controllers become classes with injected dependencies
-(`AdminController` split by area: players, games, servers, moderation). `DiscordManager`
-becomes a hosted service (its `Start`, `Shutdown` and `SendServerStatusLoop`).
-The API apps are kept and stopped at shutdown (today they are started and forgotten).
-`LobbyServices.Activate` becomes a hosted service's `StartAsync`.
 
 Scope notes:
 - `DB.Get()`: a converted class takes the DAOs it uses through its constructor.
