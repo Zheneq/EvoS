@@ -28,20 +28,6 @@ public class InMemoryDaoTest
     }
 
     [Fact]
-    public void UpdatedAccountIsTheSameInstance()
-    {
-        AccountDao accounts = DB.CreateInMemory().AccountDao;
-        long accountId = TestIds.Next();
-        PersistedAccountData account = MakeAccount(accountId);
-        accounts.CreateAccount(account);
-
-        account.Handle = "changed#123";
-        accounts.UpdateAccount(account);
-
-        Assert.Same(account, accounts.GetAccount(accountId));
-    }
-
-    [Fact]
     public void UserCountCountsCreatedAccounts()
     {
         AccountDao accounts = DB.CreateInMemory().AccountDao;

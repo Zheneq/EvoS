@@ -8,16 +8,16 @@ namespace EvoS.Framework.DataAccess.Daos
 {
     public class AccountDaoCached: AccountDao
     {
-        private readonly AccountDao dao;
+        private readonly AccountStore dao;
         
         private const int Capacity = 1024;
         private readonly FastConcurrentLru<long, PersistedAccountData> cache = new(Capacity);
 
-        // Loads and saves of an account take its lock. Otherwise an account loaded before another thread's save could be
-        // cached after it, and the next save would write the old values back.
+        // Loads and changes of an account take its lock. Otherwise an account loaded before another thread's change could be
+        // cached after it, and the next change would write the old values back.
         private readonly Lock[] locks = Enumerable.Range(0, 256).Select(_ => new Lock()).ToArray();
 
-        public AccountDaoCached(AccountDao dao)
+        public AccountDaoCached(AccountStore dao)
         {
             this.dao = dao;
         }
@@ -82,99 +82,11 @@ namespace EvoS.Framework.DataAccess.Daos
                     return false;
                 }
 
-                Save(copy, character.HasValue ? parts | AccountParts.Characters : parts);
+                copy.UpdateDate = DateTime.UtcNow;
+                dao.Save(copy, character.HasValue ? parts | AccountParts.Characters : parts);
+                Cache(copy);
                 account = copy;
                 return true;
-            }
-        }
-
-        public void Save(PersistedAccountData data, AccountParts parts)
-        {
-            lock (LockOf(data.AccountId))
-            {
-                data.UpdateDate = DateTime.UtcNow;
-                dao.Save(data, parts);
-                Cache(data);
-            }
-        }
-
-        public void UpdateAccount(PersistedAccountData data)
-        {
-            lock (LockOf(data.AccountId))
-            {
-                data.UpdateDate = DateTime.UtcNow;
-                dao.UpdateAccount(data);
-                Cache(data);
-            }
-        }
-
-        public void UpdateAccountComponent(PersistedAccountData data)
-        {
-            lock (LockOf(data.AccountId))
-            {
-                data.UpdateDate = DateTime.UtcNow;
-                dao.UpdateAccountComponent(data);
-                Cache(data);
-            }
-        }
-
-        public void UpdateAdminComponent(PersistedAccountData data)
-        {
-            lock (LockOf(data.AccountId))
-            {
-                data.UpdateDate = DateTime.UtcNow;
-                dao.UpdateAdminComponent(data);
-                Cache(data);
-            }
-        }
-
-        public void UpdateBankComponent(PersistedAccountData data)
-        {
-            lock (LockOf(data.AccountId))
-            {
-                data.UpdateDate = DateTime.UtcNow;
-                dao.UpdateBankComponent(data);
-                Cache(data);
-            }
-        }
-
-        public void UpdateSocialComponent(PersistedAccountData data)
-        {
-            lock (LockOf(data.AccountId))
-            {
-                data.UpdateDate = DateTime.UtcNow;
-                dao.UpdateSocialComponent(data);
-                Cache(data);
-            }
-        }
-
-        public void UpdateLastCharacter(PersistedAccountData data)
-        {
-            lock (LockOf(data.AccountId))
-            {
-                data.UpdateDate = DateTime.UtcNow;
-                dao.UpdateLastCharacter(data);
-                Cache(data);
-            }
-        }
-
-        public void UpdateCharacterComponent(PersistedAccountData data, CharacterType characterType)
-        {
-            lock (LockOf(data.AccountId))
-            {
-                data.UpdateDate = DateTime.UtcNow;
-                dao.UpdateCharacterComponent(data, characterType);
-                Cache(data);
-            }
-        }
-
-        public void UpdateExperienceComponent(PersistedAccountData data)
-        {
-            lock (LockOf(data.AccountId))
-            {
-                data.UpdateDate = DateTime.UtcNow;
-                dao.UpdateExperienceComponent(data);
-                Cache(data);
             }
         }
 

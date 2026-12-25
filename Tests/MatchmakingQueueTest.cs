@@ -121,7 +121,9 @@ public class MatchmakingQueueTest : EvosTest
 
         public void CreateAccount(PersistedAccountData data) => store.CreateAccount(data);
 
-        public void UpdateAccount(PersistedAccountData data) => store.UpdateAccount(data);
+        public bool TryUpdate(long accountId, AccountParts parts, Func<PersistedAccountData, bool> change,
+            out PersistedAccountData account, CharacterType? character = null) =>
+            store.TryUpdate(accountId, parts, change, out account, character);
     }
 
     private DateTime Now => _time.GetUtcNow().UtcDateTime;
@@ -566,10 +568,11 @@ public class MatchmakingQueueTest : EvosTest
     {
         MatchmakingQueue queue = PvPQueue();
         GroupInfo group = MakeGroup(Mask(queue, Asymmetric3Deathmatch), A);
-        PersistedAccountData account = _accountDao.GetAccount(A);
-        account.ExperienceComponent.EloValues.UpdateElo("PvP", 1700, 3);
-        account.ExperienceComponent.EloValues.UpdateElo($"PvP${Deathmatch}", 1800, 4);
-        _accountDao.UpdateAccount(account);
+        ((AccountDao)_accountDao).Update(A, AccountParts.Experience, account =>
+        {
+            account.ExperienceComponent.EloValues.UpdateElo("PvP", 1700, 3);
+            account.ExperienceComponent.EloValues.UpdateElo($"PvP${Deathmatch}", 1800, 4);
+        });
         Enqueue(queue, group);
 
         queue.Update();

@@ -8,7 +8,7 @@ namespace Tests.Lib;
 /// An account store to put behind <see cref="AccountDaoCached"/> that keeps and hands out copies, as the database does:
 /// what a test reads from it is what was saved. A save writes only the parts it names.
 /// </summary>
-public class CopyingAccountStore : AccountDao
+public class CopyingAccountStore : AccountStore
 {
     private const AccountParts AllParts = AccountParts.Account | AccountParts.Admin | AccountParts.Bank
         | AccountParts.Social | AccountParts.Experience | AccountParts.Characters | AccountParts.ApiKey;
@@ -42,12 +42,6 @@ public class CopyingAccountStore : AccountDao
         }
     }
 
-    public void UpdateAccount(PersistedAccountData data)
-    {
-        OnSave();
-        CreateAccount(data);
-    }
-
     public void Save(PersistedAccountData data, AccountParts parts)
     {
         OnSave();
@@ -65,4 +59,8 @@ public class CopyingAccountStore : AccountDao
             Saves++;
         }
     }
+
+    public long GetUserCountWithLoginsSince(DateTime dateTime) => 0;
+
+    public long GetUserCount() => 0;
 }

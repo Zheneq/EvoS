@@ -4,6 +4,7 @@ using CentralServer.LobbyServer.Gamemode;
 using CentralServer.LobbyServer.Group;
 using CentralServer.LobbyServer.Matchmaking;
 using EvoS.Framework.Constants.Enums;
+using EvoS.Framework.DataAccess;
 using EvoS.Framework.DataAccess.Daos;
 using EvoS.Framework.Network.NetworkMessages;
 using EvoS.Framework.Network.Static;
@@ -107,10 +108,15 @@ public class MatchEventManagerTest : EvosTest
 
         public void CreateAccount(PersistedAccountData data) => accounts.CreateAccount(data);
 
-        public void UpdateAccount(PersistedAccountData data)
+        public bool TryUpdate(long accountId, AccountParts parts, Func<PersistedAccountData, bool> change,
+            out PersistedAccountData account, CharacterType? character = null)
         {
-            Saved.Add(data.AccountId);
-            accounts.UpdateAccount(data);
+            bool saved = accounts.TryUpdate(accountId, parts, change, out account, character);
+            if (saved)
+            {
+                Saved.Add(accountId);
+            }
+            return saved;
         }
     }
 

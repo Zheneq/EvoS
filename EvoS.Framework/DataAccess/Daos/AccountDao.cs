@@ -3,11 +3,14 @@ using EvoS.Framework.Network.Static;
 
 namespace EvoS.Framework.DataAccess.Daos
 {
+    /// <summary>
+    /// The accounts. The ones it hands out are shared by every thread and never change: to change an account, use
+    /// <see cref="TryUpdate"/> or <see cref="Update"/>, and use the account they return afterwards.
+    /// </summary>
     public interface AccountDao
     {
         PersistedAccountData GetAccount(long accountId);
         void CreateAccount(PersistedAccountData data);
-        void UpdateAccount(PersistedAccountData data);
 
         /// <summary>
         /// Changes an account: runs <paramref name="change"/> on a copy, saves the changed parts in one write, and
@@ -26,25 +29,7 @@ namespace EvoS.Framework.DataAccess.Daos
             AccountParts parts,
             Func<PersistedAccountData, bool> change,
             out PersistedAccountData account,
-            CharacterType? character = null)
-        {
-            account = GetAccount(accountId);
-            if (account is null)
-            {
-                return false;
-            }
-
-            PersistedAccountData copy = AccountCopy.Of(account, parts, character);
-            if (!change(copy))
-            {
-                return false;
-            }
-
-            copy.UpdateDate = DateTime.UtcNow;
-            Save(copy, character.HasValue ? parts | AccountParts.Characters : parts);
-            account = copy;
-            return true;
-        }
+            CharacterType? character = null);
 
         /// <summary>As <see cref="TryUpdate"/>, for a change that is always saved.</summary>
         /// <returns>The account as it is now, or null if there is none.</returns>
@@ -65,47 +50,6 @@ namespace EvoS.Framework.DataAccess.Daos
                 out PersistedAccountData updated,
                 character);
             return updated;
-        }
-
-        /// <summary>Stores the parts of the account, in one write.</summary>
-        void Save(PersistedAccountData data, AccountParts parts)
-        {
-            UpdateAccount(data);
-        }
-
-        void UpdateAccountComponent(PersistedAccountData data)
-        {
-            UpdateAccount(data);
-        }
-
-        void UpdateAdminComponent(PersistedAccountData data)
-        {
-            UpdateAccount(data);
-        }
-
-        void UpdateBankComponent(PersistedAccountData data)
-        {
-            UpdateAccount(data);
-        }
-
-        void UpdateSocialComponent(PersistedAccountData data)
-        {
-            UpdateAccount(data);
-        }
-
-        void UpdateLastCharacter(PersistedAccountData data)
-        {
-            UpdateAccount(data);
-        }
-
-        void UpdateCharacterComponent(PersistedAccountData data, CharacterType characterType)
-        {
-            UpdateAccount(data);
-        }
-
-        public void UpdateExperienceComponent(PersistedAccountData data)
-        {
-            UpdateAccount(data);
         }
 
         public long GetUserCountWithLoginsSince(DateTime dateTime)
