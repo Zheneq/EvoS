@@ -52,22 +52,23 @@ The source code for both client and server is available in a sibling repo `hc`.
      `LobbyMetrics.Register` registers the Prometheus callbacks that read their state, and
      `BindStaticInstances` then points the managers' transitional static `Instance`s at the
      container's singletons.
-   - Eagerly instantiates singletons: `ChatManager`, `DiscordManager`, `StatsApi`, `AdminManager`.
+   - Starts `DiscordManager` (doc 06), which subscribes to the events it mirrors and logs its
+     bot in; it unsubscribes when the app has stopped.
    - Background work: hosted services the app starts in `RunAsync` and cancels in
      `StopAsync` (`LobbyServices.AddLobbyBackgroundServices`, only the host registers them):
-     `GroupRequestExpiryService` (5 s), `MatchmakingService` (20 s, the matchmaking tick),
+     `GroupRequestExpiryService` (5 s), `FriendListRefreshService` (5 s, doc 06),
+     `MuteExpiryService` (5 min, lifts the mutes of online players that have run out), `MatchmakingService` (20 s, the matchmaking tick),
      `ServerStatisticsService` (30 min, the audience gauge), `WebhookDeliveryService` (1 s,
      doc 09), `ConfirmationPromptService` (5 s, doc 06) and `MapPickBanService` (5 s, doc
      06). They derive from `PeriodicService` (`Utils/`): one run at start, then one per
      period on an injected `TimeProvider`; a run that throws is logged and the next one
-     happens on time; tests call `RunOnceAsync()`. `FriendsTask` is still a
-     `PeriodicRunner` started by hand with `Task.Run`.
+     happens on time; tests call `RunOnceAsync()`.
    - Starts `AdminApiServer`, `UserApiServer` and `ServiceApiServer` (separate Kestrel hosts;
      each stays off while its key is empty).
 4. DirectoryServer started on its own thread (its own Kestrel `WebHost`).
 5. `CentralServer.MainLoop()` blocks on the app task. Shutdown goes through `LobbyShutdown`
-   (`LobbyServer2/LobbyShutdown.cs`, a container singleton; `CentralServer.PendingShutdown`
-   forwards to it for `AdminController`). Its `PendingShutdownType` states:
+   (`LobbyServer2/LobbyShutdown.cs`, a container singleton; an admin's request reaches it
+   through `AdminManager`). Its `PendingShutdownType` states:
    `WaitForGamesToEnd` pauses matchmaking and custom games and stops the server when the
    last running game is unregistered (`IGameRegistry.OnGameUnregistered`);
    `WaitForPlayersToLeave` stops it when the last session ends (`OnSessionEnded`, which a

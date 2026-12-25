@@ -18,7 +18,7 @@ remaining steps (section E).
 | 0 – Cheap wins and test foundation | Done: ratchet tests for section F, shared test helpers, in-memory DAOs, all DAOs in the container, the hosts get the lobby's services, a shutdown service, hosted periodic services | — |
 | 1 – Handler modules | Done | — |
 | 2 – `IClientNotifier` | Done | — |
-| 3 – De-static the managers | 3a, 3b; 3c items 1–6: one composition root (`LobbyServices`), no cycles between the converted managers, modules and `LobbyServerProtocol` use injected interfaces only for them, nothing outside `LobbyServer/Session` has `LobbyServerProtocol` in a signature | The callers of the converted managers' static forwarders and of `ClientNotifier.Get()`, and the statics left inside converted classes (B1); 3c items 7–8; 3d–3f |
+| 3 – De-static the managers | 3a, 3b, 3c: one composition root (`LobbyServices`), no cycles between the managers, every manager outside the game family built from constructor parameters, modules and `LobbyServerProtocol` use injected services only for them, nothing outside `LobbyServer/Session` has `LobbyServerProtocol` in a signature | The `Game` family and `AdminController`, the last callers of the managers' static forwarders, and the statics left inside converted classes (B1); 3d–3f |
 | 4 – Split `Game` | 4a: the draft is a `DraftController` behind `IDraftHost`; 4b: the end of the game is a `MatchFinalizer` behind `IFinalizationHost` | 4c, 4d |
 | 5 – Hygiene | `PatchAccountData` writes only on change; the sub type catalog, pulled forward (E): the sub types and the matchmaking config are reloaded when their files change, and a match keeps the ones it was made with | Everything else |
 | 6 – Scenario tests | Not started | Everything; after 3f |
@@ -37,38 +37,32 @@ run against a real connection's callbacks (doc 11).
 Seven managers are instance classes behind interfaces, registered in DI and built from
 constructor parameters: `SessionManager`, `GroupManager`, `ServerManager`, `GameManager`,
 `MatchmakingManager`, `QueuePenaltyManager`, `QueuePriorityManager`, plus the client
-notifier. `GameTypeAvailabilityManager`, `SubTypeCatalog`, `GameServerKeyManager` and
-`CustomGameManager` are container singletons with no static `Instance`. Modules and
-`LobbyServerProtocol` reach them through injected
-interfaces. Each of the seven still keeps a static `Instance` and static forwarders for the
-callers that are not converted, and `ClientNotifier.Get()` hands the notifier out the same
-way. The callers outside the tests, by the step that converts them:
+notifier. The other managers (`GameTypeAvailabilityManager`, `SubTypeCatalog`,
+`GameServerKeyManager`, `CustomGameManager`, `ChatManager`, `FriendManager`, `TrustWarManager`,
+`StatsApi`, `AdminManager`, `AdminMessageManager`, `CrashReportManager`,
+`UsernameRequestManager`, `DiscordManager`) are container singletons with no static
+`Instance`. Modules, `LobbyServerProtocol` and the API handlers get them injected. Each of the
+seven still keeps a static `Instance` and static forwarders for the callers that are not
+converted, `ClientNotifier.Get()` hands the notifier out the same way, and
+`GameReports.Instance` the reports on games. The callers outside the tests, by the step that
+converts them:
 
 - the `Game` family (`Game`, `CustomGame`, `SoloGame`): 3d;
-- unconverted managers (the Discord classes, `ChatManager`, `FriendManager` with
-  `FriendsTask`, `TrustWarManager`, `AdminManager`, `CrashReportManager`): 3c item 7;
 - hosts (`AdminController`, and `StatusController` for the `Player.Of` overload
-  `AdminController` uses): 3e;
-- static helpers, which converted classes call: `InviteRules` (session lookup),
-  `LobbyServerUtils.IsVanilla`, `LobbyServerUtils.FormatMatchmakingGroups` (member
-  handles for a `Matchmaker` log line), `ProxyPatcher`: 3c item 8.
+  `AdminController` uses): 3e.
 
 To size a step, count the calls it removes with a search across line breaks
 (`rg -U "SessionManager\s*\.\s*\w+"`): `LobbyServerUtils` splits a call before the dot,
 method groups such as `.Select(GroupManager.GetGroup)` count, nested types such as
 `QueuePenaltyManager.PardonReason` don't.
 
-Not converted at all: `FriendManager`, `PracticeManager`,
-`TutorialManager`, `CrashReportManager`, `UsernameRequestManager`, `AdminMessageManager`
-(static classes); `ChatManager`, `DiscordManager`, `AdminManager`, `StatsApi` (`Get()`
-singletons; the container hands `ChatManager.Get()` out as `IChatBotPlatform`, its chat bots' side); `DB.Get()`, used throughout; `EvosConfiguration`, `LobbyConfiguration` and
-`GameData` (static-lazy).
+Not converted at all: `PracticeManager` and `TutorialManager` (static classes; 3d); `DB.Get()`,
+used throughout; `EvosConfiguration`, `LobbyConfiguration` and `GameData` (static-lazy).
 
 Converted classes are not free of statics either:
 
-- Most modules call `DB.Get()`, and some call the static managers above:
-  `GameLifecycleModule` → `PracticeManager`, `TutorialManager`, `FriendModule` → `FriendManager`,
-  `TelemetryModule` → `CrashReportManager`.
+- Several modules call `DB.Get()`, and `GameLifecycleModule` the static `PracticeManager` and
+  `TutorialManager`.
 - Configuration is read statically inside `QueuePenaltyManager`, `ServerManager`,
   `MatchmakingQueue`, `GroupManager`, `QueuePriorityManager` and
   `ConfirmationPromptManager`.
@@ -187,9 +181,8 @@ still pulls the concrete classes in; narrow these as their consumers are convert
   two updates of one group can race (the last write wins; the next update corrects it).
 - Sync-over-async (`Send` → `.GetAwaiter().GetResult()`), `async void`
   (`Game.OnServerDisconnect`, many in `DiscordManager`, and the `OnGameEnded` handler
-  `ServerManager.AddServerCore` subscribes, which awaits `DisconnectServer`), and loops
-  started with `Task.Run` and `CancellationToken.None` (`FriendsTask`,
-  `AdminManager.UpdateMutedLoop`, `DiscordManager.SendServerStatusLoop`).
+  `ServerManager.AddServer` subscribes, which awaits `DisconnectServer`), and a loop nothing
+  waits for (`DiscordManager.SendServerStatusLoop`).
 - Group notifications are sent after the group lock is released, but still under the
   session lock when a session ends, and when a session starts for a player still in an old
   group (B9); they block on socket writes. Draft snapshots are sent under the draft lock
@@ -305,6 +298,11 @@ behaviour now, in docs 03–07); git history keeps the entry.
   dropped, even when a newer connection holds the session. The invites are kept by
   account, so the new session's go too. Dropping a session's invites when the session
   ends would fix it.
+
+- **The ids of awaited crash archives are kept without a lock** (rare).
+  `CrashReportManager.PendingCrashReportGuids` is a plain `Dictionary` that each client's
+  receive loop adds to and the user API's requests read and remove from, so two at once can
+  corrupt it. Fix: a `ConcurrentDictionary`, or a lock.
 
 #### Matchmaking
 
@@ -608,7 +606,7 @@ See doc 09, "Service API".
   over 4096, footer over 2048, field value over 1024, or all of whose text is over 6000.
   Discord.Net throws on some as the message is built (`EmbedBuilder.Title`'s setter), the API
   refuses the rest; either way the send's `catch` logs it and the message is lost.
-  `DiscordManager` cuts only descriptions and footers (`description`, `footer`), each to its
+  `DiscordManager` and `DiscordErrorLog` cut only descriptions and footers (`description`, `footer`), each to its
   own limit and not the embed to its total; titles, contents and fields go out as they are.
   It shows already: the chat audit's embed title is the message's text
   (`SendChatMessageAudit`), so a `Confirm` prompt over about 200 characters (500 are allowed,
@@ -702,11 +700,10 @@ Decisions (2026-11-13 to 2026-11-16):
 Order (revised 2026-12-03). Every step is one reviewable change with no behavior change
 unless stated.
 
-1. **3c items 7–8** (leaves first).
-2. **3d**, the game factory.
-3. **4c, 4d**, the rest of `Game`.
-4. **3e** (hosts), then **3f** (delete the shims).
-5. **Stage 6** (scenario tests), then the rest of **Stage 5**.
+1. **3d**, the game factory.
+2. **4c, 4d**, the rest of `Game`.
+3. **3e** (hosts), then **3f** (delete the shims).
+4. **Stage 6** (scenario tests), then the rest of **Stage 5**.
 
 ### Stage 3 — Finish dependency injection
 
@@ -714,22 +711,22 @@ Target dependency direction (arrows point at what a class may take in its constr
 
 ```
 Session ← ClientNotifier ← Group ← QueuePenalty/Priority ← Matchmaking
-Session, ClientNotifier ← Friend, Chat (Chat also takes Group), TrustWar, Admin
+Session, ClientNotifier ← Friend, Chat (Chat also takes Group), TrustWar
 SubTypeCatalog ← Matchmaking, GameMode
 ServerPool ← GameRegistry ← GameFactory ← Matchmaking, CustomGames, SoloGameLauncher
 QueuePenalty ← GameFactory
 Shutdown → Matchmaking, CustomGames, GameRegistry, Session
+Admin → Shutdown, Matchmaking, CustomGames, QueuePenalty, Session
 Discord → any of the above, through their events
 modules, API controllers, the directory server, periodic tasks → any of the above
 ```
 
-Signals in the other direction are events, not references. Cycles in today's code that
-this diagram forbids and that are not cut yet:
+Signals in the other direction are events, not references. The cycle in today's code that
+this diagram forbids and that is not cut yet:
 
 | Cycle | Today | Cut |
 |-------|-------|-----|
 | Matchmaking ↔ Game | the game's `MatchFinalizer` → `IMatchmakingManager.OnGameEnded` (the Elo update); matchmaking creates the game through `IGameRegistry.CreatePvpGame` | 3d: matchmaking subscribes to `Game.OnGameFinished` (or the registry's event); `CreatePvpGame` moves to the factory |
-| Discord ↔ `UsernameRequestManager` | each calls the other; Discord also subscribes to static events of `AdminController` and `CrashReportManager` | 3c item 7 |
 
 **3a. Composition root** and **3b. Break the cycles**: done. `LobbyServices.AddLobbyServices`
 holds the registrations, `LobbyServices.Activate` creates every singleton it registers (some
@@ -737,42 +734,17 @@ subscribe to events in their constructors), and `LobbyServices.BindStaticInstanc
 transitional `X.Instance` assignments, which 3f deletes. The API servers and the directory
 server have containers of their own, which hand out the lobby's services
 (`AddLobbyServicesFrom`). Tests build modules, connections and the protocol through
-`TestLobby`; it still hands out the shared `X.Instance`s and becomes a per-test graph when
-the remaining managers are converted. Tests of a converted manager already build their own.
+`TestLobby`; it still hands out the shared `X.Instance`s and becomes a per-test graph once
+the games no longer reach for them (3d). Tests of a converted manager already build their own.
 G describes how the cycles were broken.
 
-**3c. Convert consumers, bottom-up.** For each class: add constructor parameters for
-what it uses, replace static calls, give it tests that build it directly. Items 1–6 are
-done (modules and `LobbyServerProtocol`, the concrete connection type, the notifier, the
-group, penalty, priority and matchmaking managers, `GameServerKeyManager` and
-`BridgeServerProtocol`, `CustomGameManager` with its `CustomGameModule`). Still static
-inside the converted managers besides
-configuration: `GroupMessages` and log lines look handles up through
-`LobbyServerUtils.GetHandle` (`DB.Get()`), and `Game.StopTime`, which the penalty manager
-compares with its own clock, is set from the clock `Game` gives its `MatchFinalizer`, the
-system clock until 3d.
-`IServerPool.AddServer` still names the concrete `BridgeServerProtocol` (B4), because
-`Game` uses its events. Left:
-
-7. The rest, leaves first, each a step of its own: `StatsApi` (DAOs and configuration
-   only) → `TrustWarManager` → `ChatManager` → `FriendManager` (with `FriendsTask`) →
-   `AdminMessageManager`, `CrashReportManager` → `AdminManager` →
-   `UsernameRequestManager` and the Discord classes last. Discord consumes nearly
-   everything and nothing but the game family (with `GameReports`) and `DiscordLogAppender`
-   consumes it; the
-   appender is created by log4net and keeps a static hook. `ChatManager`'s bots (`Confirm`,
-   `Maps`, `Tournament`) take its bots' side, `IChatBotPlatform`, from the container
-   already.
-8. Static helpers that converted classes call, which would otherwise keep forwarders
-   alive past 3f: the session lookup in `InviteRules` (the caller passes the registry or
-   the connection), `LobbyServerUtils.IsVanilla` (onto the session registry),
-   `LobbyServerUtils.FormatMatchmakingGroups` (`GroupManager.GetGroupMembers`, for member
-   handles in a `Matchmaker` log line; `Matchmaker` has no group registry),
-   `ProxyPatcher` (`FindServerByAddress`).
-
-When moving a caller from a static forwarder to the interface, check the return type:
-the static `SessionManager.GetOnlinePlayers` returns a `HashSet` copy and the interface
-an `IEnumerable`, so a caller that does `.Contains` (`FriendsTask`) gets slower.
+**3c. Convert consumers, bottom-up**: done, for every manager outside the game family. Still
+static inside the converted classes besides configuration: `GroupMessages`, the matchmaking log
+lines and the Discord reports look handles up through `LobbyServerUtils.GetHandle`
+(`DB.Get()`), `ChatManager` the emojis a player may use through `InventoryManager`, and
+`Game.StopTime`, which the penalty manager compares with its own clock, is set from the clock
+`Game` gives its `MatchFinalizer`, the system clock until 3d. `IServerPool.AddServer` still
+names the concrete `BridgeServerProtocol` (B4), because `Game` uses its events.
 
 Modules and `SessionManager` take the DAOs they use through their constructors as they
 are touched; `LobbyServerUtils.GetHandle` (called all over) gets an injected equivalent
@@ -785,9 +757,9 @@ creates the games and passes each the services it uses; `CreatePvpGame` leaves
 service that uses the factory. The Elo update subscribes to the game's end instead of
 being called by it, so the finalizer stops taking `IMatchmakingManager` (check then that no
 `OnGameFinished` handler needs Elo updated first). The factory passes `MatchFinalizer` its
-services (the match history DAO, the reports, the clock), which `Game`'s constructor builds
-from statics until then; `IFinalizationHost` itself is unchanged by 3d. To keep
-working: practice and tutorial games call `DB.Get()` while their base constructor runs, and
+services (the match history DAO, the reports, the clock), which `Game`'s constructor takes
+from statics until then, and `Game` the reports for a dodge (`GameReports.Instance` goes);
+`IFinalizationHost` itself is unchanged by 3d. To keep working: practice and tutorial games call `DB.Get()` while their base constructor runs, and
 `CustomGame`'s constructor reaches a DAO and the notifier, and calls a virtual send method.
 A `CustomGame` reaches its manager through `ICustomGameHost`, which the manager, the one that
 creates custom games, passes the factory.
@@ -799,9 +771,8 @@ Without subclassing, tests reach a game once the setters of `GameInfo`, `TeamInf
 `Game.Finalizer` until the factory takes them.
 
 **3e. Hosts.** API controllers become classes with injected dependencies
-(`AdminController` split by area: players, games, servers, moderation). The remaining
-periodic work becomes hosted services with a cancellation token tied to shutdown:
-`FriendsTask`, `AdminManager.UpdateMutedLoop`, `DiscordManager.SendServerStatusLoop`.
+(`AdminController` split by area: players, games, servers, moderation). `DiscordManager`
+becomes a hosted service (its `Start`, `Shutdown` and `SendServerStatusLoop`).
 The API apps are kept and stopped at shutdown (today they are started and forgotten).
 
 **3f. Delete the shims.** Independent of `tournaments`, which uses none of them. Remove
@@ -976,7 +947,8 @@ a per-test graph:
   (`ISessionRegistry.OnSessionStarting`/`OnSessionEnded`), Group → Matchmaking
   (`IGroupRegistry.OnMembersChanged`/`OnGameTypeChanged`), Penalty → Matchmaking
   (`IQueuePenaltyManager.QueueBlockApplied`), Session → Game (`CreateSession(...,
-  hasLiveGame)`, answered by the directory server), and the shutdown (`LobbyShutdown` above
+  hasLiveGame)`, answered by the directory server), Discord → username requests
+  (`UsernameRequestManager.OnApproved`/`OnDeclined`), and the shutdown (`LobbyShutdown` above
   the managers, listening to `OnSessionEnded` and `OnGameUnregistered`).
 - `BindStaticInstances` runs every manager's static initializer
   (`RuntimeHelpers.RunClassConstructor`) before replacing any `Instance`: an initializer
@@ -985,9 +957,10 @@ a per-test graph:
 - Shared objects that take a notifier while tests still swap the global one (the
   pre-initialized `Instance`s, `TestLobby`) get `ClientNotifier.Ambient`, which forwards
   each call to the current `ClientNotifier.Get()`, so a `ClientNotifierScope` reaches them.
-- Unconverted singletons get container services as `Start` parameters until they are
-  converted: `DiscordManager.Start` receives the penalty manager and the key manager,
-  `AdminManager.Start` the `AccountPenaltyExpiry`.
+- Discord only listens. The managers it mirrors raise events and do not know it, so it can
+  depend on all of them; `GameReports` raises `OnGameReport` and `OnDodge` instead of calling
+  it, or the game factory would depend, through the reports and Discord, on the matchmaking
+  that depends on the factory. The log appender has a channel of its own (doc 06).
 - Matchmaking lock order: `Update` takes `_queueUpdateRunning`, then the group lock twice,
   releasing it before the host starts the game; the group and penalty event handlers never
   take `_queueUpdateRunning`. A match's groups are taken from the queue all at once or not

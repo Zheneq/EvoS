@@ -73,18 +73,18 @@ the invitee being online.
 
 ## Friends (`LobbyServer2/LobbyServer/Friend/`)
 
-- `FriendManager` (static): friend list assembly (`FriendStatusNotification`), status
-  strings, friend requests, friendship and notes on the accounts' `SocialComponent`s, and a
-  set of accounts whose friends need a refresh (`MarkForUpdate`; a connection marks itself
-  when its status changes or it closes). Subscribes to nothing.
-- `FriendsTask`: a `PeriodicRunner` (5 s) that sends a friend list refresh to the online
-  friends of every marked account.
+- `FriendManager` (container singleton): friend list assembly (`FriendStatusNotification`),
+  status strings, friend requests, friendship and notes on the accounts' `SocialComponent`s,
+  and a set of accounts whose friends need a refresh (`MarkForUpdate`; a connection marks
+  itself when its status changes or it closes). Subscribes to nothing.
+- `FriendListRefreshService`: a hosted service (5 s) that sends a friend list refresh to the
+  online friends of every marked account.
 - `FriendModule`: `FriendUpdateRequest` (add/accept/reject/remove/block/note, one long handler)
   and `PlayerUpdateStatusRequest`, through `FriendManager`.
 
 ## Chat (`LobbyServer2/LobbyServer/Chat/`)
 
-- `ChatManager` (singleton via `Get()`, instantiated in `CentralServer.Init`): `ChatModule`
+- `ChatManager` (container singleton): `ChatModule`
   hands it the connection's `ChatNotification`s and `GroupChatRequest`s. Routes
   global/whisper/group/game chat, blocked-account filtering, dev/mentor handle prefixes,
   chat history persistence (`ChatHistoryDao`), muted checks; raises `OnGlobalChatMessage`,
@@ -100,8 +100,7 @@ the invitee being online.
   goes back to its sender only. `SendSystemWhisper` whispers to a player as the bot; once
   the whisper is sent, a failure to save it in the chat history or in an `OnChatMessage`
   handler is logged, not thrown, so that the bot's change goes on.
-  `IChatBotPlatform` is this side of `ChatManager`, which the container hands out as
-  `ChatManager.Get()`, so that a bot in the container can be tested with a recording fake
+  `IChatBotPlatform` is this side of `ChatManager`, so that a bot in the container can be tested with a recording fake
   (doc 11). The reserved usernames (`LoginManager`) include the bots' names, `confirm`,
   `maps` and `tournament`, so that no player looks like a bot. They are checked at
   registration only: an account named so before keeps its name, but no whisper by that name
@@ -109,7 +108,7 @@ the invitee being online.
 - `MapPickBanManager`: the `Maps` bot (below).
 - `ConfirmationPromptManager`: the `Confirm` bot (below).
 - `TournamentManager` and `TournamentBot`: the tournament and the `Tournament` bot (below).
-- `AdminMessageManager`: pending admin messages delivered on login.
+- `AdminMessageManager` (container singleton): pending admin messages delivered on login.
 
 ## Confirmation prompts (`Confirm` bot)
 
@@ -289,15 +288,20 @@ takes its commands itself.
 
 ## Discord (`LobbyServer2/LobbyServer/Discord/`)
 
-- `DiscordManager` (singleton): channels for game log, lobby chat mirror, admin
+- `DiscordManager` (container singleton): channels for game log, lobby chat mirror, admin
   notifications, user/system/client reports. Uses `DiscordClientWrapper` (webhook) and
-  `DiscordBotWrapper` (Discord.NET bot for two-way lobby↔Discord chat bridge).
-- `DiscordLogAppender`: log4net appender forwarding warnings/errors to a channel.
+  `DiscordBotWrapper` (Discord.NET bot for two-way lobby↔Discord chat bridge). It only
+  listens: `Start` subscribes to the events of the managers it mirrors (chat, admin, client
+  reports, username requests, game reports, queue penalties, game server keys), and none of
+  them knows it. Only the user API calls it, when a player has registered.
+- `DiscordLogAppender`: log4net appender forwarding warnings/errors to a channel. log4net
+  creates it, and errors can come before there is a container, so it has a channel of its own
+  (`DiscordErrorLog`), created on the first error.
 - Configured via `Config/discordBot.yaml` + `DiscordConfiguration`.
 
 ## Trust War (`LobbyServer2/LobbyServer/TrustWar/`)
 
-`TrustWarManager`: seasonal faction competition — per-player faction XP from games, ribbon
+`TrustWarManager` (container singleton): seasonal faction competition — per-player faction XP from games, ribbon
 selection, global scores in `MiscDao`; toggled by `LobbyConfiguration.IsTrustWarEnabled`.
 
 ## Store & inventory
