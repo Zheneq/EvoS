@@ -4,7 +4,7 @@ using CentralServer.LobbyServer.Group;
 using CentralServer.LobbyServer.Matchmaking;
 using CentralServer.LobbyServer.Session;
 using EvoS.Framework.Constants.Enums;
-using EvoS.Framework.DataAccess;
+using EvoS.Framework.DataAccess.Daos;
 using EvoS.Framework.GameData;
 using EvoS.Framework.Network.NetworkMessages;
 using EvoS.Framework.Network.Static;
@@ -19,17 +19,20 @@ public class CharacterModule : ILobbyModule
     private readonly IGroupRegistry _groupRegistry;
     private readonly MatchmakingModule _matchmaking;
     private readonly GameLifecycleModule _gameLifecycle;
+    private readonly AccountDao _accounts;
 
     public CharacterModule(
         IClientConnection conn,
         IGroupRegistry groupRegistry,
         MatchmakingModule matchmaking,
-        GameLifecycleModule gameLifecycle)
+        GameLifecycleModule gameLifecycle,
+        AccountDao accounts)
     {
         _conn = conn;
         _groupRegistry = groupRegistry;
         _matchmaking = matchmaking;
         _gameLifecycle = gameLifecycle;
+        _accounts = accounts;
     }
 
     public void Register(IHandlerRegistry registry)
@@ -47,11 +50,11 @@ public class CharacterModule : ILobbyModule
         PersistedAccountData account;
         if (playerInfo is not null)
         {
-            account = DB.Get().AccountDao.GetAccount(playerInfo.AccountId);
+            account = _accounts.GetAccount(playerInfo.AccountId);
         }
         else
         {
-            account = DB.Get().AccountDao.GetAccount(_conn.AccountId);
+            account = _accounts.GetAccount(_conn.AccountId);
             playerInfo = LobbyServerPlayerInfo.Of(account);
         }
 
@@ -119,13 +122,13 @@ public class CharacterModule : ILobbyModule
             if (updateSelectedCharacter && update.CharacterType.HasValue)
             {
                 account.AccountComponent.LastCharacter = update.CharacterType.Value;
-                DB.Get().AccountDao.UpdateLastCharacter(account);
+                _accounts.UpdateLastCharacter(account);
             }
 
             if (characterDataUpdate)
             {
                 account.CharacterData[characterType].CharacterComponent = characterComponent;
-                DB.Get().AccountDao.UpdateCharacterComponent(account, characterType);
+                _accounts.UpdateCharacterComponent(account, characterType);
             }
 
             if (_groupRegistry.GetPlayerGroup(_conn.AccountId).IsSolo() && request.GameType != null && request.GameType.HasValue)
@@ -235,7 +238,7 @@ public class CharacterModule : ILobbyModule
             return;
         }
 
-        PersistedAccountData account = DB.Get().AccountDao.GetAccount(_conn.AccountId);
+        PersistedAccountData account = _accounts.GetAccount(_conn.AccountId);
         int maxSlots = 3;
         int[] slots = request.RemoteSlotIndexes;
         CharacterType[] characterTypes = request.Characters;
@@ -245,7 +248,7 @@ public class CharacterModule : ILobbyModule
 
         if (updated)
         {
-            DB.Get().AccountDao.UpdateAccount(account);
+            _accounts.UpdateAccount(account);
             response.Success = true;
             PlayerAccountDataUpdateNotification updateNotification = new PlayerAccountDataUpdateNotification(account);
             _conn.Send(updateNotification);

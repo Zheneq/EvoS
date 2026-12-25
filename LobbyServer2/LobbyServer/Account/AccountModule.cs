@@ -15,10 +15,12 @@ public class AccountModule : ILobbyModule
 {
     private static readonly ILog log = LogManager.GetLogger(typeof(AccountModule));
     private readonly IClientConnection _conn;
+    private readonly AccountDao _accounts;
 
-    public AccountModule(IClientConnection conn)
+    public AccountModule(IClientConnection conn, AccountDao accounts)
     {
         _conn = conn;
+        _accounts = accounts;
     }
 
     public void Register(IHandlerRegistry registry)
@@ -57,12 +59,12 @@ public class AccountModule : ILobbyModule
 
     private void HandleCustomKeyBindNotification(CustomKeyBindNotification notification)
     {
-        DB.Get().AccountDao.GetAccount(_conn.AccountId).AccountComponent.KeyCodeMapping = notification.CustomKeyBinds;
+        _accounts.GetAccount(_conn.AccountId).AccountComponent.KeyCodeMapping = notification.CustomKeyBinds;
     }
 
     private void HandleSetDevTagRequest(SetDevTagRequest request)
     {
-        PersistedAccountData account = DB.Get().AccountDao.GetAccount(_conn.AccountId);
+        PersistedAccountData account = _accounts.GetAccount(_conn.AccountId);
         if (account == null)
         {
             return;
@@ -87,10 +89,10 @@ public class AccountModule : ILobbyModule
     //Allows to get rid of the flashy New tag next to store for existing users
     private void HandleUpdateUIStateRequest(UpdateUIStateRequest request)
     {
-        PersistedAccountData account = DB.Get().AccountDao.GetAccount(_conn.AccountId);
+        PersistedAccountData account = _accounts.GetAccount(_conn.AccountId);
         log.Info($"Player {_conn.AccountId} requested UIState {request.UIState} {request.StateValue}");
         account.AccountComponent.UIStates[request.UIState] = request.StateValue;
-        DB.Get().AccountDao.UpdateAccountComponent(account);
+        _accounts.UpdateAccountComponent(account);
     }
 
     private void HandleSetRegionRequest(SetRegionRequest request)
@@ -99,12 +101,12 @@ public class AccountModule : ILobbyModule
 
     private void HandleLoadingScreenToggleRequest(LoadingScreenToggleRequest request)
     {
-        PersistedAccountData account = DB.Get().AccountDao.GetAccount(_conn.AccountId);
+        PersistedAccountData account = _accounts.GetAccount(_conn.AccountId);
         Dictionary<int, bool> bgs = account.AccountComponent.UnlockedLoadingScreenBackgroundIdsToActivatedState;
         if (bgs.ContainsKey(request.LoadingScreenId))
         {
             bgs[request.LoadingScreenId] = request.NewState;
-            DB.Get().AccountDao.UpdateAccountComponent(account);
+            _accounts.UpdateAccountComponent(account);
             _conn.Send(new LoadingScreenToggleResponse
             {
                 LoadingScreenId = request.LoadingScreenId,
@@ -154,7 +156,7 @@ public class AccountModule : ILobbyModule
 
         if (LobbyConfiguration.IsTrustWarEnabled())
         {
-            PersistedAccountData account = DB.Get().AccountDao.GetAccount(_conn.AccountId);
+            PersistedAccountData account = _accounts.GetAccount(_conn.AccountId);
 
             for (int i = 0; i < 3; i++)
             {
@@ -182,7 +184,7 @@ public class AccountModule : ILobbyModule
 
     private void HandleSelectBannerRequest(SelectBannerRequest request)
     {
-        PersistedAccountData account = DB.Get().AccountDao.GetAccount(_conn.AccountId);
+        PersistedAccountData account = _accounts.GetAccount(_conn.AccountId);
 
         //  Modify the correct type of banner
         if (InventoryManager.BannerIsForeground(request.BannerID))
@@ -195,7 +197,7 @@ public class AccountModule : ILobbyModule
         }
 
         // Update the account
-        DB.Get().AccountDao.UpdateAccountComponent(account);
+        _accounts.UpdateAccountComponent(account);
 
         _conn.OnAccountVisualsUpdated();
 
@@ -210,12 +212,12 @@ public class AccountModule : ILobbyModule
 
     private void HandleSelectTitleRequest(SelectTitleRequest request)
     {
-        PersistedAccountData account = DB.Get().AccountDao.GetAccount(_conn.AccountId);
+        PersistedAccountData account = _accounts.GetAccount(_conn.AccountId);
 
         if (account.AccountComponent.UnlockedTitleIDs.Contains(request.TitleID) || request.TitleID == -1)
         {
             account.AccountComponent.SelectedTitleID = request.TitleID;
-            DB.Get().AccountDao.UpdateAccountComponent(account);
+            _accounts.UpdateAccountComponent(account);
 
             _conn.OnAccountVisualsUpdated();
         }
@@ -229,7 +231,7 @@ public class AccountModule : ILobbyModule
 
     private void HandleSelectRibbonRequest(SelectRibbonRequest request)
     {
-        PersistedAccountData account = DB.Get().AccountDao.GetAccount(_conn.AccountId);
+        PersistedAccountData account = _accounts.GetAccount(_conn.AccountId);
 
         if (account == null || !(account.AccountComponent.UnlockedRibbonIDs.Contains(request.RibbonID) || request.RibbonID == -1))
         {
@@ -242,7 +244,7 @@ public class AccountModule : ILobbyModule
         }
 
         account.AccountComponent.SelectedRibbonID = request.RibbonID;
-        DB.Get().AccountDao.UpdateAccountComponent(account);
+        _accounts.UpdateAccountComponent(account);
 
         _conn.OnAccountVisualsUpdated();
 

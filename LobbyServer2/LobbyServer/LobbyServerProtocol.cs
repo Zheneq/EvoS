@@ -224,14 +224,14 @@ namespace CentralServer.LobbyServer
                 new ChatModule(this),
                 new StoreModule(this),
                 new TelemetryModule(this, _sessionRegistry),
-                new AccountModule(this),
+                new AccountModule(this, accounts),
                 new GroupModule(this, _sessionRegistry, _groupRegistry, _gameRegistry, availability),
                 new FriendModule(this),
                 _matchmaking,
                 _gameLifecycle,
                 customGameModule,
                 new DraftModule(this),
-                new CharacterModule(this, _groupRegistry, _matchmaking, _gameLifecycle),
+                new CharacterModule(this, _groupRegistry, _matchmaking, _gameLifecycle, accounts),
                 new AdminModule(this, _gameRegistry)
             ];
             foreach (ILobbyModule module in modules)

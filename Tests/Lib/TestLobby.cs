@@ -112,7 +112,8 @@ public sealed class TestLobby
     public ChatModule ChatModule(IClientConnection conn) => new(conn);
     public StoreModule StoreModule(IClientConnection conn) => new(conn);
     public TelemetryModule TelemetryModule(IClientConnection conn) => new(conn, Sessions);
-    public AccountModule AccountModule(IClientConnection conn) => new(conn);
+    /// <summary>Over the global DB's accounts unless the test passes its own.</summary>
+    public AccountModule AccountModule(IClientConnection conn, AccountDao? accounts = null) => new(conn, accounts ?? Accounts);
     public GroupModule GroupModule(IClientConnection conn) => new(conn, Sessions, Groups, Games, Availability);
     public FriendModule FriendModule(IClientConnection conn) => new(conn);
     public MatchmakingModule MatchmakingModule(IClientConnection conn) => new(conn, Sessions, Groups, Matchmaking, Penalties, Availability);
@@ -134,13 +135,15 @@ public sealed class TestLobby
     public CharacterModule CharacterModule(
         IClientConnection conn,
         MatchmakingModule? matchmaking = null,
-        GameLifecycleModule? gameLifecycle = null)
+        GameLifecycleModule? gameLifecycle = null,
+        AccountDao? accounts = null)
     {
         return new CharacterModule(
             conn,
             Groups,
             matchmaking ?? MatchmakingModule(conn),
-            gameLifecycle ?? GameLifecycleModule(conn));
+            gameLifecycle ?? GameLifecycleModule(conn),
+            accounts ?? Accounts);
     }
 
     public LobbyServerProtocol Protocol() =>
