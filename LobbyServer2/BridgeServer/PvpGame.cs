@@ -136,7 +136,7 @@ public class PvpGame: Game
                 if (!allReady)
                 {
                     timePassed += TimeSpan.FromSeconds(1);
-                    await Task.Delay(1000);
+                    await Task.Delay(TimeSpan.FromSeconds(1), Time);
                 }
             }
         }
@@ -160,7 +160,7 @@ public class PvpGame: Game
 
         // Wait Loadout Selection time
         log.Info($"Waiting for {GameInfo.LoadoutSelectTimeout} to let players update their loadouts");
-        await Task.Delay(GameInfo.LoadoutSelectTimeout);
+        await Task.Delay(GameInfo.LoadoutSelectTimeout, Time);
         if (IsCancelled)
         {
             return;

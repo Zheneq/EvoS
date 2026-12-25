@@ -1,6 +1,7 @@
 using CentralServer.LobbyServer.Gamemode;
 using CentralServer.BridgeServer;
 using CentralServer.LobbyServer.CustomGames;
+using CentralServer.LobbyServer.Group;
 using CentralServer.LobbyServer.Matchmaking;
 using EvoS.Framework.Constants.Enums;
 using EvoS.Framework.DataAccess;
@@ -9,6 +10,7 @@ using EvoS.Framework.Misc;
 using EvoS.Framework.Network.NetworkMessages;
 using EvoS.Framework.Network.Static;
 using Microsoft.Extensions.Time.Testing;
+using Moq;
 using Tests.Lib;
 using Xunit.Abstractions;
 
@@ -95,6 +97,18 @@ public class GameEndedTest(ITestOutputHelper output) : EvosTest(output)
 
         // As a dodge in the draft, or a player or the server lost before launch
         public void Cancel() => CancelMatch();
+    }
+
+    // A game matchmaking starts, with no server: its game info gets an address and a process code of its own
+    private sealed class StartedGame(TimeProvider time) : TestPvpGame(time)
+    {
+        private readonly string _processCode = $"test-{Guid.NewGuid()}";
+
+        protected override string GetGameServerURI() => "";
+
+        protected override string GetGameServerProcessCode() => _processCode;
+
+        public void End(LobbyGameSummary summary) => OnGameEnded(null, summary, null);
     }
 
     private MatchPlayerData MakePlayer(int subTypeIndex = 0)
@@ -295,6 +309,42 @@ public class GameEndedTest(ITestOutputHelper output) : EvosTest(output)
         game.End(Won(teamA, teamB));
 
         Assert.True(CurrentElo(teamA) > 1500);
+        Assert.True(CurrentElo(teamB) < 1500);
+    }
+
+    // Matchmaking updates Elo at the end of the games it starts, before any other handler of the end runs
+    [Fact]
+    public void GameStartedByMatchmaking_Ends_EloUpdatedForTheOtherHandlers()
+    {
+        using ClientNotifierScope _ = new();
+        // Nobody advances it, so the start stops at its first wait: two players of a team picked the same character
+        FakeTimeProvider time = new(DateTimeOffset.UtcNow);
+        StartedGame game = new(time);
+        IMatchmakingManager matchmaking = new MatchmakingManager(
+            Lobby.Sessions, Mock.Of<IGroupRegistry>(), Mock.Of<IQueuePenaltyManager>(), Lobby.Availability, Lobby.SubTypes,
+            Mock.Of<IQueuePriorityManager>(), Mock.Of<IGameFactory>(factory => factory.CreatePvpGame() == game),
+            Lobby.Servers, Lobby.Notifier, Lobby.Accounts, DB.Get().MatchHistoryDao, time);
+        MatchPlayerData teamA = MakePlayer();
+        MatchPlayerData teamB = MakePlayer();
+        GameSubType subType = new()
+        {
+            LocalizedName = Deathmatch,
+            Mods = [],
+            GameMapConfigs = [new GameMapConfig("TestMap")],
+            GameOverrides = new GameValueOverrides(),
+            TeamAPlayers = 2,
+            TeamBPlayers = 1,
+        };
+
+        PvpGame started = matchmaking.StartGame(
+            [teamA, MakePlayer()], [teamB], GameType.PvP, [subType], null!, 0, MatchParameters.Default);
+        Assert.Same(game, started);
+        Assert.Equal(GameStatus.FreelancerSelecting, started.GameStatus);
+        float eloSeen = 0;
+        started.OnGameFinished += _ => eloSeen = CurrentElo(teamA);
+        game.End(Won(teamA, teamB));
+
+        Assert.True(eloSeen > 1500);
         Assert.True(CurrentElo(teamB) < 1500);
     }
 

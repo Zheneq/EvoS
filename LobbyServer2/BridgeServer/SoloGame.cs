@@ -61,7 +61,7 @@ public class SoloGame : Game
             SelectSubPhaseTradeTimeout = TimeSpan.Zero,
             ActiveHumanPlayers = 1,
             ActivePlayers = players.Count,
-            CreateTimestamp = DateTime.UtcNow.Ticks,
+            CreateTimestamp = UtcNow.Ticks,
             GameConfig = new LobbyGameConfig
             {
                 GameOptionFlags = GameOptionFlag.NoInputIdleDisconnect,

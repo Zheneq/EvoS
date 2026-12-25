@@ -34,6 +34,7 @@ public abstract class Game : IDraftHost, IFinalizationHost
     protected readonly IClientNotifier Notifier;
     protected readonly IGameRegistry Games;
     protected readonly AccountDao Accounts;
+    protected readonly TimeProvider Time;
     private readonly IQueuePenaltyManager _penalties;
     private readonly IQueuePriorityManager _priority;
     private readonly IGameReports _reports;
@@ -55,11 +56,14 @@ public abstract class Game : IDraftHost, IFinalizationHost
         Notifier = notifier;
         Games = games;
         Accounts = accounts;
+        Time = time;
         _penalties = penalties;
         _priority = priority;
         _reports = reports;
         Finalizer = new MatchFinalizer(this, finalizationPolicy, history, reports, time);
     }
+
+    protected DateTime UtcNow => Time.GetUtcNow().UtcDateTime;
 
     // The end of the game. A test's game can set one of its own, with fakes, in its constructor.
     protected MatchFinalizer Finalizer { get; init; }
@@ -288,7 +292,7 @@ public abstract class Game : IDraftHost, IFinalizationHost
 
     protected async void OnServerDisconnect(BridgeServerProtocol server)
     {
-        await Task.Delay(LobbyConfiguration.GetServerReconnectionTimeout());
+        await Task.Delay(LobbyConfiguration.GetServerReconnectionTimeout(), Time);
         // A cancelled match has ended already: shutting its server down is what disconnects it
         if (Server != server || GameStatus == GameStatus.Stopped || IsCancelled)
         {
@@ -488,7 +492,7 @@ public abstract class Game : IDraftHost, IFinalizationHost
         }
 
         GameInfo.ActivePlayers = TeamInfo.TeamPlayerInfo.Count;
-        GameInfo.UpdateTimestamp = DateTime.UtcNow.Ticks;
+        GameInfo.UpdateTimestamp = UtcNow.Ticks;
         foreach (long player in GetPlayersDistinct())
         {
             IClientConnection playerConnection = Sessions.GetClientConnection(player);
@@ -668,7 +672,7 @@ public abstract class Game : IDraftHost, IFinalizationHost
             return true;
         }
         DateTime formedAt = new DateTime(GameInfo.CreateTimestamp, DateTimeKind.Utc);
-        return DateTime.UtcNow - formedAt <= LobbyConfiguration.GetQueuePriorityMatchAgeWindow();
+        return UtcNow - formedAt <= LobbyConfiguration.GetQueuePriorityMatchAgeWindow();
     }
 
     // Grants a queue priority credit to every matched human who is not at fault for the
@@ -1309,7 +1313,7 @@ public abstract class Game : IDraftHost, IFinalizationHost
 
     internal DraftController CreateDraft()
     {
-        Draft = new DraftController(this);
+        Draft = new DraftController(this, Time);
         return Draft;
     }
 
@@ -1437,7 +1441,7 @@ public abstract class Game : IDraftHost, IFinalizationHost
             SelectSubPhaseTradeTimeout = TimeSpan.FromSeconds(15),
             ActiveHumanPlayers = TeamInfo.TeamPlayerInfo.Count(p => p.IsHumanControlled),
             ActivePlayers = TeamInfo.TeamPlayerInfo.Count,
-            CreateTimestamp = DateTime.UtcNow.Ticks,
+            CreateTimestamp = UtcNow.Ticks,
             GameConfig = new LobbyGameConfig
             {
                 GameOptionFlags = GameOptionFlag.NoInputIdleDisconnect,

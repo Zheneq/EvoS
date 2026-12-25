@@ -75,7 +75,7 @@ public class CustomGame : Game
             SelectSubPhaseTradeTimeout = TimeSpan.FromSeconds(30),
             ActiveHumanPlayers = teamA.Count,
             ActivePlayers = teamA.Count,
-            CreateTimestamp = DateTime.UtcNow.Ticks,
+            CreateTimestamp = UtcNow.Ticks,
             GameConfig = gameConfig,
             GameResult = GameResult.NoResult,
             GameStatus = GameStatus.Assembling,
@@ -705,7 +705,7 @@ public class CustomGame : Game
         // Wait Loadout Selection time
         log.Info($"Waiting for {GameInfo.LoadoutSelectTimeout} to let players update their loadouts");
 
-        await Task.Delay(GameInfo.LoadoutSelectTimeout);
+        await Task.Delay(GameInfo.LoadoutSelectTimeout, Time);
         if (IsCancelled)
         {
             return;

@@ -9,7 +9,7 @@ namespace Tests.Lib;
 /// A PvP game with no server, over the shared services <see cref="TestLobby"/> hands out; it sends no reports. A test
 /// that sets the game up subclasses it, to reach its protected members.
 /// </summary>
-public class TestPvpGame() : PvpGame(
+public class TestPvpGame(TimeProvider? time = null) : PvpGame(
     null,
     SessionManager.Instance,
     ClientNotifier.Ambient,
@@ -19,4 +19,4 @@ public class TestPvpGame() : PvpGame(
     DB.Get().AccountDao,
     DB.Get().MatchHistoryDao,
     new StubGameReports(),
-    TimeProvider.System);
+    time ?? TimeProvider.System);
