@@ -50,6 +50,7 @@ namespace CentralServer.LobbyServer.Discord
         private DiscordBotWrapper discordBot;
         // The one whose penalties and pardons are audited, set in Start
         private IQueuePenaltyManager queuePenalties;
+        private ChatManager chat;
 
         private readonly CancellationTokenSource cancelTokenSource = new();
 
@@ -104,22 +105,26 @@ namespace CentralServer.LobbyServer.Discord
         }
 
         // The container's services, from CentralServer.Init
-        public async Task Start(IQueuePenaltyManager penalties, GameServerKeyManager gameServerKeys)
+        public async Task Start(
+            IQueuePenaltyManager penalties,
+            GameServerKeyManager gameServerKeys,
+            ChatManager chatManager)
         {
             queuePenalties = penalties;
+            chat = chatManager;
             // Does nothing without an admin system report channel, as before
             gameServerKeys.AdminAttentionNeeded += SendAdminLogMessageAsync;
 
             if (lobbyChannel != null)
             {
                 _ = SendServerStatusLoop(cancelTokenSource.Token);
-                ChatManager.Get().OnGlobalChatMessage += SendGlobalChatMessage;
-                ChatManager.Get().OnBroadcastMessage += SendBroadcastToLobbyChannel;
+                chat.OnGlobalChatMessage += SendGlobalChatMessage;
+                chat.OnBroadcastMessage += SendBroadcastToLobbyChannel;
             }
 
             if (adminChatLogChannel is not null)
             {
-                ChatManager.Get().OnChatMessage += SendChatMessageAudit;
+                chat.OnChatMessage += SendChatMessageAudit;
             }
 
             if (adminActionLogChannel is not null)
@@ -128,7 +133,7 @@ namespace CentralServer.LobbyServer.Discord
                 AdminManager.Get().OnAdminMessage += SendAdminMessageAudit;
                 AdminController.OnAdminPauseQueue += SendAdminPauseQueueAudit;
                 AdminController.OnAdminClearQueuePenalty += SendAdminClearQueuePenaltyAudit;
-                ChatManager.Get().OnBroadcastMessage += SendBroadcastMessageAudit;
+                chat.OnBroadcastMessage += SendBroadcastMessageAudit;
             }
 
             if (adminSystemReportChannel is not null)
@@ -170,7 +175,7 @@ namespace CentralServer.LobbyServer.Discord
                 return;
             }
 
-            discordBot = new DiscordBotWrapper();
+            discordBot = new DiscordBotWrapper(chat);
             await discordBot.Login(botConf);
         }
 
@@ -178,13 +183,13 @@ namespace CentralServer.LobbyServer.Discord
         {
             if (lobbyChannel != null)
             {
-                ChatManager.Get().OnGlobalChatMessage -= SendGlobalChatMessage;
-                ChatManager.Get().OnBroadcastMessage -= SendBroadcastToLobbyChannel;
+                chat.OnGlobalChatMessage -= SendGlobalChatMessage;
+                chat.OnBroadcastMessage -= SendBroadcastToLobbyChannel;
             }
 
             if (adminChatLogChannel is not null)
             {
-                ChatManager.Get().OnChatMessage -= SendChatMessageAudit;
+                chat.OnChatMessage -= SendChatMessageAudit;
             }
 
             if (adminActionLogChannel is not null)
@@ -193,7 +198,7 @@ namespace CentralServer.LobbyServer.Discord
                 AdminManager.Get().OnAdminMessage -= SendAdminMessageAudit;
                 AdminController.OnAdminPauseQueue -= SendAdminPauseQueueAudit;
                 AdminController.OnAdminClearQueuePenalty -= SendAdminClearQueuePenaltyAudit;
-                ChatManager.Get().OnBroadcastMessage -= SendBroadcastMessageAudit;
+                chat.OnBroadcastMessage -= SendBroadcastMessageAudit;
             }
 
             if (adminSystemReportChannel is not null)

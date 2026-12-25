@@ -74,10 +74,10 @@ namespace CentralServer
                 sub => sub.Run(context => AcceptConnection(context,
                     context.RequestServices.GetRequiredService<BridgeServerProtocol>())));
 
-            ChatManager.Get(); // TODO Dependency injection
             await DiscordManager.Get().Start(
                 _app.Services.GetRequiredService<IQueuePenaltyManager>(),
-                _app.Services.GetRequiredService<GameServerKeyManager>());
+                _app.Services.GetRequiredService<GameServerKeyManager>(),
+                _app.Services.GetRequiredService<ChatManager>());
             AdminManager.Get().Start(_app.Services.GetRequiredService<AccountPenaltyExpiry>());
 
             FriendsTask friendsTask = new FriendsTask(CancellationToken.None);

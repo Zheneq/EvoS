@@ -17,11 +17,15 @@ using log4net;
 
 namespace CentralServer.LobbyServer.Chat
 {
-    partial class ChatManager : IChatBotPlatform
+    public partial class ChatManager(
+        ISessionRegistry sessions,
+        IGroupRegistry groups,
+        IClientNotifier notifier,
+        AccountDao accounts,
+        ChatHistoryDao chatHistory,
+        TimeProvider time) : IChatBotPlatform
     {
         private static readonly ILog log = LogManager.GetLogger(typeof(ChatManager));
-
-        private static readonly ChatManager _instance = new();
 
         public event Action<ChatNotification> OnGlobalChatMessage = delegate { };
         public event Action<ChatNotification, bool> OnChatMessage = delegate { };
@@ -44,14 +48,9 @@ namespace CentralServer.LobbyServer.Chat
             _bots[bot.Handle] = bot;
         }
 
-        public static ChatManager Get()
-        {
-            return _instance;
-        }
-
         public void HandleChatNotification(IClientConnection conn, ChatNotification notification)
         {
-            PersistedAccountData account = DB.Get().AccountDao.GetAccount(conn.AccountId);
+            PersistedAccountData account = accounts.GetAccount(conn.AccountId);
             bool isMuted = account.AdminComponent.Muted
                            && notification.ConsoleMessageType != ConsoleMessageType.WhisperChat
                            && notification.ConsoleMessageType != ConsoleMessageType.GroupChat;
@@ -91,7 +90,7 @@ namespace CentralServer.LobbyServer.Chat
                     {
                         if (!isMuted)
                         {
-                            foreach (long player in SessionManager.GetOnlinePlayers())
+                            foreach (long player in sessions.GetOnlinePlayers())
                             {
                                 SendMessageToPlayer(player, message, out _);
                             }
@@ -138,7 +137,7 @@ namespace CentralServer.LobbyServer.Chat
                         }
                         else
                         {
-                            long? accountId = SessionManager.GetOnlinePlayerByHandleOrUsername(actualRecipientHandle);
+                            long? accountId = sessions.GetOnlinePlayerByHandleOrUsername(actualRecipientHandle);
 
                             if (accountId.HasValue && accountId.Value != conn.AccountId)
                             {
@@ -186,7 +185,7 @@ namespace CentralServer.LobbyServer.Chat
                     }
                 case ConsoleMessageType.GroupChat:
                     {
-                        GroupInfo group = GroupManager.GetPlayerGroup(conn.AccountId);
+                        GroupInfo group = groups.GetPlayerGroup(conn.AccountId);
                         if (group == null || group.IsSolo())
                         {
                             log.Error($"{conn.AccountId} {account.Handle} attempted to use {notification.ConsoleMessageType} while not in a group");
@@ -246,9 +245,9 @@ namespace CentralServer.LobbyServer.Chat
             // Remove prefixes
             message.SenderHandle = HandlePrefixRegex().Replace(message.SenderHandle, "");
 
-            DB.Get().ChatHistoryDao.Save(new ChatHistoryDao.Entry(
+            chatHistory.Save(new ChatHistoryDao.Entry(
                 message,
-                DateTime.UtcNow,
+                time.GetUtcNow().UtcDateTime,
                 conn.CurrentGame?.GameInfo?.GameServerProcessCode,
                 recipients,
                 blockedRecipients,
@@ -266,7 +265,7 @@ namespace CentralServer.LobbyServer.Chat
                 Success = true
             });
 
-            PersistedAccountData account = DB.Get().AccountDao.GetAccount(conn.AccountId);
+            PersistedAccountData account = accounts.GetAccount(conn.AccountId);
 
             ChatNotification message = new ChatNotification
             {
@@ -281,15 +280,15 @@ namespace CentralServer.LobbyServer.Chat
             HashSet<long> recipients = new HashSet<long>();
             HashSet<long> blockedRecipients = new HashSet<long>();
 
-            foreach (long accountID in GroupManager.GetPlayerGroup(conn.AccountId).Members)
+            foreach (long accountID in groups.GetPlayerGroup(conn.AccountId).Members)
             {
                 SendMessageToPlayer(accountID, message, out bool isBlocked);
                 (isBlocked ? blockedRecipients : recipients).Add(accountID);
             }
 
-            DB.Get().ChatHistoryDao.Save(new ChatHistoryDao.Entry(
+            chatHistory.Save(new ChatHistoryDao.Entry(
                 message,
-                DateTime.UtcNow,
+                time.GetUtcNow().UtcDateTime,
                 conn.CurrentGame?.GameInfo?.GameServerProcessCode,
                 recipients,
                 blockedRecipients,
@@ -300,11 +299,11 @@ namespace CentralServer.LobbyServer.Chat
 
         private void SendMessageToPlayer(long player, ChatNotification message, out bool isBlocked)
         {
-            SocialComponent socialComponent = DB.Get().AccountDao.GetAccount(player)?.SocialComponent;
+            SocialComponent socialComponent = accounts.GetAccount(player)?.SocialComponent;
             isBlocked = socialComponent?.IsBlocked(message.SenderAccountId) == true;
             if (!isBlocked)
             {
-                ClientNotifier.Get().Send(player, message);
+                notifier.Send(player, message);
             }
         }
 
@@ -320,11 +319,11 @@ namespace CentralServer.LobbyServer.Chat
                 Text = msg,
             };
 
-            SessionManager.Broadcast(message);
+            sessions.Broadcast(message);
 
-            DB.Get().ChatHistoryDao.Save(new ChatHistoryDao.Entry(
+            chatHistory.Save(new ChatHistoryDao.Entry(
                 message,
-                DateTime.UtcNow,
+                time.GetUtcNow().UtcDateTime,
                 null,
                 new HashSet<long>(),
                 new HashSet<long>(),
@@ -335,7 +334,7 @@ namespace CentralServer.LobbyServer.Chat
 
         public void BroadcastToPlayer(long accountId, string msg)
         {
-            LobbySessionInfo session = SessionManager.GetSessionInfo(accountId);
+            LobbySessionInfo session = sessions.GetSessionInfo(accountId);
             if (session == null)
             {
                 log.Error($"Cannot broadcast to player: accountId={accountId} is not online");
@@ -350,11 +349,11 @@ namespace CentralServer.LobbyServer.Chat
                 Text = msg,
             };
 
-            ClientNotifier.Get().Send(accountId, message);
+            notifier.Send(accountId, message);
 
-            DB.Get().ChatHistoryDao.Save(new ChatHistoryDao.Entry(
+            chatHistory.Save(new ChatHistoryDao.Entry(
                 message,
-                DateTime.UtcNow,
+                time.GetUtcNow().UtcDateTime,
                 null,
                 new HashSet<long> { accountId },
                 new HashSet<long>(),
@@ -365,7 +364,7 @@ namespace CentralServer.LobbyServer.Chat
 
         public void SendSystemWhisper(string senderHandle, long recipientAccountId, string text)
         {
-            LobbySessionInfo session = SessionManager.GetSessionInfo(recipientAccountId);
+            LobbySessionInfo session = sessions.GetSessionInfo(recipientAccountId);
             if (session == null)
             {
                 log.Error($"Cannot send whisper: recipient={recipientAccountId} is not online");
@@ -383,14 +382,14 @@ namespace CentralServer.LobbyServer.Chat
                 DisplayDevTag = false,
             };
 
-            ClientNotifier.Get().Send(recipientAccountId, message);
+            notifier.Send(recipientAccountId, message);
 
             // Sent: what fails after it is logged, not thrown, so that the bot goes on with what it was doing
             try
             {
-                DB.Get().ChatHistoryDao.Save(new ChatHistoryDao.Entry(
+                chatHistory.Save(new ChatHistoryDao.Entry(
                     message,
-                    DateTime.UtcNow,
+                    time.GetUtcNow().UtcDateTime,
                     null,
                     new HashSet<long> { recipientAccountId },
                     new HashSet<long>(),

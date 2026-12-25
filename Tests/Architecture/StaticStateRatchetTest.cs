@@ -41,8 +41,6 @@ public class StaticStateRatchetTest
         "CentralServer.CentralServer._appRunTask",
         "CentralServer.LobbyServer.AdminManager.Get()",
         "CentralServer.LobbyServer.AdminManager._instance",
-        "CentralServer.LobbyServer.Chat.ChatManager.Get()",
-        "CentralServer.LobbyServer.Chat.ChatManager._instance",
         "CentralServer.LobbyServer.CustomGames.CustomGameMessages.GameAlreadyLaunched",
         "CentralServer.LobbyServer.CustomGames.CustomGameMessages.GameInvite",
         "CentralServer.LobbyServer.CustomGames.CustomGameMessages.GameNoLongerAvailable",

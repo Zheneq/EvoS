@@ -67,6 +67,9 @@ public sealed class TestLobby
 
     public TrustWarManager TrustWar { get; }
 
+    /// <summary>The chat and its bots, of this lobby only.</summary>
+    public ChatManager Chat { get; }
+
     /// <summary>The global DB's accounts, where the tests create theirs.</summary>
     public AccountDao Accounts { get; } = DB.Get().AccountDao;
 
@@ -75,6 +78,7 @@ public sealed class TestLobby
         Availability = new GameTypeAvailabilityManager(ClientNotifier.Ambient, SubTypes);
         CustomGames = new CustomGameManager(Games);
         TrustWar = new TrustWarManager(Accounts, DB.Get().MiscDao, Sessions, Notifier);
+        Chat = new ChatManager(Sessions, Groups, Notifier, Accounts, DB.Get().ChatHistoryDao, TimeProvider.System);
     }
 
     public RecordingClientConnection Connect(long accountId, string? userName = null)
@@ -114,7 +118,7 @@ public sealed class TestLobby
     }
 
     public LoginModule LoginModule(IClientConnection conn) => new(conn, Sessions, Groups, Availability, TrustWar);
-    public ChatModule ChatModule(IClientConnection conn) => new(conn);
+    public ChatModule ChatModule(IClientConnection conn) => new(conn, Chat);
     /// <summary>Over the global DB's accounts unless the test passes its own.</summary>
     public StoreModule StoreModule(IClientConnection conn, AccountDao? accounts = null) => new(conn, accounts ?? Accounts);
     public TelemetryModule TelemetryModule(IClientConnection conn) => new(conn, Sessions);
@@ -153,7 +157,7 @@ public sealed class TestLobby
     }
 
     public LobbyServerProtocol Protocol() =>
-        new(Sessions, Groups, Games, CustomGames, Matchmaking, Penalties, Notifier, Availability, SubTypes, TrustWar, Accounts);
+        new(Sessions, Groups, Games, CustomGames, Matchmaking, Penalties, Notifier, Availability, SubTypes, TrustWar, Chat, Accounts);
 
     /// <summary>
     /// A protocol over a test's own registries, with custom games, blocks and accounts (empty) that only it sees.
@@ -180,6 +184,7 @@ public sealed class TestLobby
             new GameTypeAvailabilityManager(notifier, subTypes),
             subTypes,
             new TrustWarManager(db.AccountDao, db.MiscDao, sessions, notifier),
+            new ChatManager(sessions, groups, notifier, db.AccountDao, db.ChatHistoryDao, TimeProvider.System),
             db.AccountDao);
     }
 }

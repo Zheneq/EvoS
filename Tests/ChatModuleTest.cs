@@ -9,9 +9,9 @@ using Xunit.Abstractions;
 namespace Tests;
 
 /// <summary>
-/// Whispers to the chat bots, through <see cref="ChatModule"/> and the global <see cref="ChatManager"/>: a whisper to a
+/// Whispers to the chat bots, through <see cref="ChatModule"/> and the lobby's <see cref="ChatManager"/>: a whisper to a
 /// bot's name, typed in any case, with its sprite or not, goes to the bot and to no player; and a bot's whisper to a
-/// player. Each test registers a bot of its own on the global chat, so that no test whispers to another's.
+/// player.
 /// Joined to [Collection("ClientNotifierSeam")] because a whisper reaches a player through the global notifier, and
 /// logging in creates a group in the process-global <see cref="CentralServer.LobbyServer.Group.GroupManager"/>.
 /// </summary>
@@ -26,7 +26,7 @@ public class ChatModuleTest : EvosTest
 
     public ChatModuleTest(ITestOutputHelper output) : base(output)
     {
-        ChatManager.Get().RegisterBot(_bot);
+        _lobby.Chat.RegisterBot(_bot);
         _conn = _lobby.Connect(_sender);
         _lobby.ChatModule(_conn).Register(_registry);
     }
@@ -154,24 +154,10 @@ public class ChatModuleTest : EvosTest
         _lobby.LogIn(player);
         scope.Notifier.ClearRecorded();
         string text = $"Hello {player}";
-        // Only on this whisper: the chat is the whole process's
-        void Fail(ChatNotification message, bool _)
-        {
-            if (message.Text == text)
-            {
-                throw new InvalidOperationException("handler failed");
-            }
-        }
         using LogCapture logs = new();
-        ChatManager.Get().OnChatMessage += Fail;
-        try
-        {
-            ChatManager.Get().SendSystemWhisper(_bot.Handle, player, text);
-        }
-        finally
-        {
-            ChatManager.Get().OnChatMessage -= Fail;
-        }
+        _lobby.Chat.OnChatMessage += (_, _) => throw new InvalidOperationException("handler failed");
+
+        _lobby.Chat.SendSystemWhisper(_bot.Handle, player, text);
 
         (long to, var message) = Assert.Single(scope.Notifier.Sent);
         Assert.Equal(player, to);

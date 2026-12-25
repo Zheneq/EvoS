@@ -31,6 +31,7 @@ namespace CentralServer.LobbyServer.Discord
         private const string CMD_APPROVE = "approve";
         private const string CMD_DECLINE = "decline";
 
+        private readonly ChatManager chat;
         private readonly DiscordSocketClient botClient;
         private static readonly DiscordSocketConfig discordConfig = new DiscordSocketConfig
         {
@@ -48,8 +49,9 @@ namespace CentralServer.LobbyServer.Discord
         // Keeps the admin notification's field within Discord's 1024 characters
         private const int MaxListedAccounts = 10;
 
-        public DiscordBotWrapper()
+        public DiscordBotWrapper(ChatManager chat)
         {
+            this.chat = chat;
             log.Info("Discord bot is enabled");
             botClient = new DiscordSocketClient(discordConfig);
             botClient.Log += Log;
@@ -203,7 +205,7 @@ namespace CentralServer.LobbyServer.Discord
                     string msg = command.Data.Options.First(o => o.Name == "message").Value.ToString();
                     bool popup = command.Data.Options.FirstOrDefault(o => o.Name == "popup")?.Value as bool? ?? true;
                     log.Info($"CMD /{command.Data.Name} - {handle} (popup={popup}): {msg}");
-                    ChatManager.Get().Broadcast(msg, popup);
+                    chat.Broadcast(msg, popup);
                     await command.RespondAsync($"Broadcast{(popup ? "" : " (chat only)")}: {msg}", ephemeral: true);
                     break;
                 }

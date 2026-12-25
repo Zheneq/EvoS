@@ -201,6 +201,7 @@ namespace CentralServer.LobbyServer
             GameTypeAvailabilityManager availability,
             SubTypeCatalog subTypes,
             TrustWarManager trustWar,
+            ChatManager chat,
             AccountDao accounts)
         {
             _sessionRegistry = sessionRegistry;
@@ -223,7 +224,7 @@ namespace CentralServer.LobbyServer
 
             ILobbyModule[] modules = [
                 new LoginModule(this, _sessionRegistry, _groupRegistry, availability, trustWar),
-                new ChatModule(this),
+                new ChatModule(this, chat),
                 new StoreModule(this, accounts),
                 new TelemetryModule(this, _sessionRegistry),
                 new AccountModule(this, accounts),

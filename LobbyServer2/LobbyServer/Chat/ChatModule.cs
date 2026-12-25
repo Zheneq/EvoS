@@ -8,10 +8,12 @@ public class ChatModule : ILobbyModule
 {
     private static readonly ILog log = LogManager.GetLogger(typeof(ChatModule));
     private readonly IClientConnection _conn;
+    private readonly ChatManager _chat;
 
-    public ChatModule(IClientConnection conn)
+    public ChatModule(IClientConnection conn, ChatManager chat)
     {
         _conn = conn;
+        _chat = chat;
     }
 
     public void Register(IHandlerRegistry registry)
@@ -22,11 +24,11 @@ public class ChatModule : ILobbyModule
 
     private void HandleChatNotification(ChatNotification notification)
     {
-        ChatManager.Get().HandleChatNotification(_conn, notification);
+        _chat.HandleChatNotification(_conn, notification);
     }
 
     private void HandleGroupChatRequest(GroupChatRequest request)
     {
-        ChatManager.Get().HandleGroupChatRequest(_conn, request);
+        _chat.HandleGroupChatRequest(_conn, request);
     }
 }

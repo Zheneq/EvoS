@@ -74,7 +74,7 @@ namespace CentralServer.ApiServer
             public bool Popup { get; set; } = true;
         }
 
-        public static IResult Broadcast([FromBody] BroadcastModel data, ClaimsPrincipal user)
+        public static IResult Broadcast([FromBody] BroadcastModel data, ClaimsPrincipal user, ChatManager chat)
         {
             if (!ValidateAdmin(user, out IResult error, out long adminAccountId, out string adminHandle))
             {
@@ -85,7 +85,7 @@ namespace CentralServer.ApiServer
             {
                 return Results.BadRequest();
             }
-            ChatManager.Get().Broadcast(data.Msg, data.Popup);
+            chat.Broadcast(data.Msg, data.Popup);
             return Results.Ok();
         }
 
@@ -358,7 +358,7 @@ namespace CentralServer.ApiServer
             public bool popup { get; set; } = false;
         }
 
-        public static IResult SendWhisper([FromBody] WhisperModel data, ClaimsPrincipal user)
+        public static IResult SendWhisper([FromBody] WhisperModel data, ClaimsPrincipal user, ChatManager chat)
         {
             if (!ValidateAdmin(user, out IResult error, out long adminAccountId, out string adminHandle))
             {
@@ -380,11 +380,11 @@ namespace CentralServer.ApiServer
                      $"(popup={data.popup}): {data.sender}: {data.message}");
             if (data.popup)
             {
-                ChatManager.Get().BroadcastToPlayer(data.accountId, data.message);
+                chat.BroadcastToPlayer(data.accountId, data.message);
             }
             else
             {
-                ChatManager.Get().SendSystemWhisper(data.sender, data.accountId, data.message);
+                chat.SendSystemWhisper(data.sender, data.accountId, data.message);
             }
             return Results.Ok();
         }

@@ -51,7 +51,8 @@ public static class LobbyServices
         services.AddSingleton<IWebhookTransport, HttpWebhookTransport>();
         services.AddSingleton<WebhookSender>();
         services.AddSingleton<MatchEventWebhooks>();
-        services.AddSingleton<IChatBotPlatform>(_ => ChatManager.Get()); // TODO ChatManager in the container
+        services.AddSingleton<ChatManager>();
+        services.AddSingleton<IChatBotPlatform>(provider => provider.GetRequiredService<ChatManager>());
         services.AddSingleton<ConfirmationPromptManager>();
         services.AddSingleton<ConfirmationPromptWebhooks>();
         services.AddSingleton<MapPickBanManager>();
