@@ -200,11 +200,17 @@ still pulls the concrete classes in; narrow these as their consumers are convert
   `PvpGame`/`CustomGame` start flows and `ServerManager.DisconnectServer`; the draft and the
   end of the game wait on a `TimeProvider`, which `Game` gives the system clock until 3d).
 
-### B6. Shared mutable cached entities
+### B6. Shared mutable objects
 
-`AccountDao` (cached) returns shared `PersistedAccountData` instances mutated in place by
-many subsystems, then saved wholesale or per-component. No unit of work, no optimistic
-concurrency; lost updates are possible when two handlers touch the same account.
+Accounts are changed only by replacing them (doc 07, "Changing an account"). Their classes are
+the client's, so nothing but convention, `AccountChangeRatchetTest` and the review keeps code
+from changing one it was handed; a collection changed in place (`UnlockedTitleIDs.Add`) is not
+seen by the test. The other cached entities (`LoginEntry`, registration codes, `misc` entries)
+are changed in place and then saved, so a failed save leaves the change in memory.
+
+Most `Clone()`s of the framework's classes are shallow: the copy shares the original's lists and
+objects. That is right for the patchers, which replace what they change, and wrong for a copy to
+keep or to change.
 
 The sub type catalog's snapshots (`SubTypeSnapshot`) are immutable by convention only. Their
 sub types are the client's `GameSubType`, with mutable fields and lists (mods, maps,
@@ -873,7 +879,6 @@ Each component reaches its game through a narrow host interface, as `DraftContro
 - Move misnamespaced Framework code to real homes; align folder/project/namespace names
   (`LobbyServer2` → `CentralServer`, `Gamemode` → `GameMode`); delete dead code.
 - `PatchAccountData` → versioned migrations.
-- Account mutation discipline (B6): at least per-account serialization of handlers.
 - Split the rest of `MatchmakingQueue` (bookkeeping / mask algebra / notification
   composition).
 
@@ -922,6 +927,10 @@ a per-test graph:
   signatures that do; locals are on the reviewer.
 - New draft or character-selection rules are written as pure functions with their own
   tests (as `GetDraftPhases` and `PickCharacter` were), so they move cleanly in Stage 4.
+- An object that other threads can read is replaced, not changed: build the new list or object and
+  swap it in (`GroupInfo.Members`, `CustomGame`'s roster). An account is changed only through
+  `AccountDao.Update` or `TryUpdate` (`AccountChangeRatchetTest`), and what was read before the
+  change is out of date after it.
 - A manager changes its state under its lock and notifies (events, `IClientNotifier`)
   after releasing it, once the change is complete. A notification runs code that may call
   back into the manager, and it must not find the state half-changed.

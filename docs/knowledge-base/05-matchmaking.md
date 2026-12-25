@@ -78,7 +78,8 @@ Elo, and apply queue penalties (dodging, leaving) and priorities.
    whose solo group is gone with them) is told too. A player who joined is not told, as they were
    never told it was queued, and the stock client fails on a cleared assignment it was not in.
 4. Post-game: `MatchmakingQueue.OnGameEnded` → `Elo.OnGameEnded` updates per-character and
-   composite Elo values (`ELOKeyComponent` / `EloValues` in Framework). Every team average in
+   composite Elo values (`ELOKeyComponent` / `EloValues` in Framework). The match is rated by the
+   Elo and confidence its players had when it was made (`MatchPlayerData`). Every team average in
    the update counts a player once for each character they control (`Elo.GetTeamAverage`): the
    team's Elo, and its confidence factor in the size of the change and in each player's share of
    it. `MatchmakerRanked`'s confidence balance of a match counts levels the same way. A player

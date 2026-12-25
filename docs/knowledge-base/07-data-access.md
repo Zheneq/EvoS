@@ -85,7 +85,7 @@ until they are converted (doc 12, B1).
 
 | DAO | Data |
 |-----|------|
-| `AccountDao` | `PersistedAccountData` — the big player aggregate (account/character/experience/bank/social/admin components, from the original game's data model). Partial-update methods like `UpdateAdminComponent` exist alongside whole-account `UpdateAccount` |
+| `AccountDao` | `PersistedAccountData` — the big player aggregate (account/character/experience/bank/social/admin components, from the original game's data model). Changed only through `Update`/`TryUpdate` ("Changing an account" below). `AccountDaoCached` is the only implementation; it saves to an `AccountStore` (`AccountMongoDao`, or `AccountMockDao` in memory) |
 | `LoginDao` | Username → accountId + password hash + linked accounts |
 | `MatchHistoryDao` | Per-player match history entries |
 | `GameServerKeyDao` | Game-server public-key approval records |
@@ -101,9 +101,32 @@ creates default accounts; distinct from `LoginManager` which owns credentials.
 ## Caching
 
 `*DaoCached` decorators keep hot entities in memory (accounts are read constantly by chat,
-friends, matchmaking). Consequence: **`GetAccount` returns a shared mutable object** — code
-all over the lobby mutates the cached instance and then calls `UpdateAccount`/`Update*`;
-there is no unit-of-work or concurrency control beyond convention.
+friends, matchmaking). The accounts they hand out are shared by every thread and never change
+once handed out; the other cached entities (logins, registration codes, `misc` entries) are
+still changed in place and then saved.
+
+## Changing an account
+
+`AccountDao.TryUpdate(accountId, parts, change, out account, character)`, or `Update` for a
+change that is always saved:
+
+1. takes the account's lock, which loads of an account that is not cached take too;
+2. copies the parts named (`AccountParts`: a component, every character, the API key), and the
+   data of one `character` if given. The rest is shared with the original (`AccountCopy`);
+3. runs `change` on the copy. If it returns false, nothing is saved;
+4. saves the parts in one write. If that throws, nothing has changed, in memory either;
+5. caches the copy, which is the account from then on.
+
+What follows from it:
+
+- An account read before a change stays as it was: read it again, or use the one `TryUpdate`
+  returns.
+- `change` runs under the lock, so it changes the account and nothing else: no sends, no other
+  account. A friendship is two updates, one after the other.
+- Name one character rather than `AccountParts.Characters`: copying them all takes about 20 ms,
+  a component or one character well under 1 ms. Only the login patch copies them all.
+- Copies go through BSON, so they are what the database would give back (dates to the
+  millisecond). JSON would leave out what the client is not sent, such as the blocked accounts.
 
 ## Concerns
 

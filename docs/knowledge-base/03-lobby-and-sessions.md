@@ -105,8 +105,9 @@ set). The modules live in the feature folders under `LobbyServer2/LobbyServer/`:
 - **`CharacterModule`**: `PlayerInfoUpdateRequest` (character, loadouts, game type, and the
   ready state, passed to `MatchmakingModule.SetContextualReadyState`, which decides between
   joining the queue, readying in a custom game and loading a game) and remote characters.
-- **`StoreModule`**: prices and the `Purchase*` handlers — each mutates
-  `PersistedAccountData`, saves via the DAO, replies.
+- **`StoreModule`**: prices and the `Purchase*` handlers. The price and what it buys are one
+  write (doc 07, "Changing an account"): a purchase that cannot be saved fails, and the player
+  keeps the money.
 - **`GroupModule`**: invite, join request, confirmation, suggestion, leave, kick, promote,
   the leader's game type; the moves themselves are `GroupManager`'s (doc 06).
 - **`MatchmakingModule`**: join/leave queue, sub type selection.
