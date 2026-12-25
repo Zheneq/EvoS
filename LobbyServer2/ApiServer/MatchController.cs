@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Security.Claims;
-using EvoS.Framework.DataAccess;
 using EvoS.Framework.DataAccess.Daos;
 using EvoS.Framework.Network.Static;
 using Microsoft.AspNetCore.Http;
@@ -320,15 +319,16 @@ public static class MatchController
     public static IResult GetMatch(
         long accountId,
         string matchId,
-        ClaimsPrincipal user)
+        ClaimsPrincipal user,
+        MatchHistoryDao matchHistory)
     {
         if (!AdminController.ValidateAdmin(user, out IResult error, out long adminAccountId, out string adminHandle))
         {
             return error;
         }
 
-        MatchHistoryDao dao = DB.Get().MatchHistoryDao;
-        PersistedCharacterMatchData match = dao.FindByProcessCode(accountId, matchId) ?? dao.FindByTimestamp(accountId, matchId);
+        PersistedCharacterMatchData match = matchHistory.FindByProcessCode(accountId, matchId)
+                                            ?? matchHistory.FindByTimestamp(accountId, matchId);
 
         if (match == null)
         {
@@ -383,7 +383,8 @@ public static class MatchController
         long? after,
         long? before,
         int? limit,
-        ClaimsPrincipal user)
+        ClaimsPrincipal user,
+        MatchHistoryDao matchHistory)
     {
         if (!AdminController.ValidateAdmin(user, out IResult error, out long adminAccountId, out string adminHandle))
         {
@@ -398,12 +399,11 @@ public static class MatchController
         int finalLimit = limit ?? 100;
 
         DateTime time = DateTimeOffset.FromUnixTimeSeconds(after ?? (long)before).UtcDateTime;
-        List<PersistedCharacterMatchData> matches = DB.Get()
-            .MatchHistoryDao.Find(
-                accountId,
-                after is not null,
-                time,
-                finalLimit);
+        List<PersistedCharacterMatchData> matches = matchHistory.Find(
+            accountId,
+            after is not null,
+            time,
+            finalLimit);
 
         return Results.Ok(
             new MatchHistoryResponseModel

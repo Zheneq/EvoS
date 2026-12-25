@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.Security.Claims;
 using System.Threading.Tasks;
 using EvoS.DirectoryServer;
-using EvoS.Framework.DataAccess;
+using EvoS.Framework.DataAccess.Daos;
 using EvoS.Framework.Network.Static;
 using log4net;
 using Microsoft.AspNetCore.Authorization;
@@ -24,7 +24,7 @@ public class ApiAuthMiddleware
         _authContext = authContext;
     }
 
-    public async Task InvokeAsync(HttpContext httpContext)
+    public async Task InvokeAsync(HttpContext httpContext, AccountDao accounts)
     {
         Endpoint endpoint = httpContext.GetEndpoint();
         if (endpoint?.Metadata.GetMetadata<IAllowAnonymous>() == null)
@@ -38,11 +38,11 @@ public class ApiAuthMiddleware
             }
         }
         
-        PopulateRoles(httpContext);
+        PopulateRoles(httpContext, accounts);
         await _next(httpContext);
     }
     
-    private static void PopulateRoles(HttpContext httpContext)
+    private static void PopulateRoles(HttpContext httpContext, AccountDao accounts)
     {
         try
         {
@@ -50,7 +50,7 @@ public class ApiAuthMiddleware
                 && httpContext.User.Identity.IsAuthenticated
                 && long.TryParse(httpContext.User.FindFirstValue(ClaimTypes.NameIdentifier), out long accountId))
             {
-                PersistedAccountData account = DB.Get().AccountDao.GetAccount(accountId);
+                PersistedAccountData account = accounts.GetAccount(accountId);
                 if (account != null && account.AccountComponent.IsDev())
                 {
                     httpContext.User.AddIdentity(new ClaimsIdentity(new List<Claim>

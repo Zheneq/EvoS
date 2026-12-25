@@ -9,7 +9,6 @@ using EvoS.DirectoryServer;
 using EvoS.DirectoryServer.Account;
 using EvoS.Framework;
 using EvoS.Framework.Auth;
-using EvoS.Framework.DataAccess;
 using EvoS.Framework.DataAccess.Daos;
 using EvoS.Framework.Misc;
 using EvoS.Framework.Network.Static;
@@ -87,7 +86,7 @@ public class UserApiServer : ApiServer
             adminMessages.FindPending(account.AccountId)));
     }
 
-    protected IResult Register(HttpContext httpContext, [FromBody] LoginModel authInfo, DiscordManager discord)
+    protected IResult Register(HttpContext httpContext, [FromBody] LoginModel authInfo, DiscordManager discord, AccountDao accounts)
     {
         log.Info($"Registering via api: {authInfo.UserName}");
         try
@@ -106,7 +105,7 @@ public class UserApiServer : ApiServer
             return Results.Problem(null, null, StatusCodes.Status500InternalServerError);
         }
 
-        return Login(httpContext, authInfo);
+        return Login(httpContext, authInfo, accounts);
     }
 
     protected IResult GetTicket(ClaimsPrincipal user, AccountDao accounts)
@@ -202,7 +201,7 @@ public class UserApiServer : ApiServer
         public string Severity { get; set; }
     }
 
-    public static IResult GetMotd(string type, string language)
+    public static IResult GetMotd(string type, string language, MiscDao misc)
     {
         if (!Enum.TryParse(type, true, out EvosServerMessageType messageType)
             || !Enum.TryParse(language, true, out ServerMessageLanguage messageLang))
@@ -210,7 +209,7 @@ public class UserApiServer : ApiServer
             return Results.NotFound();
         }
 
-        MiscDao.ServerMessageEntry motd = DB.Get().MiscDao.GetEntry(messageType.ToString())
+        MiscDao.ServerMessageEntry motd = misc.GetEntry(messageType.ToString())
             as MiscDao.ServerMessageEntry;
 
         EvosServerMessageSeverity? severityOverride = null;
@@ -221,7 +220,7 @@ public class UserApiServer : ApiServer
 
         if ((motd is null || motd.Message.IsEmpty()) && SERVER_MESSAGE_FALLBACK.TryGetValue(messageType, out var fallbackType))
         {
-            motd = DB.Get().MiscDao.GetEntry(fallbackType.ToString()) as MiscDao.ServerMessageEntry;
+            motd = misc.GetEntry(fallbackType.ToString()) as MiscDao.ServerMessageEntry;
         }
 
         string text = string.Empty;

@@ -8,7 +8,7 @@ using EvoS.DirectoryServer;
 using EvoS.DirectoryServer.Account;
 using EvoS.Framework;
 using EvoS.Framework.Auth;
-using EvoS.Framework.DataAccess;
+using EvoS.Framework.DataAccess.Daos;
 using EvoS.Framework.Misc;
 using EvoS.Framework.Network.Static;
 using log4net;
@@ -178,7 +178,7 @@ public abstract class ApiServer
         [JsonIgnore] public string _Password => Password;
     }
 
-    protected IResult Login(HttpContext httpContext, [FromBody] LoginModel authInfo)
+    protected IResult Login(HttpContext httpContext, [FromBody] LoginModel authInfo, AccountDao accounts)
     {
         if (authInfo.UserName.IsNullOrEmpty() || authInfo._Password.IsNullOrEmpty())
         {
@@ -195,7 +195,7 @@ public abstract class ApiServer
             log.Info($"Failed to authorize {authInfo.UserName} from {LobbyServerUtils.GetActualClientIpAddress(httpContext)} for {authContext} access");
             return Results.Unauthorized();
         }
-        PersistedAccountData account = DB.Get().AccountDao.GetAccount(accountId);
+        PersistedAccountData account = accounts.GetAccount(accountId);
         if (account is null || !LoginFilter(httpContext, authInfo, account))
         {
             log.Info($"{authInfo.UserName} attempted to get {authContext} access");

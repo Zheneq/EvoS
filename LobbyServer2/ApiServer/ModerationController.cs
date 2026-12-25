@@ -3,10 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Security.Claims;
 using CentralServer.LobbyServer.Utils;
-using EvoS.Framework.Constants.Enums;
-using EvoS.Framework.DataAccess;
 using EvoS.Framework.DataAccess.Daos;
-using EvoS.Framework.Network.NetworkMessages;
 using log4net;
 using Microsoft.AspNetCore.Http;
 
@@ -61,7 +58,8 @@ public static class ModerationController
         bool? includeBlocked,
         bool? includeGeneral,
         int? limit,
-        ClaimsPrincipal user)
+        ClaimsPrincipal user,
+        ChatHistoryDao chatHistory)
     {
         if (!AdminController.ValidateAdmin(user, out IResult error, out long adminAccountId, out string adminHandle))
         {
@@ -78,14 +76,13 @@ public static class ModerationController
         int finalLimit = limit ?? 100;
 
         DateTime time = DateTimeOffset.FromUnixTimeSeconds(after ?? (long)before).UtcDateTime;
-        List<ChatHistoryDao.Entry> messages = DB.Get()
-            .ChatHistoryDao.GetRelevantMessages(
-                accountId,
-                finalIncludeBlocked,
-                finalIncludeGeneral,
-                after is not null,
-                time,
-                finalLimit);
+        List<ChatHistoryDao.Entry> messages = chatHistory.GetRelevantMessages(
+            accountId,
+            finalIncludeBlocked,
+            finalIncludeGeneral,
+            after is not null,
+            time,
+            finalLimit);
 
         return Results.Ok(
             new ChatHistoryResponseModel
@@ -124,28 +121,28 @@ public static class ModerationController
         }
     }
 
-    public static IResult GetReceivedFeedback(long accountId, ClaimsPrincipal user)
+    public static IResult GetReceivedFeedback(long accountId, ClaimsPrincipal user, UserFeedbackDao userFeedback)
     {
         if (!AdminController.ValidateAdmin(user, out IResult error, out long adminAccountId, out string adminHandle))
         {
             return error;
         }
 
-        var feedback = DB.Get().UserFeedbackDao.GetReportsAgainst(accountId)
+        var feedback = userFeedback.GetReportsAgainst(accountId)
             .Select(UserFeedbackModel.From)
             .ToList();
 
         return Results.Ok(new UserFeedbackResponseModel { Feedback = feedback });
     }
 
-    public static IResult GetSentFeedback(long accountId, ClaimsPrincipal user)
+    public static IResult GetSentFeedback(long accountId, ClaimsPrincipal user, UserFeedbackDao userFeedback)
     {
         if (!AdminController.ValidateAdmin(user, out IResult error, out long adminAccountId, out string adminHandle))
         {
             return error;
         }
 
-        var feedback = DB.Get().UserFeedbackDao.Get(accountId)
+        var feedback = userFeedback.Get(accountId)
             .Select(UserFeedbackModel.From)
             .ToList();
 

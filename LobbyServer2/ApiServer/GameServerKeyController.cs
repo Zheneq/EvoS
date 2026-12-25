@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Security.Claims;
 using CentralServer.BridgeServer;
-using EvoS.Framework.DataAccess;
 using EvoS.Framework.DataAccess.Daos;
 using log4net;
 using Microsoft.AspNetCore.Http;
@@ -41,15 +40,15 @@ public static class GameServerKeyController
         public List<GameServerKeyResponse> Keys { get; set; }
     }
 
-    // The manager comes from the API server's container, which hands out the lobby's services
-    public static IResult GetKeys(ClaimsPrincipal user, GameServerKeyManager keyManager)
+    // The services come from the API server's container, which hands out the lobby's services
+    public static IResult GetKeys(ClaimsPrincipal user, GameServerKeyManager keyManager, AccountDao accounts)
     {
         if (!AdminController.ValidateAdmin(user, out IResult error, out _, out _))
         {
             return error;
         }
 
-        List<GameServerKeyResponse> keys = keyManager.GetAll().Select(ToResponse).ToList();
+        List<GameServerKeyResponse> keys = keyManager.GetAll().Select(key => ToResponse(key, accounts)).ToList();
         return Results.Ok(new GameServerKeysResponse { Keys = keys });
     }
 
@@ -77,9 +76,9 @@ public static class GameServerKeyController
         return Results.Ok();
     }
 
-    private static GameServerKeyResponse ToResponse(GameServerKeyDao.GameServerKey k)
+    private static GameServerKeyResponse ToResponse(GameServerKeyDao.GameServerKey k, AccountDao accounts)
     {
-        string handle = k.ApprovedByAccountId is { } id ? DB.Get().AccountDao.GetAccount(id)?.Handle : null;
+        string handle = k.ApprovedByAccountId is { } id ? accounts.GetAccount(id)?.Handle : null;
         return new GameServerKeyResponse
         {
             Fingerprint = k.Fingerprint,
