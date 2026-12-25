@@ -25,9 +25,6 @@ public class StaticStateRatchetTest
 
     private static readonly string[] Allowed =
     [
-        "CentralServer.ApiServer.AdminController.OnAdminClearQueuePenalty",
-        "CentralServer.ApiServer.AdminController.OnAdminPauseQueue",
-        "CentralServer.ApiServer.AdminController.OnAdminScheduleShutdown",
         "CentralServer.ApiServer.StatusController+Player.BotPlayer",
         "CentralServer.ApiServer.UserApiServer.SERVER_MESSAGE_FALLBACK",
         "CentralServer.BridgeServer.BridgeMessageSerializer.BridgeMessageTypes",
@@ -39,8 +36,6 @@ public class StaticStateRatchetTest
         "CentralServer.BridgeServer.ServerManager.Instance",
         "CentralServer.CentralServer._app",
         "CentralServer.CentralServer._appRunTask",
-        "CentralServer.LobbyServer.AdminManager.Get()",
-        "CentralServer.LobbyServer.AdminManager._instance",
         "CentralServer.LobbyServer.CustomGames.CustomGameMessages.GameAlreadyLaunched",
         "CentralServer.LobbyServer.CustomGames.CustomGameMessages.GameInvite",
         "CentralServer.LobbyServer.CustomGames.CustomGameMessages.GameNoLongerAvailable",

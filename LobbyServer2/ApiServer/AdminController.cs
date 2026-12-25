@@ -28,24 +28,18 @@ namespace CentralServer.ApiServer
     {
         private static readonly ILog log = LogManager.GetLogger(typeof(AdminController));
 
-        public static event Action<long, PauseQueueModel> OnAdminPauseQueue = delegate { };
-        public static event Action<long, PendingShutdownModel> OnAdminScheduleShutdown = delegate { };
-        public static event Action<long, long> OnAdminClearQueuePenalty = delegate { }; // admin, player
-
         public class PauseQueueModel
         {
             public bool Paused { get; set; }
         }
 
-        public static IResult PauseQueue([FromBody] PauseQueueModel data, ClaimsPrincipal user, CustomGameManager customGames)
+        public static IResult PauseQueue([FromBody] PauseQueueModel data, ClaimsPrincipal user, AdminManager admin)
         {
             if (!ValidateAdmin(user, out IResult error, out long adminAccountId, out string adminHandle))
             {
                 return error;
             }
-            MatchmakingManager.Enabled = !data.Paused;
-            customGames.Enabled = !data.Paused;
-            OnAdminPauseQueue(adminAccountId, data);
+            admin.PauseQueue(adminAccountId, data.Paused);
             return Results.Ok();
         }
 
@@ -55,7 +49,7 @@ namespace CentralServer.ApiServer
             public CentralServer.PendingShutdownType Type { get; set; }
         }
 
-        public static IResult ScheduleShutdown([FromBody] PendingShutdownModel data, ClaimsPrincipal user)
+        public static IResult ScheduleShutdown([FromBody] PendingShutdownModel data, ClaimsPrincipal user, AdminManager admin)
         {
             if (!ValidateAdmin(user, out IResult error, out long adminAccountId, out string adminHandle))
             {
@@ -63,8 +57,7 @@ namespace CentralServer.ApiServer
             }
 
             log.Info($"{adminHandle} updated pending shutdown state: {data.Type}");
-            CentralServer.PendingShutdown = data.Type;
-            OnAdminScheduleShutdown(adminAccountId, data);
+            admin.ScheduleShutdown(adminAccountId, data.Type);
             return Results.Ok();
         }
 
@@ -274,7 +267,7 @@ namespace CentralServer.ApiServer
             public string description { get; set; }
         }
 
-        public static IResult MuteUser([FromBody] PenaltyInfo data, ClaimsPrincipal user)
+        public static IResult MuteUser([FromBody] PenaltyInfo data, ClaimsPrincipal user, AdminManager admin)
         {
             if (!ValidateAdmin(user, out IResult error, out long adminAccountId, out string adminHandle)
                 || !Validate(data, out error, out PersistedAccountData account))
@@ -286,11 +279,11 @@ namespace CentralServer.ApiServer
                 ? $"MUTE {account.Handle} for {TimeSpan.FromMinutes(data.durationMinutes)}"
                 : $"UNMUTE {account.Handle}";
             log.Info($"API {logString} by {adminHandle} ({adminAccountId}): {data.description}");
-            bool success = AdminManager.Get().Mute(data.accountId, TimeSpan.FromMinutes(data.durationMinutes), adminHandle, data.description);
+            bool success = admin.Mute(data.accountId, TimeSpan.FromMinutes(data.durationMinutes), adminHandle, data.description);
             return success ? Results.Ok() : Results.Problem();
         }
 
-        public static IResult BanUser([FromBody] PenaltyInfo data, ClaimsPrincipal user)
+        public static IResult BanUser([FromBody] PenaltyInfo data, ClaimsPrincipal user, AdminManager admin)
         {
             if (!ValidateAdmin(user, out IResult error, out long adminAccountId, out string adminHandle)
                 || !Validate(data, out error, out PersistedAccountData account))
@@ -302,11 +295,11 @@ namespace CentralServer.ApiServer
                 ? $"BAN {account.Handle} for {TimeSpan.FromMinutes(data.durationMinutes)}"
                 : $"UNBAN {account.Handle}";
             log.Info($"API {logString} by {adminHandle} ({adminAccountId}): {data.description}");
-            bool success = AdminManager.Get().Ban(data.accountId, TimeSpan.FromMinutes(data.durationMinutes), adminHandle, data.description);
+            bool success = admin.Ban(data.accountId, TimeSpan.FromMinutes(data.durationMinutes), adminHandle, data.description);
             return success ? Results.Ok() : Results.Problem();
         }
 
-        public static IResult ClearQueuePenalty([FromBody] AccountIdModel data, ClaimsPrincipal user)
+        public static IResult ClearQueuePenalty([FromBody] AccountIdModel data, ClaimsPrincipal user, AdminManager admin)
         {
             if (!ValidateAdmin(user, out IResult error, out long adminAccountId, out string adminHandle))
             {
@@ -318,11 +311,7 @@ namespace CentralServer.ApiServer
                 return Results.NotFound();
             }
             log.Info($"API CLEAR QUEUE PENALTY {account.Handle} by {adminHandle} ({adminAccountId})");
-            bool success = QueuePenaltyManager.ClearQueuePenalties(data.accountId);
-            if (success)
-            {
-                OnAdminClearQueuePenalty(adminAccountId, data.accountId);
-            }
+            bool success = admin.ClearQueuePenalties(adminAccountId, data.accountId);
             return success ? Results.Ok() : Results.Problem();
         }
 
@@ -389,7 +378,7 @@ namespace CentralServer.ApiServer
             return Results.Ok();
         }
 
-        public static IResult SendAdminMessage([FromBody] PenaltyInfo data, ClaimsPrincipal user)
+        public static IResult SendAdminMessage([FromBody] PenaltyInfo data, ClaimsPrincipal user, AdminManager admin)
         {
             if (!ValidateAdmin(user, out IResult error, out long adminAccountId, out string adminHandle))
             {
@@ -397,7 +386,7 @@ namespace CentralServer.ApiServer
             }
             log.Info($"API ADMIN MESSAGE by {adminHandle} ({adminAccountId}) " +
                 $"to {LobbyServerUtils.GetHandle(data.accountId)} ({data.accountId}): {data.description}");
-            bool success = AdminManager.Get().SendAdminMessage(data.accountId, adminAccountId, data.description);
+            bool success = admin.SendAdminMessage(data.accountId, adminAccountId, data.description);
             return success ? Results.Ok() : Results.Problem();
         }
 
@@ -428,7 +417,7 @@ namespace CentralServer.ApiServer
             }
         }
 
-        public static IResult GetAdminMessages(long accountId, ClaimsPrincipal user)
+        public static IResult GetAdminMessages(long accountId, ClaimsPrincipal user, AdminMessageManager adminMessages)
         {
             if (!ValidateAdmin(user, out IResult error, out long adminAccountId, out string adminHandle))
             {
@@ -442,7 +431,7 @@ namespace CentralServer.ApiServer
             }
             return Results.Json(new AdminMessagesResponseModel
                 {
-                    entries = AdminMessageManager.GetAdminMessages(accountId)
+                    entries = adminMessages.GetAdminMessages(accountId)
                         .Select(AdminMessageEntryModel.Of)
                         .ToList()
                 });

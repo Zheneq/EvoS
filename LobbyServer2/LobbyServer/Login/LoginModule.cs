@@ -38,6 +38,7 @@ public class LoginModule : ILobbyModule
     private readonly GameTypeAvailabilityManager _availability;
     private readonly TrustWarManager _trustWar;
     private readonly FriendManager _friends;
+    private readonly AdminMessageManager _adminMessages;
     
     public const string LoginFailed = "Login failed";
 
@@ -47,7 +48,8 @@ public class LoginModule : ILobbyModule
         IGroupRegistry groupRegistry,
         GameTypeAvailabilityManager availability,
         TrustWarManager trustWar,
-        FriendManager friends)
+        FriendManager friends,
+        AdminMessageManager adminMessages)
     {
         _conn = conn;
         _sessionRegistry = sessionRegistry;
@@ -55,6 +57,7 @@ public class LoginModule : ILobbyModule
         _availability = availability;
         _trustWar = trustWar;
         _friends = friends;
+        _adminMessages = adminMessages;
     }
 
     public void Register(IHandlerRegistry registry)
@@ -186,7 +189,7 @@ public class LoginModule : ILobbyModule
 
     private ServerMessageOverrides GetServerMessageOverrides()
     {
-        string adminMessage = AdminMessageManager.PopAdminMessage(_conn.AccountId);
+        string adminMessage = _adminMessages.PopAdminMessage(_conn.AccountId);
         if (adminMessage is not null)
         {
             log.Info($"Sending admin message: {adminMessage}");

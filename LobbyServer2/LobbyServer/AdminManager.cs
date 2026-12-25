@@ -1,60 +1,39 @@
 ﻿using System;
-using System.Threading;
-using System.Threading.Tasks;
-using CentralServer.LobbyServer.Admin;
 using CentralServer.LobbyServer.Chat;
+using CentralServer.LobbyServer.CustomGames;
+using CentralServer.LobbyServer.Matchmaking;
 using CentralServer.LobbyServer.Session;
 using EvoS.Framework.DataAccess;
+using EvoS.Framework.DataAccess.Daos;
 using EvoS.Framework.Network.Static;
 using log4net;
+using PendingShutdownType = CentralServer.CentralServer.PendingShutdownType;
 
 namespace CentralServer.LobbyServer
 {
-    class AdminManager
+    /// <summary>What admins do to players and to the server. Raises an event for each, which Discord listens to.</summary>
+    public class AdminManager(
+        AccountDao accounts,
+        AdminMessageManager messages,
+        ISessionRegistry sessions,
+        IMatchmakingManager matchmaking,
+        CustomGameManager customGames,
+        IQueuePenaltyManager queuePenalties,
+        ILobbyShutdown shutdown,
+        TimeProvider time)
     {
         private static readonly ILog log = LogManager.GetLogger(typeof(AdminManager));
         
         public event Action<long, AdminComponent.AdminActionRecord> OnAdminAction = delegate {};
         public event Action<long, long, string> OnAdminMessage = delegate {};
-        
-        private readonly CancellationTokenSource cancelTokenSource = new CancellationTokenSource();
-        private AccountPenaltyExpiry _penaltyExpiry;
-
-        private static AdminManager _instance;
-
-        public static AdminManager Get()
-        {
-            return _instance ??= new AdminManager();
-        }
-        
-        // The container's instance, from CentralServer.Init
-        public void Start(AccountPenaltyExpiry penaltyExpiry)
-        {
-            _penaltyExpiry = penaltyExpiry;
-            _ = UpdateMutedLoop(cancelTokenSource.Token);
-        }
-
-        private async Task UpdateMutedLoop(CancellationToken cancelToken)
-        {
-            while (true)
-            {
-                if (cancelToken.IsCancellationRequested) return;
-                UpdateMuted();
-                await Task.Delay(300_000, cancelToken);
-            }
-        }
-
-        private void UpdateMuted()
-        {
-            foreach (long accountId in SessionManager.GetOnlinePlayers())
-            {
-                _penaltyExpiry.RefreshMute(accountId);
-            }
-        }
+        // For these three, the admin's account comes first
+        public event Action<long, bool> OnPauseQueue = delegate {};
+        public event Action<long, PendingShutdownType> OnScheduleShutdown = delegate {};
+        public event Action<long, long> OnClearQueuePenalties = delegate {};
 
         public bool Mute(long accountId, TimeSpan duration, string adminUsername, string description)
         {
-            DateTime time = DateTime.UtcNow;
+            DateTime now = time.GetUtcNow().UtcDateTime;
             bool muted = duration.Ticks > 0;
             AdminComponent.AdminActionRecord record = new AdminComponent.AdminActionRecord
             {
@@ -62,12 +41,12 @@ namespace CentralServer.LobbyServer
                 ActionType = muted ? AdminComponent.AdminActionType.Mute : AdminComponent.AdminActionType.Unmute,
                 Duration = duration,
                 Description = description,
-                Time = time,
+                Time = now,
             };
-            PersistedAccountData account = DB.Get().AccountDao.Update(accountId, AccountParts.Admin, acc =>
+            PersistedAccountData account = accounts.Update(accountId, AccountParts.Admin, acc =>
             {
                 acc.AdminComponent.AdminActions.Add(record);
-                acc.AdminComponent.MutedUntil = time + duration;
+                acc.AdminComponent.MutedUntil = now + duration;
                 acc.AdminComponent.Muted = muted;
             });
             if (account == null)
@@ -86,7 +65,7 @@ namespace CentralServer.LobbyServer
 
         public bool Ban(long accountId, TimeSpan duration, string adminUsername, string description)
         {
-            DateTime time = DateTime.UtcNow;
+            DateTime now = time.GetUtcNow().UtcDateTime;
             bool banned = duration.Ticks > 0;
             AdminComponent.AdminActionRecord record = new AdminComponent.AdminActionRecord
             {
@@ -94,12 +73,12 @@ namespace CentralServer.LobbyServer
                 ActionType = banned ? AdminComponent.AdminActionType.Lock : AdminComponent.AdminActionType.Unlock,
                 Duration = duration,
                 Description = description,
-                Time = time,
+                Time = now,
             };
-            PersistedAccountData account = DB.Get().AccountDao.Update(accountId, AccountParts.Admin, acc =>
+            PersistedAccountData account = accounts.Update(accountId, AccountParts.Admin, acc =>
             {
                 acc.AdminComponent.AdminActions.Add(record);
-                acc.AdminComponent.LockedUntil = time + duration;
+                acc.AdminComponent.LockedUntil = now + duration;
                 acc.AdminComponent.Locked = banned;
             });
             if (account == null)
@@ -114,7 +93,7 @@ namespace CentralServer.LobbyServer
             log.Info($"{logString} by {adminUsername}: {description}");
             OnAdminAction(accountId, record);
 
-            IClientConnection conn = SessionManager.GetClientConnection(accountId);
+            IClientConnection conn = sessions.GetClientConnection(accountId);
             if (conn != null)
             {
                 log.Info($"KICK {account.Handle} by {adminUsername}: {description}");
@@ -130,17 +109,40 @@ namespace CentralServer.LobbyServer
 
         public bool SendAdminMessage(long accountId, long adminAccountId, string msg)
         {
-            PersistedAccountData account = DB.Get().AccountDao.GetAccount(accountId);
+            PersistedAccountData account = accounts.GetAccount(accountId);
             if (account == null)
             {
                 log.Error($"Cannot send admin message: account {accountId} not found");
                 return false;
             }
             
-            AdminMessageManager.SendAdminMessage(accountId, adminAccountId, msg);
+            messages.SendAdminMessage(accountId, adminAccountId, msg);
             
             OnAdminMessage(accountId, adminAccountId, msg);
             return true;
+        }
+
+        public void PauseQueue(long adminAccountId, bool paused)
+        {
+            matchmaking.Enabled = !paused;
+            customGames.Enabled = !paused;
+            OnPauseQueue(adminAccountId, paused);
+        }
+
+        public void ScheduleShutdown(long adminAccountId, PendingShutdownType type)
+        {
+            shutdown.Request(type);
+            OnScheduleShutdown(adminAccountId, type);
+        }
+
+        public bool ClearQueuePenalties(long adminAccountId, long accountId)
+        {
+            bool success = queuePenalties.ClearQueuePenalties(accountId);
+            if (success)
+            {
+                OnClearQueuePenalties(adminAccountId, accountId);
+            }
+            return success;
         }
     }
 }

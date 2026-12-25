@@ -4,7 +4,6 @@ using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
-using CentralServer.ApiServer;
 using CentralServer.BridgeServer;
 using CentralServer.LobbyServer.Chat;
 using CentralServer.LobbyServer.Matchmaking;
@@ -52,6 +51,7 @@ namespace CentralServer.LobbyServer.Discord
         private IQueuePenaltyManager queuePenalties;
         private ChatManager chat;
         private CrashReportManager crashReports;
+        private AdminManager admin;
 
         private readonly CancellationTokenSource cancelTokenSource = new();
 
@@ -110,11 +110,13 @@ namespace CentralServer.LobbyServer.Discord
             IQueuePenaltyManager penalties,
             GameServerKeyManager gameServerKeys,
             ChatManager chatManager,
-            CrashReportManager crashReportManager)
+            CrashReportManager crashReportManager,
+            AdminManager adminManager)
         {
             queuePenalties = penalties;
             chat = chatManager;
             crashReports = crashReportManager;
+            admin = adminManager;
             // Does nothing without an admin system report channel, as before
             gameServerKeys.AdminAttentionNeeded += SendAdminLogMessageAsync;
 
@@ -132,16 +134,16 @@ namespace CentralServer.LobbyServer.Discord
 
             if (adminActionLogChannel is not null)
             {
-                AdminManager.Get().OnAdminAction += SendAdminActionAudit;
-                AdminManager.Get().OnAdminMessage += SendAdminMessageAudit;
-                AdminController.OnAdminPauseQueue += SendAdminPauseQueueAudit;
-                AdminController.OnAdminClearQueuePenalty += SendAdminClearQueuePenaltyAudit;
+                admin.OnAdminAction += SendAdminActionAudit;
+                admin.OnAdminMessage += SendAdminMessageAudit;
+                admin.OnPauseQueue += SendAdminPauseQueueAudit;
+                admin.OnClearQueuePenalties += SendAdminClearQueuePenaltyAudit;
                 chat.OnBroadcastMessage += SendBroadcastMessageAudit;
             }
 
             if (adminSystemReportChannel is not null)
             {
-                AdminController.OnAdminScheduleShutdown += SendAdminScheduleShutdownAudit;
+                admin.OnScheduleShutdown += SendAdminScheduleShutdownAudit;
                 queuePenalties.OnPenalty += SendQueuePenaltyAudit;
                 queuePenalties.OnPardon += SendQueuePardonAudit;
             }
@@ -202,16 +204,16 @@ namespace CentralServer.LobbyServer.Discord
 
             if (adminActionLogChannel is not null)
             {
-                AdminManager.Get().OnAdminAction -= SendAdminActionAudit;
-                AdminManager.Get().OnAdminMessage -= SendAdminMessageAudit;
-                AdminController.OnAdminPauseQueue -= SendAdminPauseQueueAudit;
-                AdminController.OnAdminClearQueuePenalty -= SendAdminClearQueuePenaltyAudit;
+                admin.OnAdminAction -= SendAdminActionAudit;
+                admin.OnAdminMessage -= SendAdminMessageAudit;
+                admin.OnPauseQueue -= SendAdminPauseQueueAudit;
+                admin.OnClearQueuePenalties -= SendAdminClearQueuePenaltyAudit;
                 chat.OnBroadcastMessage -= SendBroadcastMessageAudit;
             }
 
             if (adminSystemReportChannel is not null)
             {
-                AdminController.OnAdminScheduleShutdown -= SendAdminScheduleShutdownAudit;
+                admin.OnScheduleShutdown -= SendAdminScheduleShutdownAudit;
                 queuePenalties.OnPenalty -= SendQueuePenaltyAudit;
                 queuePenalties.OnPardon -= SendQueuePardonAudit;
             }
@@ -463,7 +465,7 @@ namespace CentralServer.LobbyServer.Discord
             }
         }
 
-        private async void SendAdminPauseQueueAudit(long adminAccountId, AdminController.PauseQueueModel action)
+        private async void SendAdminPauseQueueAudit(long adminAccountId, bool paused)
         {
             if (adminActionLogChannel == null || !conf.AdminEnableAdminAudit)
             {
@@ -479,7 +481,7 @@ namespace CentralServer.LobbyServer.Discord
                     [
                         new EmbedBuilder
                         {
-                            Title = action.Paused ? "Pause queue" : "Unpause queue",
+                            Title = paused ? "Pause queue" : "Unpause queue",
                             Color = DiscordUtils.GetLogColor(Level.Warn),
                         }.Build()
                     ]);
@@ -552,7 +554,7 @@ namespace CentralServer.LobbyServer.Discord
 
         private async void SendAdminScheduleShutdownAudit(
             long adminAccountId,
-            AdminController.PendingShutdownModel action)
+            CentralServer.PendingShutdownType type)
         {
             if (adminSystemReportChannel == null || !conf.AdminEnableAdminAudit)
             {
@@ -567,7 +569,7 @@ namespace CentralServer.LobbyServer.Discord
                     [
                         new EmbedBuilder
                         {
-                            Title = $"Shutdown: {action.Type}",
+                            Title = $"Shutdown: {type}",
                             Color = DiscordUtils.GetLogColor(Level.Warn),
                         }.Build()
                     ]);

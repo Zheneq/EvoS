@@ -1,42 +1,41 @@
 using System;
 using System.Collections.Generic;
-using EvoS.Framework.DataAccess;
 using EvoS.Framework.DataAccess.Daos;
 
 namespace CentralServer.LobbyServer.Chat;
 
-public static class AdminMessageManager
+/// <summary>Admins' messages to players, shown at their next login.</summary>
+public class AdminMessageManager(AdminMessageDao messages, TimeProvider time)
 {
-    public static string PopAdminMessage(long accountId)
+    public string PopAdminMessage(long accountId)
     {
-        AdminMessageDao dao = DB.Get().AdminMessageDao;
-        AdminMessageDao.AdminMessage msg = dao.FindPending(accountId);
+        AdminMessageDao.AdminMessage msg = messages.FindPending(accountId);
         if (msg is null)
         {
             return null;
         }
 
         msg.viewed = true;
-        msg.viewedAt = DateTime.UtcNow;
-        dao.Save(msg);
+        msg.viewedAt = time.GetUtcNow().UtcDateTime;
+        messages.Save(msg);
         
         return msg.message;
     }
 
-    public static void SendAdminMessage(long accountId, long adminAccountId, string message)
+    public void SendAdminMessage(long accountId, long adminAccountId, string message)
     {
         AdminMessageDao.AdminMessage msg = new AdminMessageDao.AdminMessage
         {
             accountId = accountId,
             adminAccountId = adminAccountId,
             message = message,
-            createdAt = DateTime.UtcNow
+            createdAt = time.GetUtcNow().UtcDateTime
         };
-        DB.Get().AdminMessageDao.Save(msg);
+        messages.Save(msg);
     }
 
-    public static List<AdminMessageDao.AdminMessage> GetAdminMessages(long accountId)
+    public List<AdminMessageDao.AdminMessage> GetAdminMessages(long accountId)
     {
-        return DB.Get().AdminMessageDao.Find(accountId);
+        return messages.Find(accountId);
     }
 }

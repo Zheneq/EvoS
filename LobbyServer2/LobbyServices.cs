@@ -44,6 +44,8 @@ public static class LobbyServices
         services.AddSingleton<IClientNotifier, SessionManagerClientNotifier>();
         services.AddSingleton<FriendManager>();
         services.AddSingleton<CrashReportManager>();
+        services.AddSingleton<AdminMessageManager>();
+        services.AddSingleton<AdminManager>();
         services.AddSingleton<TrustWarManager>();
         services.AddSingleton<StatsApi>();
         services.AddSingleton<IGameReports, GameReports>();
@@ -109,6 +111,7 @@ public static class LobbyServices
     {
         services.AddHostedService<GroupRequestExpiryService>();
         services.AddHostedService<FriendListRefreshService>();
+        services.AddHostedService<MuteExpiryService>();
         services.AddHostedService<MatchmakingService>();
         services.AddHostedService<ServerStatisticsService>();
         services.AddHostedService<WebhookDeliveryService>();

@@ -29,14 +29,6 @@ namespace CentralServer
         private static WebApplication _app;
         private static Task _appRunTask;
 
-        // For AdminController until it is converted (3e); the state is the container's LobbyShutdown's.
-        // None before the app is built.
-        public static PendingShutdownType PendingShutdown
-        {
-            get => _app?.Services.GetRequiredService<ILobbyShutdown>().Pending ?? PendingShutdownType.None;
-            set => _app?.Services.GetRequiredService<ILobbyShutdown>().Request(value);
-        }
-
         // Returns the lobby's container, for the directory server
         public static async Task<IServiceProvider> Init(string[] args, Action stopDirectoryServer)
         {
@@ -76,8 +68,8 @@ namespace CentralServer
                 _app.Services.GetRequiredService<IQueuePenaltyManager>(),
                 _app.Services.GetRequiredService<GameServerKeyManager>(),
                 _app.Services.GetRequiredService<ChatManager>(),
-                _app.Services.GetRequiredService<CrashReportManager>());
-            AdminManager.Get().Start(_app.Services.GetRequiredService<AccountPenaltyExpiry>());
+                _app.Services.GetRequiredService<CrashReportManager>(),
+                _app.Services.GetRequiredService<AdminManager>());
 
             _appRunTask = _app.RunAsync($"http://0.0.0.0:{port}");
             log.Info($"Started lobby server on port {port}");

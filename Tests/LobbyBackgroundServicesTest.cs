@@ -1,5 +1,6 @@
 using CentralServer;
 using CentralServer.ApiServer;
+using CentralServer.LobbyServer.Admin;
 using CentralServer.LobbyServer.Chat;
 using CentralServer.LobbyServer.Friend;
 using CentralServer.LobbyServer.Group;
@@ -58,6 +59,29 @@ public class LobbyBackgroundServicesTest(ITestOutputHelper output) : EvosTest(ou
         await service.RunOnceAsync();
 
         Assert.Equal([players[1]], notifier.FriendListRefreshes);
+    }
+
+    [Fact]
+    public async Task MuteExpiryService_LiftsTheMutesThatRanOut()
+    {
+        AccountDao accounts = DB.CreateInMemory().AccountDao;
+        FakeSessionRegistry sessions = new();
+        long[] players = TestIds.Next(2);
+        foreach ((long accountId, int minutes) in players.Zip([-1, 1]))
+        {
+            PersistedAccountData account = TestAccountHelper.MakeAccount(accountId, $"muted{accountId}", 1500, 0, "elo");
+            account.AdminComponent = new AdminComponent
+            {
+                Muted = true,
+                MutedUntil = _time.GetUtcNow().UtcDateTime.AddMinutes(minutes),
+            };
+            accounts.CreateAccount(account);
+            sessions.StartSession(accountId);
+        }
+
+        await new MuteExpiryService(sessions, new AccountPenaltyExpiry(accounts, _time), _time).RunOnceAsync();
+
+        Assert.Equal([false, true], players.Select(id => accounts.GetAccount(id).AdminComponent.Muted));
     }
 
     [Fact]

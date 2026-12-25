@@ -75,6 +75,8 @@ public sealed class TestLobby
     /// <summary>Of this lobby only; what the clients report is stored in the global DB.</summary>
     public CrashReportManager CrashReports { get; }
 
+    public AdminMessageManager AdminMessages { get; } = new(DB.Get().AdminMessageDao, TimeProvider.System);
+
     /// <summary>The chat and its bots, of this lobby only.</summary>
     public ChatManager Chat { get; }
 
@@ -127,7 +129,7 @@ public sealed class TestLobby
         return conn;
     }
 
-    public LoginModule LoginModule(IClientConnection conn) => new(conn, Sessions, Groups, Availability, TrustWar, Friends);
+    public LoginModule LoginModule(IClientConnection conn) => new(conn, Sessions, Groups, Availability, TrustWar, Friends, AdminMessages);
     public ChatModule ChatModule(IClientConnection conn) => new(conn, Chat);
     /// <summary>Over the global DB's accounts unless the test passes its own.</summary>
     public StoreModule StoreModule(IClientConnection conn, AccountDao? accounts = null) => new(conn, accounts ?? Accounts);
@@ -167,7 +169,7 @@ public sealed class TestLobby
     }
 
     public LobbyServerProtocol Protocol() =>
-        new(Sessions, Groups, Games, CustomGames, Matchmaking, Penalties, Notifier, Availability, SubTypes, TrustWar, Chat, Friends, CrashReports, Accounts);
+        new(Sessions, Groups, Games, CustomGames, Matchmaking, Penalties, Notifier, Availability, SubTypes, TrustWar, Chat, Friends, CrashReports, AdminMessages, Accounts);
 
     /// <summary>
     /// A protocol over a test's own registries, with custom games, blocks and accounts (empty) that only it sees.
@@ -197,6 +199,7 @@ public sealed class TestLobby
             new ChatManager(sessions, groups, notifier, db.AccountDao, db.ChatHistoryDao, TimeProvider.System),
             new FriendManager(db.AccountDao, sessions, notifier),
             CrashReportsOver(sessions, notifier, db),
+            new AdminMessageManager(db.AdminMessageDao, TimeProvider.System),
             db.AccountDao);
     }
 
