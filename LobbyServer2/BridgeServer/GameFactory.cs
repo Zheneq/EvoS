@@ -4,7 +4,6 @@ using CentralServer.LobbyServer.CustomGames;
 using CentralServer.LobbyServer.Gamemode;
 using CentralServer.LobbyServer.Matchmaking;
 using CentralServer.LobbyServer.Session;
-using EvoS.Framework.Constants.Enums;
 using EvoS.Framework.DataAccess.Daos;
 using EvoS.Framework.Network.Static;
 using log4net;

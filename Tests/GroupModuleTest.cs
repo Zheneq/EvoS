@@ -6,7 +6,6 @@ using EvoS.Framework.Constants.Enums;
 using EvoS.Framework.DataAccess;
 using EvoS.Framework.DataAccess.Daos;
 using EvoS.Framework.Network.NetworkMessages;
-using EvoS.Framework.Network.Static;
 using EvoS.Framework.Network.WebSocket;
 using Moq;
 using Tests.Lib;
