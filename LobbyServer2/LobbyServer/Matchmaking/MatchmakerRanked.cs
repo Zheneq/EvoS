@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using CentralServer.LobbyServer.Character;
+using EvoS.Framework.DataAccess;
 using EvoS.Framework.DataAccess.Daos;
 using EvoS.Framework.Network.Static;
 using log4net;
@@ -73,7 +74,12 @@ public class MatchmakerRanked : MatchmakerBase
 
         foreach (QueuePlayerData data in players)
         {
-            Elo.InitElo(data.AccountId, data.EloKey, data.BaseEloKey, _accountDao.GetAccount, _accountDao.UpdateExperienceComponent);
+            Elo.InitElo(
+                data.AccountId,
+                data.EloKey,
+                data.BaseEloKey,
+                _accountDao.GetAccount,
+                (accountId, change) => _accountDao.Update(accountId, AccountParts.Experience, change));
         }
     }
 

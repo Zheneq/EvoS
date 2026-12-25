@@ -4,6 +4,7 @@ using CentralServer.LobbyServer.Group;
 using CentralServer.LobbyServer.Matchmaking;
 using CentralServer.LobbyServer.Session;
 using EvoS.Framework.Constants.Enums;
+using EvoS.Framework.DataAccess;
 using EvoS.Framework.DataAccess.Daos;
 using EvoS.Framework.GameData;
 using EvoS.Framework.Network.NetworkMessages;
@@ -119,34 +120,43 @@ public class CharacterModule : ILobbyModule
         // persisting changes
         if (account is not null && account.AccountId == _conn.AccountId)
         {
-            if (updateSelectedCharacter && update.CharacterType.HasValue)
-            {
-                account.AccountComponent.LastCharacter = update.CharacterType.Value;
-                _accounts.UpdateLastCharacter(account);
-            }
+            _accounts.TryUpdate(
+                _conn.AccountId,
+                AccountParts.Account,
+                acc =>
+                {
+                    bool changed = false;
+                    if (updateSelectedCharacter && update.CharacterType.HasValue)
+                    {
+                        acc.AccountComponent.LastCharacter = update.CharacterType.Value;
+                        changed = true;
+                    }
 
-            if (characterDataUpdate)
-            {
-                account.CharacterData[characterType].CharacterComponent = characterComponent;
-                _accounts.UpdateCharacterComponent(account, characterType);
-            }
+                    if (characterDataUpdate)
+                    {
+                        acc.CharacterData[characterType].CharacterComponent = characterComponent;
+                        changed = true;
+                    }
+
+                    // Unselect a dublicated remotecharacter to none if we pick it ourself
+                    // This always runs not sure i can catch the difrence between Coop/PvP and Custom
+                    // And Deathmatch vs ControlAllBots
+                    // Before we send PlayerAccountDataUpdateNotification
+                    int index = acc.AccountComponent.LastRemoteCharacters.IndexOf(characterType);
+                    if (index != -1)
+                    {
+                        acc.AccountComponent.LastRemoteCharacters[index] = CharacterType.None;
+                        changed = true;
+                    }
+                    return changed;
+                },
+                out account,
+                characterDataUpdate ? characterType : null);
 
             if (_groupRegistry.GetPlayerGroup(_conn.AccountId).IsSolo() && request.GameType != null && request.GameType.HasValue)
             {
                 // Applies only if they still lead their group: they may have joined one since
                 _matchmaking.SetGameType(request.GameType.Value);
-            }
-
-            // Unselect a dublicated remotecharacter to none if we pick it ourself
-            // This always runs not sure i can catch the difrence between Coop/PvP and Custom
-            // And Deathmatch vs ControlAllBots
-            // Before we send PlayerAccountDataUpdateNotification
-            int index = account.AccountComponent.LastRemoteCharacters.IndexOf(characterType);
-
-            if (index != -1)
-            {
-                account.AccountComponent.LastRemoteCharacters[index] = CharacterType.None;
-                _accounts.UpdateAccountComponent(account);
             }
 
             // without this client instantly resets character type back to what it was
@@ -239,17 +249,29 @@ public class CharacterModule : ILobbyModule
             return;
         }
 
-        PersistedAccountData account = _accounts.GetAccount(_conn.AccountId);
         int maxSlots = 3;
         int[] slots = request.RemoteSlotIndexes;
         CharacterType[] characterTypes = request.Characters;
         int totalSlots = Math.Min(slots.Length, characterTypes.Length);
 
-        bool updated = UpdateCharacterSlots(account, slots, characterTypes, totalSlots, maxSlots);
+        int notAllowed = 0;
+        bool updated = _accounts.TryUpdate(
+            _conn.AccountId,
+            AccountParts.Account,
+            acc => UpdateCharacterSlots(acc, slots, characterTypes, totalSlots, maxSlots, out notAllowed),
+            out PersistedAccountData account);
+
+        for (int i = 0; i < notAllowed; i++)
+        {
+            _conn.Send(new ChatNotification
+            {
+                ConsoleMessageType = ConsoleMessageType.SystemMessage,
+                Text = "This character is not allowed (for draft purposes only)"
+            });
+        }
 
         if (updated)
         {
-            _accounts.UpdateAccount(account);
             response.Success = true;
             PlayerAccountDataUpdateNotification updateNotification = new PlayerAccountDataUpdateNotification(account);
             _conn.Send(updateNotification);
@@ -258,8 +280,16 @@ public class CharacterModule : ILobbyModule
         _conn.Send(response);
     }
 
-    private bool UpdateCharacterSlots(PersistedAccountData account, int[] slots, CharacterType[] characterTypes, int totalSlots, int maxSlots)
+    // notAllowed: how many of the characters cannot be selected, which the player is told
+    private bool UpdateCharacterSlots(
+        PersistedAccountData account,
+        int[] slots,
+        CharacterType[] characterTypes,
+        int totalSlots,
+        int maxSlots,
+        out int notAllowed)
     {
+        notAllowed = 0;
         bool updated = false;
 
         for (int i = 0; i < totalSlots; i++)
@@ -279,11 +309,7 @@ public class CharacterModule : ILobbyModule
                 || newCharacter == CharacterType.TestFreelancer1
                 || newCharacter == CharacterType.TestFreelancer2)
             {
-                _conn.Send(new ChatNotification
-                {
-                    ConsoleMessageType = ConsoleMessageType.SystemMessage,
-                    Text = "This character is not allowed (for draft purposes only)"
-                });
+                notAllowed++;
                 continue;
             }
 

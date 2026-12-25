@@ -12,6 +12,7 @@ using CentralServer.LobbyServer.Session;
 using CentralServer.LobbyServer.Utils;
 using EvoS.Framework;
 using EvoS.Framework.Constants.Enums;
+using EvoS.Framework.DataAccess;
 using EvoS.Framework.DataAccess.Daos;
 using EvoS.Framework.Misc;
 using EvoS.Framework.Network.NetworkMessages;
@@ -682,9 +683,8 @@ namespace CentralServer.LobbyServer.Matchmaking
                 players,
                 (subTypes ?? Snapshot).GetConf(gameSubType.LocalizedName),
                 UtcNow,
-                _accounts.GetAccount,
                 _matchHistory.FindBySubType,
-                _accounts.UpdateExperienceComponent);
+                (accountId, change) => _accounts.Update(accountId, AccountParts.Experience, change));
         }
 
         private void UpdateQueueInfo()

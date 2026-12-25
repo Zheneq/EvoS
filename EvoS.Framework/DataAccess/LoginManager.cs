@@ -603,14 +603,12 @@ namespace EvoS.DirectoryServer.Account
 
         public static void RevokeActiveTickets(long accountId)
         {
-            PersistedAccountData account = DB.Get().AccountDao.GetAccount(accountId);
+            PersistedAccountData account = DB.Get().AccountDao.Update(
+                accountId, AccountParts.ApiKey, acc => acc.ApiKey = GenerateApiKey());
             if (account is null)
             {
                 throw new ArgumentException(UserNotFound);
             }
-
-            account.ApiKey = GenerateApiKey();
-            DB.Get().AccountDao.UpdateAccount(account);
         }
 
         public static bool IsValidUsername(string username)

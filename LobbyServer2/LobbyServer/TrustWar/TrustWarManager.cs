@@ -98,20 +98,17 @@ namespace CentralServer.LobbyServer.TrustWar
 
                         trustWar.Points[factionId] += trustWarPoints;
 
-                        int xp = GetTotalXPByFactionID(account, factionId);
-
-                        account.AccountComponent.FactionCompetitionData[0].Factions[factionId].TotalXP = xp + trustWarPoints;
+                        account = DB.Get().AccountDao.Update(player.AccountId, AccountParts.Account, acc =>
+                            acc.AccountComponent.FactionCompetitionData[0].Factions[factionId].TotalXP += trustWarPoints);
 
                         notificationsToSend.Add(new PlayerFactionContributionChangeNotification()
                         {
                             CompetitionId = 1,
                             FactionId = factionId,
                             AmountChanged = trustWarPoints,
-                            TotalXP = xp + trustWarPoints,
+                            TotalXP = GetTotalXPByFactionID(account, factionId),
                             AccountID = account.AccountId,
                         });
-
-                        DB.Get().AccountDao.UpdateAccountComponent(account);
                     }
                 }
 

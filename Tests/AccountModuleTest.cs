@@ -213,28 +213,30 @@ public class AccountModuleTest : EvosTest
     {
         PersistedAccountData account = MakeAccount(TestIds.Next());
         account.AccountComponent.SetIsDev(true);
-        var accounts = new ComponentSavesDao(account);
+        CopyingAccountStore store = new();
+        store.CreateAccount(account);
 
-        CapturingRegistry registry = MakeRegistry(accounts, account.AccountId, out RecordingClientConnection conn);
+        CapturingRegistry registry = MakeRegistry(new AccountDaoCached(store), account.AccountId, out RecordingClientConnection conn);
         registry.Dispatch(new SetDevTagRequest { active = true, RequestId = 6 });
 
         Assert.True(Assert.IsType<SetDevTagResponse>(Assert.Single(conn.Sent)).Success);
-        Assert.True(accounts.SavedAccountComponent.DisplayDevTag);
+        Assert.True(store.GetAccount(account.AccountId)!.AccountComponent.DisplayDevTag);
     }
 
     [Fact]
     public void CustomKeyBinds_Saved()
     {
         PersistedAccountData account = MakeAccount(TestIds.Next());
-        var accounts = new ComponentSavesDao(account);
+        CopyingAccountStore store = new();
+        store.CreateAccount(account);
 
-        CapturingRegistry registry = MakeRegistry(accounts, account.AccountId, out _);
+        CapturingRegistry registry = MakeRegistry(new AccountDaoCached(store), account.AccountId, out _);
         registry.Dispatch(new CustomKeyBindNotification
         {
             CustomKeyBinds = new Dictionary<int, KeyCodeData> { { 3, new KeyCodeData { m_primary = 42 } } }
         });
 
-        Assert.Equal(42, accounts.SavedAccountComponent.KeyCodeMapping[3].m_primary);
+        Assert.Equal(42, store.GetAccount(account.AccountId)!.AccountComponent.KeyCodeMapping[3].m_primary);
     }
 
     // --- 6. LoadingScreenToggleRequest ---

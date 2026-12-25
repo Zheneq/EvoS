@@ -2,6 +2,7 @@ using System;
 using EvoS.DirectoryServer;
 using EvoS.DirectoryServer.Account;
 using EvoS.Framework;
+using EvoS.Framework.DataAccess;
 using EvoS.Framework.Network.Static;
 using log4net;
 using Microsoft.AspNetCore.Builder;
@@ -25,8 +26,8 @@ public class AdminApiServer : ApiServer
             try
             {
                 long accountId = LoginManager.Register("admin", "admin", ignoreConditions: true);
-                PersistedAccountData account = LoginManager.CreateAccount(accountId, "admin");
-                account.AccountComponent.SetIsDev(true);
+                LoginManager.CreateAccount(accountId, "admin");
+                DB.Get().AccountDao.Update(accountId, AccountParts.Account, account => account.AccountComponent.SetIsDev(true));
                 log.Info("Created a debug admin account");
             }
             catch (Exception e)

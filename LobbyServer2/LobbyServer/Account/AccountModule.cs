@@ -59,9 +59,8 @@ public class AccountModule : ILobbyModule
 
     private void HandleCustomKeyBindNotification(CustomKeyBindNotification notification)
     {
-        PersistedAccountData account = _accounts.GetAccount(_conn.AccountId);
-        account.AccountComponent.KeyCodeMapping = notification.CustomKeyBinds;
-        _accounts.UpdateAccountComponent(account);
+        _accounts.Update(_conn.AccountId, AccountParts.Account, account =>
+            account.AccountComponent.KeyCodeMapping = notification.CustomKeyBinds);
     }
 
     private void HandleSetDevTagRequest(SetDevTagRequest request)
@@ -73,8 +72,8 @@ public class AccountModule : ILobbyModule
         }
         if (account.AccountComponent.IsDev())
         {
-            account.AccountComponent.DisplayDevTag = request.active;
-            _accounts.UpdateAccountComponent(account);
+            _accounts.Update(_conn.AccountId, AccountParts.Account, acc =>
+                acc.AccountComponent.DisplayDevTag = request.active);
             _conn.Send(new SetDevTagResponse()
             {
                 Success = true,
@@ -92,10 +91,9 @@ public class AccountModule : ILobbyModule
     //Allows to get rid of the flashy New tag next to store for existing users
     private void HandleUpdateUIStateRequest(UpdateUIStateRequest request)
     {
-        PersistedAccountData account = _accounts.GetAccount(_conn.AccountId);
         log.Info($"Player {_conn.AccountId} requested UIState {request.UIState} {request.StateValue}");
-        account.AccountComponent.UIStates[request.UIState] = request.StateValue;
-        _accounts.UpdateAccountComponent(account);
+        _accounts.Update(_conn.AccountId, AccountParts.Account, account =>
+            account.AccountComponent.UIStates[request.UIState] = request.StateValue);
     }
 
     private void HandleSetRegionRequest(SetRegionRequest request)
@@ -104,12 +102,22 @@ public class AccountModule : ILobbyModule
 
     private void HandleLoadingScreenToggleRequest(LoadingScreenToggleRequest request)
     {
-        PersistedAccountData account = _accounts.GetAccount(_conn.AccountId);
-        Dictionary<int, bool> bgs = account.AccountComponent.UnlockedLoadingScreenBackgroundIdsToActivatedState;
-        if (bgs.ContainsKey(request.LoadingScreenId))
+        bool toggled = _accounts.TryUpdate(
+            _conn.AccountId,
+            AccountParts.Account,
+            account =>
+            {
+                Dictionary<int, bool> bgs = account.AccountComponent.UnlockedLoadingScreenBackgroundIdsToActivatedState;
+                if (!bgs.ContainsKey(request.LoadingScreenId))
+                {
+                    return false;
+                }
+                bgs[request.LoadingScreenId] = request.NewState;
+                return true;
+            },
+            out _);
+        if (toggled)
         {
-            bgs[request.LoadingScreenId] = request.NewState;
-            _accounts.UpdateAccountComponent(account);
             _conn.Send(new LoadingScreenToggleResponse
             {
                 LoadingScreenId = request.LoadingScreenId,
@@ -187,20 +195,18 @@ public class AccountModule : ILobbyModule
 
     private void HandleSelectBannerRequest(SelectBannerRequest request)
     {
-        PersistedAccountData account = _accounts.GetAccount(_conn.AccountId);
-
-        //  Modify the correct type of banner
-        if (InventoryManager.BannerIsForeground(request.BannerID))
+        PersistedAccountData account = _accounts.Update(_conn.AccountId, AccountParts.Account, acc =>
         {
-            account.AccountComponent.SelectedForegroundBannerID = request.BannerID;
-        }
-        else
-        {
-            account.AccountComponent.SelectedBackgroundBannerID = request.BannerID;
-        }
-
-        // Update the account
-        _accounts.UpdateAccountComponent(account);
+            //  Modify the correct type of banner
+            if (InventoryManager.BannerIsForeground(request.BannerID))
+            {
+                acc.AccountComponent.SelectedForegroundBannerID = request.BannerID;
+            }
+            else
+            {
+                acc.AccountComponent.SelectedBackgroundBannerID = request.BannerID;
+            }
+        });
 
         _conn.OnAccountVisualsUpdated();
 
@@ -215,13 +221,21 @@ public class AccountModule : ILobbyModule
 
     private void HandleSelectTitleRequest(SelectTitleRequest request)
     {
-        PersistedAccountData account = _accounts.GetAccount(_conn.AccountId);
-
-        if (account.AccountComponent.UnlockedTitleIDs.Contains(request.TitleID) || request.TitleID == -1)
+        bool selected = _accounts.TryUpdate(
+            _conn.AccountId,
+            AccountParts.Account,
+            acc =>
+            {
+                if (!acc.AccountComponent.UnlockedTitleIDs.Contains(request.TitleID) && request.TitleID != -1)
+                {
+                    return false;
+                }
+                acc.AccountComponent.SelectedTitleID = request.TitleID;
+                return true;
+            },
+            out PersistedAccountData account);
+        if (selected)
         {
-            account.AccountComponent.SelectedTitleID = request.TitleID;
-            _accounts.UpdateAccountComponent(account);
-
             _conn.OnAccountVisualsUpdated();
         }
 
@@ -234,9 +248,20 @@ public class AccountModule : ILobbyModule
 
     private void HandleSelectRibbonRequest(SelectRibbonRequest request)
     {
-        PersistedAccountData account = _accounts.GetAccount(_conn.AccountId);
-
-        if (account == null || !(account.AccountComponent.UnlockedRibbonIDs.Contains(request.RibbonID) || request.RibbonID == -1))
+        bool selected = _accounts.TryUpdate(
+            _conn.AccountId,
+            AccountParts.Account,
+            account =>
+            {
+                if (!account.AccountComponent.UnlockedRibbonIDs.Contains(request.RibbonID) && request.RibbonID != -1)
+                {
+                    return false;
+                }
+                account.AccountComponent.SelectedRibbonID = request.RibbonID;
+                return true;
+            },
+            out _);
+        if (!selected)
         {
             _conn.Send(new SelectRibbonResponse()
             {
@@ -245,9 +270,6 @@ public class AccountModule : ILobbyModule
             });
             return;
         }
-
-        account.AccountComponent.SelectedRibbonID = request.RibbonID;
-        _accounts.UpdateAccountComponent(account);
 
         _conn.OnAccountVisualsUpdated();
 

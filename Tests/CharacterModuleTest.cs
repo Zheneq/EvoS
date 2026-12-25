@@ -4,6 +4,7 @@ using CentralServer.LobbyServer.Matchmaking;
 using CentralServer.LobbyServer.Session;
 using EvoS.Framework.Constants.Enums;
 using EvoS.Framework.DataAccess;
+using EvoS.Framework.DataAccess.Daos;
 using EvoS.Framework.Network.NetworkMessages;
 using EvoS.Framework.Network.Static;
 using EvoS.Framework.Network.WebSocket;
@@ -136,10 +137,11 @@ public class CharacterModuleTest : EvosTest
         long accountId = TestIds.Next();
         PersistedAccountData account = MakeAccount(accountId);
         account.AccountComponent.LastRemoteCharacters = [CharacterType.BattleMonk, CharacterType.Archer];
-        var accounts = new ComponentSavesDao(account);
+        CopyingAccountStore store = new();
+        store.CreateAccount(account);
         _lobby.Groups.CreateGroup(accountId);
         var registry = new CapturingRegistry();
-        _lobby.CharacterModule(_lobby.Connect(accountId), accounts: accounts).Register(registry);
+        _lobby.CharacterModule(_lobby.Connect(accountId), accounts: new AccountDaoCached(store)).Register(registry);
 
         registry.Dispatch(new PlayerInfoUpdateRequest
         {
@@ -148,7 +150,7 @@ public class CharacterModuleTest : EvosTest
 
         Assert.Equal(
             [CharacterType.BattleMonk, CharacterType.None],
-            accounts.SavedAccountComponent.LastRemoteCharacters);
+            store.GetAccount(accountId)!.AccountComponent.LastRemoteCharacters);
     }
 
     // Case 4: HandlePlayerInfoUpdateRequest selecting a character (update with CharacterType

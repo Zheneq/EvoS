@@ -216,13 +216,10 @@ public class EloTest(ITestOutputHelper output) : EvosTest(output)
             [MakeMatchPlayerData(p1), MakeMatchPlayerData(p2)],
             DefaultConf(),
             DateTime.UtcNow,
-            _ => null,
             _ => [],
-            Updater);
+            Changer(_ => null, _ => updaterCallCount++));
 
         Assert.Equal(0, updaterCallCount);
-        return;
-        void Updater(PersistedAccountData _) => updaterCallCount++;
     }
 
     // --- confidence update logic ---
@@ -241,13 +238,14 @@ public class EloTest(ITestOutputHelper output) : EvosTest(output)
             [MakeMatchPlayerData(p1), MakeMatchPlayerData(p2)],
             DefaultConf(),
             DateTime.UtcNow,
-            id => id == p1.AccountId ? p1 : p2,
             _ => [],
-            account =>
-            {
-                account.ExperienceComponent.EloValues.GetElo(EloKey, out float elo, out int confidence);
-                saved.Add((account.AccountId, elo, confidence));
-            });
+            Changer(
+                id => id == p1.AccountId ? p1 : p2,
+                account =>
+                {
+                    account.ExperienceComponent.EloValues.GetElo(EloKey, out float elo, out int confidence);
+                    saved.Add((account.AccountId, elo, confidence));
+                }));
 
         // The new confidence, saved before the elo changes
         Assert.Equal(new[] { (p1.AccountId, 1500f, 0), (p2.AccountId, 1500f, 0) }, saved.Take(2));
@@ -268,9 +266,8 @@ public class EloTest(ITestOutputHelper output) : EvosTest(output)
             [MakeMatchPlayerData(p1), MakeMatchPlayerData(p2)],
             DefaultConf(),
             DateTime.UtcNow,
-            id => id == p1.AccountId ? p1 : p2,
             _ => [],
-            _ => { });
+            Changer(id => id == p1.AccountId ? p1 : p2));
 
         p1.ExperienceComponent.EloValues.GetElo(EloKey, out _, out int cf);
         Assert.Equal(0, cf);
@@ -294,9 +291,8 @@ public class EloTest(ITestOutputHelper output) : EvosTest(output)
             [MakeMatchPlayerData(p1), MakeMatchPlayerData(p2)],
             DefaultConf(),
             now,
-            id => id == p1.AccountId ? p1 : p2,
             _ => history,
-            _ => { });
+            Changer(id => id == p1.AccountId ? p1 : p2));
 
         p1.ExperienceComponent.EloValues.GetElo(EloKey, out _, out int cf);
         Assert.Equal(1, cf);
@@ -326,9 +322,8 @@ public class EloTest(ITestOutputHelper output) : EvosTest(output)
             [MakeMatchPlayerData(p1), MakeMatchPlayerData(p2)],
             new MatchmakingConfiguration(),
             now,
-            id => id == p1.AccountId ? p1 : p2,
             _ => history,
-            _ => { });
+            Changer(id => id == p1.AccountId ? p1 : p2));
 
         p1.ExperienceComponent.EloValues.GetElo(EloKey, out _, out int cf);
         Assert.Equal(0, cf);
@@ -355,9 +350,8 @@ public class EloTest(ITestOutputHelper output) : EvosTest(output)
             [MakeMatchPlayerData(p1), MakeMatchPlayerData(p2)],
             DefaultConf(),
             now,
-            id => id == p1.AccountId ? p1 : p2,
             _ => history,
-            _ => { });
+            Changer(id => id == p1.AccountId ? p1 : p2));
 
         p1.ExperienceComponent.EloValues.GetElo(EloKey, out _, out int cf);
         Assert.Equal(0, cf);
@@ -382,9 +376,8 @@ public class EloTest(ITestOutputHelper output) : EvosTest(output)
             [MakeMatchPlayerData(p1), MakeMatchPlayerData(p2)],
             DefaultConf(),
             now,
-            id => id == p1.AccountId ? p1 : p2,
             _ => history,
-            _ => { });
+            Changer(id => id == p1.AccountId ? p1 : p2));
 
         p1.ExperienceComponent.EloValues.GetElo(EloKey, out _, out int cf);
         Assert.Equal(0, cf);
@@ -407,9 +400,8 @@ public class EloTest(ITestOutputHelper output) : EvosTest(output)
             [MakeMatchPlayerData(p1), MakeMatchPlayerData(p2)],
             DefaultConf(),
             now,
-            id => id == p1.AccountId ? p1 : p2,
             query => [MakeMatch(GameType.PvP, now - (query.AccountId == p1.AccountId ? TimeSpan.FromDays(200) : TimeSpan.FromHours(1)))],
-            _ => { });
+            Changer(id => id == p1.AccountId ? p1 : p2));
 
         p1.ExperienceComponent.EloValues.GetElo(EloKey, out float elo, out int cf);
         Assert.Equal(0, cf);
@@ -451,9 +443,8 @@ public class EloTest(ITestOutputHelper output) : EvosTest(output)
             [MakeMatchPlayerData(p1), MakeMatchPlayerData(p2)],
             DefaultConf(),
             now,
-            id => id == p1.AccountId ? p1 : p2,
             history,
-            _ => { });
+            Changer(id => id == p1.AccountId ? p1 : p2));
 
         p1.ExperienceComponent.EloValues.GetElo(EloKey, out _, out int cf);
         Assert.Equal(0, cf);
@@ -476,9 +467,8 @@ public class EloTest(ITestOutputHelper output) : EvosTest(output)
             [MakeMatchPlayerData(p1), MakeMatchPlayerData(p2)],
             DefaultConf(),
             now,
-            id => id == p1.AccountId ? p1 : p2,
             history,
-            _ => { });
+            Changer(id => id == p1.AccountId ? p1 : p2));
 
         p1.ExperienceComponent.EloValues.GetElo(EloKey, out _, out int cf);
         Assert.Equal(0, cf);
@@ -501,9 +491,8 @@ public class EloTest(ITestOutputHelper output) : EvosTest(output)
             [MakeMatchPlayerDataWithChars(p1, 3, AsymmetricSubTypeIndex), MakeMatchPlayerData(p2)],
             DefaultConf(),
             now,
-            id => id == p1.AccountId ? p1 : p2,
             history,
-            _ => { });
+            Changer(id => id == p1.AccountId ? p1 : p2));
 
         p1.ExperienceComponent.EloValues.GetElo(EloKey, out _, out int cf);
         Assert.Equal(1, cf);
@@ -557,9 +546,8 @@ public class EloTest(ITestOutputHelper output) : EvosTest(output)
             [MakeMatchPlayerDataWithChars(multiCharPlayer, 2), MakeMatchPlayerData(opponent)],
             DefaultConf(),
             now,
-            id => allPlayers[id],
             _ => stableHistory,
-            _ => { });
+            Changer(id => allPlayers[id]));
 
         multiCharPlayer.ExperienceComponent.EloValues.GetElo(EloKey, out float after, out _);
         Assert.Equal(64f, after - before, precision: 3);
@@ -589,10 +577,9 @@ public class EloTest(ITestOutputHelper output) : EvosTest(output)
             [MakeMatchPlayerDataWithChars(multiCharPlayer, 3), ..others.Select(MakeMatchPlayerData)],
             DefaultConf(),
             now,
-            id => allPlayers.Single(p => p.AccountId == id),
             // A recent match in each player's role, so that no confidence changes
             _ => [MakeMatch(GameType.PvP, now - TimeSpan.FromHours(1))],
-            _ => { });
+            Changer(id => allPlayers.Single(p => p.AccountId == id)));
 
         Assert.All(others.Skip(1), p => Assert.Equal(-22f, GetElo(p) - before[p.AccountId], precision: 3));
         // A's 4 characters share 4 * 22, by factor: 3 * 1.0 / 0.875 and 0.5 / 0.875 of 22
@@ -625,13 +612,12 @@ public class EloTest(ITestOutputHelper output) : EvosTest(output)
             [MakeMatchPlayerDataWithChars(multiCharPlayer, 2, AsymmetricSubTypeIndex), MakeMatchPlayerData(opponent)],
             DefaultConf(),
             now,
-            id => allPlayers[id],
             query =>
             {
                 queries.Add(query);
                 return [];
             },
-            _ => { });
+            Changer(id => allPlayers[id]));
 
         DateTime since = now - TimeSpan.FromDays(181);
         Assert.Equal(
@@ -661,13 +647,12 @@ public class EloTest(ITestOutputHelper output) : EvosTest(output)
             [MakeMatchPlayerData(p1), MakeMatchPlayerData(p2)],
             conf,
             now,
-            id => id == p1.AccountId ? p1 : p2,
             query =>
             {
                 since.Add(query.Since);
                 return [MakeMatch(GameType.PvP, now - TimeSpan.FromDays(300))];
             },
-            _ => { });
+            Changer(id => id == p1.AccountId ? p1 : p2));
 
         Assert.All(since, s => Assert.Equal(now - TimeSpan.FromDays(401), s));
         p1.ExperienceComponent.EloValues.GetElo(EloKey, out _, out int cf);
@@ -698,13 +683,12 @@ public class EloTest(ITestOutputHelper output) : EvosTest(output)
             [MakeMatchPlayerData(p1), MakeMatchPlayerData(p2)],
             conf,
             now,
-            id => id == p1.AccountId ? p1 : p2,
             query =>
             {
                 since.Add(query.Since);
                 return [MakeMatch(GameType.PvP, now - TimeSpan.FromDays(1000))];
             },
-            _ => { });
+            Changer(id => id == p1.AccountId ? p1 : p2));
 
         Assert.Equal([DateTime.MinValue, DateTime.MinValue], since);
         p1.ExperienceComponent.EloValues.GetElo(EloKey, out float elo, out int cf);
@@ -719,7 +703,7 @@ public class EloTest(ITestOutputHelper output) : EvosTest(output)
     {
         var account = MakePlayer(1, "P1", 1500f, 2);
         int updaterCount = 0;
-        Elo.InitElo(account.AccountId, EloKey, null, _ => account, _ => updaterCount++);
+        Elo.InitElo(account.AccountId, EloKey, null, _ => account, Changer(_ => account, _ => updaterCount++));
         Assert.Equal(0, updaterCount);
         account.ExperienceComponent.EloValues.GetElo(EloKey, out float elo, out _);
         Assert.Equal(1500f, elo);
@@ -731,7 +715,7 @@ public class EloTest(ITestOutputHelper output) : EvosTest(output)
         // "PvP$ranked" absent; fallback "PvP" also absent (account only has lowercase "pvp" key)
         var account = MakePlayer(1, "P1", 1500f, 2);
         int updaterCount = 0;
-        Elo.InitElo(account.AccountId, "PvP$ranked", null, _ => account, _ => updaterCount++);
+        Elo.InitElo(account.AccountId, "PvP$ranked", null, _ => account, Changer(_ => account, _ => updaterCount++));
         Assert.Equal(0, updaterCount);
         Assert.False(account.ExperienceComponent.EloValues.Values.ContainsKey("PvP$ranked"));
     }
@@ -742,7 +726,7 @@ public class EloTest(ITestOutputHelper output) : EvosTest(output)
         var account = MakePlayer(1, "P1", 1500f, 0);
         account.ExperienceComponent.EloValues.UpdateElo("PvP", 1800f, 1);
         int updaterCount = 0;
-        Elo.InitElo(account.AccountId, "PvP$ranked", null, _ => account, _ => updaterCount++);
+        Elo.InitElo(account.AccountId, "PvP$ranked", null, _ => account, Changer(_ => account, _ => updaterCount++));
         Assert.Equal(1, updaterCount);
         account.ExperienceComponent.EloValues.GetElo("PvP$ranked", out float elo, out int cf);
         Assert.Equal(1800f, elo);
@@ -755,7 +739,7 @@ public class EloTest(ITestOutputHelper output) : EvosTest(output)
         // EloDatum.Clone() must produce an independent copy so mutating the fallback doesn't affect the new key
         var account = MakePlayer(1, "P1", 1500f, 0);
         account.ExperienceComponent.EloValues.UpdateElo("PvP", 1800f, 1);
-        Elo.InitElo(account.AccountId, "PvP$ranked", null, _ => account, _ => { });
+        Elo.InitElo(account.AccountId, "PvP$ranked", null, _ => account, Changer(_ => account));
         account.ExperienceComponent.EloValues.UpdateElo("PvP", 2000f, 0);
         account.ExperienceComponent.EloValues.GetElo("PvP$ranked", out float elo, out int cf);
         Assert.Equal(1800f, elo);
@@ -769,7 +753,7 @@ public class EloTest(ITestOutputHelper output) : EvosTest(output)
         account.ExperienceComponent.EloValues.UpdateElo("PvP", 1800f, 1);
         account.ExperienceComponent.EloValues.UpdateElo("PvP$base", 1900f, 2);
         int updaterCount = 0;
-        Elo.InitElo(account.AccountId, "PvP$asymmetric", "PvP$base", _ => account, _ => updaterCount++);
+        Elo.InitElo(account.AccountId, "PvP$asymmetric", "PvP$base", _ => account, Changer(_ => account, _ => updaterCount++));
         Assert.Equal(1, updaterCount);
         account.ExperienceComponent.EloValues.GetElo("PvP$asymmetric", out float elo, out int cf);
         Assert.Equal(1900f, elo);
@@ -783,7 +767,7 @@ public class EloTest(ITestOutputHelper output) : EvosTest(output)
         var account = MakePlayer(1, "P1", 1500f, 0);
         account.ExperienceComponent.EloValues.UpdateElo("PvP", 1800f, 1);
         int updaterCount = 0;
-        Elo.InitElo(account.AccountId, "PvP$asymmetric", "PvP$base", _ => account, _ => updaterCount++);
+        Elo.InitElo(account.AccountId, "PvP$asymmetric", "PvP$base", _ => account, Changer(_ => account, _ => updaterCount++));
         Assert.Equal(1, updaterCount);
         account.ExperienceComponent.EloValues.GetElo("PvP$asymmetric", out float elo, out int cf);
         Assert.Equal(1800f, elo);
@@ -796,7 +780,7 @@ public class EloTest(ITestOutputHelper output) : EvosTest(output)
     {
         var account = MakePlayer(1, "P1", 1500f, 0);
         int updaterCount = 0;
-        Elo.InitElo(account.AccountId, "PvP$asymmetric", "PvP$base", _ => account, _ => updaterCount++);
+        Elo.InitElo(account.AccountId, "PvP$asymmetric", "PvP$base", _ => account, Changer(_ => account, _ => updaterCount++));
         Assert.Equal(0, updaterCount);
         Assert.False(account.ExperienceComponent.EloValues.Values.ContainsKey("PvP$asymmetric"));
     }
@@ -829,9 +813,8 @@ public class EloTest(ITestOutputHelper output) : EvosTest(output)
             [MakeMatchPlayerData(p1), MakeMatchPlayerData(p2)],
             DefaultConf(),
             now,
-            id => id == p1.AccountId ? p1 : p2,
             _ => history,
-            _ => { });
+            Changer(id => id == p1.AccountId ? p1 : p2));
         p1.ExperienceComponent.EloValues.GetElo(EloKey, out _, out int cf);
         Assert.Equal(2, cf);
     }
@@ -853,9 +836,8 @@ public class EloTest(ITestOutputHelper output) : EvosTest(output)
             [MakeMatchPlayerData(p1), MakeMatchPlayerData(p2)],
             DefaultConf(),
             now,
-            id => id == p1.AccountId ? p1 : p2,
             _ => history,
-            _ => { });
+            Changer(id => id == p1.AccountId ? p1 : p2));
         p1.ExperienceComponent.EloValues.GetElo(EloKey, out _, out int cf);
         Assert.Equal(1, cf);
     }
@@ -876,9 +858,8 @@ public class EloTest(ITestOutputHelper output) : EvosTest(output)
             [MakeMatchPlayerData(p1), MakeMatchPlayerData(p2)],
             DefaultConf(),
             now,
-            id => id == p1.AccountId ? p1 : p2,
             _ => history,
-            _ => { });
+            Changer(id => id == p1.AccountId ? p1 : p2));
         p1.ExperienceComponent.EloValues.GetElo(EloKey, out _, out int cf);
         Assert.Equal(2, cf);
     }
@@ -899,9 +880,8 @@ public class EloTest(ITestOutputHelper output) : EvosTest(output)
             [MakeMatchPlayerData(p1), MakeMatchPlayerData(p2)],
             DefaultConf(),
             now,
-            id => id == p1.AccountId ? p1 : p2,
             _ => history,
-            _ => { });
+            Changer(id => id == p1.AccountId ? p1 : p2));
         p1.ExperienceComponent.EloValues.GetElo(EloKey, out _, out int cf);
         Assert.Equal(2, cf);
     }
@@ -921,9 +901,8 @@ public class EloTest(ITestOutputHelper output) : EvosTest(output)
             [MakeMatchPlayerData(p1), MakeMatchPlayerData(p2)],
             DefaultConf(),
             now,
-            id => id == p1.AccountId ? p1 : p2,
             history,
-            _ => { });
+            Changer(id => id == p1.AccountId ? p1 : p2));
         p1.ExperienceComponent.EloValues.GetElo(EloKey, out _, out int cf);
         Assert.Equal(0, cf);
     }
@@ -964,10 +943,9 @@ public class EloTest(ITestOutputHelper output) : EvosTest(output)
             [MakeMatchPlayerDataWithChars(multiCharPlayer, 3), ..others.Select(MakeMatchPlayerData)],
             DefaultConf(),
             now,
-            id => allPlayers.Single(p => p.AccountId == id),
             // A recent match in each player's role, so that no confidence changes
             _ => [MakeMatch(GameType.PvP, now - TimeSpan.FromHours(1))],
-            _ => { });
+            Changer(id => allPlayers.Single(p => p.AccountId == id)));
 
         multiCharPlayer.ExperienceComponent.EloValues.GetElo(EloKey, out _, out int cf);
         Assert.Equal(multiCharConfidence, cf);
@@ -984,6 +962,16 @@ public class EloTest(ITestOutputHelper output) : EvosTest(output)
 
     private static PersistedAccountData MakePlayer(long id, string name, float elo, int confidence)
         => TestAccountHelper.MakeAccount(id, name, elo, confidence, EloKey);
+
+    // Changes the test's account in place. onChanged: runs after each change
+    private static IAccountUpdater Changer(IAccountProvider accounts, Action<PersistedAccountData>? onChanged = null) =>
+        (accountId, change) =>
+        {
+            PersistedAccountData account = accounts(accountId);
+            change(account);
+            onChanged?.Invoke(account);
+            return account;
+        };
 
     // Queued for SubType
     private static MatchPlayerData MakeMatchPlayerData(PersistedAccountData player) =>
@@ -1033,9 +1021,8 @@ public class EloTest(ITestOutputHelper output) : EvosTest(output)
             teamA.Concat(teamB).Select(MakeMatchPlayerData).ToList(),
             DefaultConf(),
             now,
-            id => allPlayers[id],
             _ => stableHistory,
-            _ => { });
+            Changer(id => allPlayers[id]));
 
         gainA = teamA.Select((p, i) =>
         {
@@ -1066,14 +1053,10 @@ public class EloTest(ITestOutputHelper output) : EvosTest(output)
             teamA.Concat(teamB).Select(MakeMatchPlayerData).ToList(),
             DefaultConf(),
             DateTime.UtcNow,
-            id => allPlayers[id],
             _ => [],
-            Updater);
+            Changer(id => allPlayers[id], _ => count++));
 
         updaterCallCount = count;
-        return;
-
-        void Updater(PersistedAccountData _) => count++;
     }
 
     private static LobbyGameInfo MakeGameInfo(GameType gameType) => new()

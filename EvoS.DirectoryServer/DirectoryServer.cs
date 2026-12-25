@@ -277,10 +277,11 @@ namespace EvoS.DirectoryServer
             }
 
             // Someday we'll make a db migration tool but not today
-            if (PatchAccountData(account))
-            {
-                _accounts.UpdateAccount(account);
-            }
+            _accounts.TryUpdate(
+                accountId,
+                AccountParts.Account | AccountParts.Social | AccountParts.Characters,
+                PatchAccountData,
+                out _);
 
             try
             {

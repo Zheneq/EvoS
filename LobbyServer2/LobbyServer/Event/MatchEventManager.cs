@@ -12,6 +12,7 @@ using CentralServer.LobbyServer.Matchmaking;
 using CentralServer.LobbyServer.Session;
 using EvoS.Framework;
 using EvoS.Framework.Constants.Enums;
+using EvoS.Framework.DataAccess;
 using EvoS.Framework.DataAccess.Daos;
 using EvoS.Framework.Network.NetworkMessages;
 using EvoS.Framework.Network.Static;
@@ -511,36 +512,36 @@ public sealed class MatchEventManager
         {
             return;
         }
-        PersistedAccountData? account = _accounts.GetAccount(player.AccountId);
+        CharacterType character = player.Characters[0];
+        List<CharacterType> remoteCharacters = player.Characters.Skip(1).ToList();
+        bool changed = _accounts.TryUpdate(
+            player.AccountId,
+            AccountParts.Account,
+            acc =>
+            {
+                AccountComponent component = acc.AccountComponent;
+                component.LastRemoteCharacters ??= [];
+                if (component.LastCharacter == character
+                    && component.LastRemoteCharacters.Take(remoteCharacters.Count).SequenceEqual(remoteCharacters))
+                {
+                    return false;
+                }
+
+                component.LastCharacter = character;
+                component.LastRemoteCharacters =
+                    [..remoteCharacters, ..component.LastRemoteCharacters.Skip(remoteCharacters.Count)];
+                return true;
+            },
+            out PersistedAccountData? account);
         if (account is null)
         {
             log.Error($"Account {player.AccountId} is gone");
             return;
         }
-
-        AccountComponent component = account.AccountComponent;
-        component.LastRemoteCharacters ??= [];
-        CharacterType character = player.Characters[0];
-        List<CharacterType> remoteCharacters = player.Characters.Skip(1).ToList();
-        if (component.LastCharacter == character
-            && component.LastRemoteCharacters.Take(remoteCharacters.Count).SequenceEqual(remoteCharacters))
+        if (!changed)
         {
             return;
         }
-
-        component.LastCharacter = character;
-        for (int i = 0; i < remoteCharacters.Count; i++)
-        {
-            if (i < component.LastRemoteCharacters.Count)
-            {
-                component.LastRemoteCharacters[i] = remoteCharacters[i];
-            }
-            else
-            {
-                component.LastRemoteCharacters.Add(remoteCharacters[i]);
-            }
-        }
-        _accounts.UpdateAccountComponent(account);
         log.Info($"Selected {string.Join(", ", player.Characters)} for {player.Handle}");
 
         LobbyCharacterInfo? characterInfo = account.GetCharacterInfo(character);

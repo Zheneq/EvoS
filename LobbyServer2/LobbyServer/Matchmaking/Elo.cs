@@ -21,7 +21,6 @@ public static class Elo
         List<MatchPlayerData> players,
         MatchmakingConfiguration conf,
         DateTime now,
-        IAccountProvider accountProvider,
         IMatchHistoryProvider matchHistoryProvider,
         IAccountUpdater accountUpdater)
     {
@@ -62,13 +61,12 @@ public static class Elo
                     gameInfo.GameServerProcessCode,
                     conf,
                     now,
-                    accountProvider,
                     matchHistoryProvider,
                     accountUpdater));
             int result = gameSummary.GameResult == GameResult.TeamAWon ? 1 : 0;
             float eloChange = GetEloChange(teamA, teamB, confidenceLevels, conf, result);
-            AwardEloTeam(teamA, confidenceLevels, conf, eloChange, accountProvider, accountUpdater);
-            AwardEloTeam(teamB, confidenceLevels, conf, -eloChange, accountProvider, accountUpdater);
+            AwardEloTeam(teamA, confidenceLevels, conf, eloChange, accountUpdater);
+            AwardEloTeam(teamB, confidenceLevels, conf, -eloChange, accountUpdater);
         }
     }
 
@@ -81,11 +79,9 @@ public static class Elo
         string processCode,
         MatchmakingConfiguration conf,
         DateTime now,
-        IAccountProvider accountProvider,
         IMatchHistoryProvider matchHistoryProvider,
         IAccountUpdater accountUpdater)
     {
-        PersistedAccountData account = accountProvider(player.AccountId);
         // The player's previous matches in the role this key rates: the ones they played as the same sub type (an
         // asymmetric one where the game was played as its base). Otherwise playing one role would build up the
         // confidence of another. Asked for by role, so that a role played rarely is found however many other matches
@@ -131,9 +127,8 @@ public static class Elo
         log.Info($"Updating {player.Handle}'s {player.EloKey} elo confidence level " +
                  $"{currentConfLevel} -> {Math.Max(0, currentConfLevel + confidenceLevelDelta)}");
         
-        account.ExperienceComponent.EloValues.ApplyDelta(player.EloKey, 0, confidenceLevelDelta);
-        accountUpdater(account);
-
+        PersistedAccountData account = accountUpdater(player.AccountId, acc =>
+            acc.ExperienceComponent.EloValues.ApplyDelta(player.EloKey, 0, confidenceLevelDelta));
         account.ExperienceComponent.EloValues.GetElo(player.EloKey, out _, out int newConfLevel);
         return Math.Max(newConfLevel, 0);
     }
@@ -217,13 +212,11 @@ public static class Elo
         return conf.EloConfidenceFactor[Math.Clamp(confidenceLevel, 0, conf.EloConfidenceFactor.Count-1)];
     }
 
-    private static void AwardElo(MatchPlayerData data, string eloKey, float delta, IAccountProvider accountProvider, IAccountUpdater accountUpdater)
+    private static void AwardElo(MatchPlayerData data, string eloKey, float delta, IAccountUpdater accountUpdater)
     {
         float currentElo = data.Elo;
         log.Info($"Updating {data.Handle}'s {eloKey} elo {currentElo} -> {currentElo + delta}");
-        var acc = accountProvider(data.AccountId);
-        acc.ExperienceComponent.EloValues.ApplyDelta(eloKey, delta, 0);
-        accountUpdater(acc);
+        accountUpdater(data.AccountId, acc => acc.ExperienceComponent.EloValues.ApplyDelta(eloKey, delta, 0));
     }
 
     // Seeds the Elo under eloKey if the account has none. A sub type's (baseEloKey is null) starts from the game type's,
@@ -232,8 +225,7 @@ public static class Elo
     // account has no Elo to start from, the key stays unset, which reads as the default.
     public static void InitElo(long accountId, string eloKey, string baseEloKey, IAccountProvider accountProvider, IAccountUpdater accountUpdater)
     {
-        PersistedAccountData account = accountProvider(accountId);
-        EloValues eloValues = account.ExperienceComponent.EloValues;
+        EloValues eloValues = accountProvider(accountId).ExperienceComponent.EloValues;
 
         if (eloValues.Values.ContainsKey(eloKey))
         {
@@ -247,8 +239,8 @@ public static class Elo
         {
             if (fallbackEloKey is not null && eloValues.Values.TryGetValue(fallbackEloKey, out EloDatum fallbackValue))
             {
-                eloValues.Values[eloKey] = (EloDatum)fallbackValue.Clone();
-                accountUpdater(account);
+                accountUpdater(accountId, acc =>
+                    acc.ExperienceComponent.EloValues.Values.TryAdd(eloKey, (EloDatum)fallbackValue.Clone()));
                 return;
             }
         }
@@ -256,14 +248,14 @@ public static class Elo
 
     // Each player's share is scaled by their confidence factor and the number of characters they control, so the
     // team's total is eloDelta for each of its characters
-    private static void AwardEloTeam(List<MatchPlayerData> team, Dictionary<long, int> confidenceLevels, MatchmakingConfiguration conf, float eloDelta, IAccountProvider accountProvider, IAccountUpdater accountUpdater)
+    private static void AwardEloTeam(List<MatchPlayerData> team, Dictionary<long, int> confidenceLevels, MatchmakingConfiguration conf, float eloDelta, IAccountUpdater accountUpdater)
     {
         float Factor(MatchPlayerData data) => GetEloConfidenceFactor(confidenceLevels[data.AccountId], conf);
 
         float avgConf = GetTeamConfidenceFactor(team, confidenceLevels, conf);
         foreach (MatchPlayerData data in team)
         {
-            AwardElo(data, data.EloKey, eloDelta * Factor(data) * data.NumControlledCharacters / avgConf, accountProvider, accountUpdater);
+            AwardElo(data, data.EloKey, eloDelta * Factor(data) * data.NumControlledCharacters / avgConf, accountUpdater);
         }
     }
 
