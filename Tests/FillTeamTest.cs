@@ -53,8 +53,7 @@ public class FillTeamTest(ITestOutputHelper output) : EvosTest(output)
 
     private static MatchPlayerData Player(PersistedAccountData account, List<CharacterType> selectedCharacters)
     {
-        return new MatchPlayerData(account.AccountId, account.Handle, "elo", account.ExperienceComponent.EloValues, 0,
-            selectedCharacters, []);
+        return MatchPlayerData.Of(account, "elo", 0, selectedCharacters);
     }
 
     // What the queue gives (Matchmaker.Team)

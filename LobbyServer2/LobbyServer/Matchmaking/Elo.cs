@@ -116,7 +116,7 @@ public static class Elo
                 }
             }
 
-            int eloConfidenceLevel = player.GetEloConfidenceLevel();
+            int eloConfidenceLevel = player.EloConfidenceLevel;
             if (eloConfidenceLevel < conf.EloConfidenceUpgrade.Count)
             {
                 int num = matches.Count(m => now - m.MatchComponent.MatchTime < conf.EloConfidenceRetention[0]);
@@ -127,7 +127,7 @@ public static class Elo
             }
         }
 
-        int currentConfLevel = player.GetEloConfidenceLevel();
+        int currentConfLevel = player.EloConfidenceLevel;
         log.Info($"Updating {player.Handle}'s {player.EloKey} elo confidence level " +
                  $"{currentConfLevel} -> {Math.Max(0, currentConfLevel + confidenceLevelDelta)}");
         
@@ -179,7 +179,7 @@ public static class Elo
 
     public static float GetTeamElo(List<MatchPlayerData> team)
     {
-        return GetTeamAverage(team, p => p.GetElo());
+        return GetTeamAverage(team, p => p.Elo);
     }
 
     private static float GetTeamConfidenceFactor(
@@ -219,7 +219,7 @@ public static class Elo
 
     private static void AwardElo(MatchPlayerData data, string eloKey, float delta, IAccountProvider accountProvider, IAccountUpdater accountUpdater)
     {
-        float currentElo = data.GetElo();
+        float currentElo = data.Elo;
         log.Info($"Updating {data.Handle}'s {eloKey} elo {currentElo} -> {currentElo + delta}");
         var acc = accountProvider(data.AccountId);
         acc.ExperienceComponent.EloValues.ApplyDelta(eloKey, delta, 0);

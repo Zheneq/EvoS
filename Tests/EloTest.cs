@@ -390,8 +390,7 @@ public class EloTest(ITestOutputHelper output) : EvosTest(output)
         Assert.Equal(0, cf);
     }
 
-    // The reward is scaled by the confidence the game leaves, also when the match's Elo values are a snapshot of their
-    // own, not the account's (the account was reloaded during the game)
+    // The reward is scaled by the confidence the game leaves, not by the one the match was made with
     [Fact]
     public void Confidence_ChangedByTheGame_ScalesItsReward()
     {
@@ -405,7 +404,7 @@ public class EloTest(ITestOutputHelper output) : EvosTest(output)
         Elo.OnGameEnded(
             MakeGameInfo(GameType.PvP),
             MakeSummary(GameResult.TeamAWon, [p1.AccountId], [p2.AccountId]),
-            [Snapshot(p1), Snapshot(p2)],
+            [MakeMatchPlayerData(p1), MakeMatchPlayerData(p2)],
             DefaultConf(),
             now,
             id => id == p1.AccountId ? p1 : p2,
@@ -415,14 +414,19 @@ public class EloTest(ITestOutputHelper output) : EvosTest(output)
         p1.ExperienceComponent.EloValues.GetElo(EloKey, out float elo, out int cf);
         Assert.Equal(0, cf);
         Assert.Equal(1524f, elo, precision: 3);
+    }
 
-        static MatchPlayerData Snapshot(PersistedAccountData player)
-        {
-            player.ExperienceComponent.EloValues.GetElo(EloKey, out float elo, out int confidence);
-            EloValues eloValues = new();
-            eloValues.UpdateElo(EloKey, elo, confidence);
-            return MakeMatchPlayerData(player) with { EloValues = eloValues };
-        }
+    // The match is rated by the Elo its players had when it was made
+    [Fact]
+    public void MatchPlayerData_AccountChangesLater_KeepsEloAtStart()
+    {
+        var player = MakePlayer(1, "P1", 1500f, 1);
+        MatchPlayerData data = MakeMatchPlayerData(player);
+
+        player.ExperienceComponent.EloValues.ApplyDelta(EloKey, 100f, 1);
+
+        Assert.Equal(1500f, data.Elo);
+        Assert.Equal(1, data.EloConfidenceLevel);
     }
 
     // A key's confidence is judged by the player's matches in the role it rates: the ones they played as its sub type,
@@ -990,14 +994,11 @@ public class EloTest(ITestOutputHelper output) : EvosTest(output)
         PersistedAccountData player,
         int numChars,
         int subTypeIndex = 0) =>
-        new(
-            player.AccountId,
-            player.Handle,
+        MatchPlayerData.Of(
+            player,
             EloKey,
-            player.ExperienceComponent.EloValues,
             subTypeIndex,
-            Enumerable.Repeat(CharacterType.PendingWillFill, numChars).ToList(),
-            []);
+            Enumerable.Repeat(CharacterType.PendingWillFill, numChars).ToList());
 
     private static (PersistedAccountData[], PersistedAccountData[]) MakeSymmetricTeams(
         float eloA, float eloB, int confidenceA, int confidenceB)

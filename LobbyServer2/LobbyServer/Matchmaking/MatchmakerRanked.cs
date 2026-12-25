@@ -216,7 +216,7 @@ public class MatchmakerRanked : MatchmakerBase
     // TODO reuse Elo.cs implementation
     private static int GetTeamConfidence(Match.Team team)
     {
-        return team.MatchPlayerDatas.Values.Sum(data => data.GetEloConfidenceLevel() * data.NumControlledCharacters);
+        return team.MatchPlayerDatas.Values.Sum(data => data.EloConfidenceLevel * data.NumControlledCharacters);
     }
 
     private float GetAsymmetricFactor(Match match)

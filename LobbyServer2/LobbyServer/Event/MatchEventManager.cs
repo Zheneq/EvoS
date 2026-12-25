@@ -491,16 +491,13 @@ public sealed class MatchEventManager
                 log.Error($"Account {player.AccountId} of event {ev.Id} {ev.Name} is gone");
                 return null;
             }
-            players.Add(new MatchPlayerData(
-                account.AccountId,
-                account.Handle,
+            players.Add(MatchPlayerData.Of(
+                account,
                 Elo.GetEloKey(EventGameType, ev.SubTypes[player.SubTypeIndex]),
-                (EloValues)account.ExperienceComponent.EloValues.Clone(),
                 player.SubTypeIndex,
                 player.Characters.Count > 0
                     ? player.Characters.ToList()
-                    : account.AccountComponent.GetLastCharacters(1),
-                account.SocialComponent.BlockedAccounts));
+                    : account.AccountComponent.GetLastCharacters(1)));
         }
         return players;
     }

@@ -109,8 +109,7 @@ public class GameEndedTest(ITestOutputHelper output) : EvosTest(output)
         };
         DB.Get().AccountDao.CreateAccount(account);
         Lobby.LogIn(accountId);
-        return new MatchPlayerData(accountId, account.Handle, eloKey, account.ExperienceComponent.EloValues,
-            subTypeIndex, [Character], []);
+        return MatchPlayerData.Of(account, eloKey, subTypeIndex, [Character]);
     }
 
     private (EndingGame Game, MatchPlayerData TeamA, MatchPlayerData TeamB) StartGame()

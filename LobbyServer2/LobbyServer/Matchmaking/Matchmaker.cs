@@ -58,8 +58,8 @@ public abstract class Matchmaker
             public Dictionary<long, MatchPlayerData> MatchPlayerDatas { get; }
             public List<long> AccountIds => MatchPlayerDatas.Values.Select(acc => acc.AccountId).ToList();
             public float Elo { get; }
-            public float MinElo => MatchPlayerDatas.Values.Select(data => data.GetElo()).Min();
-            public float MaxElo => MatchPlayerDatas.Values.Select(data => data.GetElo()).Max();
+            public float MinElo => MatchPlayerDatas.Values.Select(data => data.Elo).Min();
+            public float MaxElo => MatchPlayerDatas.Values.Select(data => data.Elo).Max();
 
             public Team(AccountDao dao, List<MatchmakingGroup> groups)
             {
@@ -69,14 +69,11 @@ public abstract class Matchmaker
                     .Select(data =>
                     {
                         var account = dao.GetAccount(data.AccountId);
-                        return new MatchPlayerData(
-                            account.AccountId,
-                            account.Handle,
+                        return MatchPlayerData.Of(
+                            account,
                             data.EloKey,
-                            (EloValues) account.ExperienceComponent.EloValues.Clone(),
                             data.SubTypeIndex,
-                            account.AccountComponent.GetLastCharacters(data.NumControlledCharacters),
-                            account.SocialComponent.BlockedAccounts);
+                            account.AccountComponent.GetLastCharacters(data.NumControlledCharacters));
                     })
                     .ToList();
                 MatchPlayerDatas = MatchPlayerDataList.ToDictionary(acc => acc.AccountId);
@@ -97,7 +94,7 @@ public abstract class Matchmaker
 
             private static string FormatAccount(MatchPlayerData data)
             {
-                return $"{data.Handle} <{data.GetElo():0}|{data.GetEloConfidenceLevel()}>";
+                return $"{data.Handle} <{data.Elo:0}|{data.EloConfidenceLevel}>";
             }
         }
 

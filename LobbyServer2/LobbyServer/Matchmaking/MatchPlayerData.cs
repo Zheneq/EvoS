@@ -4,15 +4,35 @@ using EvoS.Framework.Network.Static;
 
 namespace CentralServer.LobbyServer.Matchmaking;
 
+// Elo, EloConfidenceLevel: under EloKey, as they were when the match was made
 public record MatchPlayerData(
     long AccountId,
     string Handle,
     string EloKey,
-    EloValues EloValues, // TODO do we need to carry all of them if we are only looking for EloKey one?
+    float Elo,
+    int EloConfidenceLevel,
     int SubTypeIndex,
     List<CharacterType> SelectedCharacters,
-    HashSet<long> BlockedAccounts)
+    IReadOnlySet<long> BlockedAccounts)
 {
+    public static MatchPlayerData Of(
+        PersistedAccountData account,
+        string eloKey,
+        int subTypeIndex,
+        List<CharacterType> selectedCharacters)
+    {
+        account.ExperienceComponent.EloValues.GetElo(eloKey, out float elo, out int confidenceLevel);
+        return new MatchPlayerData(
+            account.AccountId,
+            account.Handle,
+            eloKey,
+            elo,
+            Math.Max(confidenceLevel, 0),
+            subTypeIndex,
+            selectedCharacters,
+            account.SocialComponent.BlockedAccounts);
+    }
+
     public int NumControlledCharacters => SelectedCharacters.Count;
 
     // The sub type the player queued for and is rated in (EloKey), as the game's config lists it: in an asymmetric
@@ -23,16 +43,5 @@ public record MatchPlayerData(
         return gameConfig.SubTypes is not null && SubTypeIndex >= 0 && SubTypeIndex < gameConfig.SubTypes.Count
             ? gameConfig.SubTypes[SubTypeIndex].LocalizedName
             : gameConfig.SelectedSubType?.LocalizedName;
-    }
-    
-    public float GetElo()
-    {
-        EloValues.GetElo(EloKey, out float elo, out _);
-        return elo;
-    }
-    public int GetEloConfidenceLevel()
-    {
-        EloValues.GetElo(EloKey, out _, out int cf);
-        return Math.Max(cf, 0);
     }
 }

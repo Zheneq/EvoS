@@ -54,8 +54,7 @@ public class StartFlowTest(ITestOutputHelper output) : EvosTest(output)
         {
             _connections[accountId] = Lobby.LogIn(accountId);
         }
-        return new MatchPlayerData(accountId, account.Handle, "elo", account.ExperienceComponent.EloValues, 0,
-            [Character], []);
+        return MatchPlayerData.Of(account, "elo", 0, [Character]);
     }
 
     private static GameSubType OneVsOne() => new()
