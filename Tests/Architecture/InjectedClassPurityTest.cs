@@ -28,7 +28,6 @@ public class InjectedClassPurityTest
         "CentralServer.LobbyServer.Group.GroupModule -> DB.Get()",
         "CentralServer.LobbyServer.Login.LoginModule -> DB.Get()",
         "CentralServer.LobbyServer.Login.LoginModule -> DateTime.UtcNow",
-        "CentralServer.LobbyServer.Store.StoreModule -> DB.Get()",
         "CentralServer.LobbyServer.Utils.TelemetryModule -> DB.Get()",
     ];
 

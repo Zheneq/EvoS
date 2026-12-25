@@ -110,7 +110,8 @@ public sealed class TestLobby
 
     public LoginModule LoginModule(IClientConnection conn) => new(conn, Sessions, Groups, Availability);
     public ChatModule ChatModule(IClientConnection conn) => new(conn);
-    public StoreModule StoreModule(IClientConnection conn) => new(conn);
+    /// <summary>Over the global DB's accounts unless the test passes its own.</summary>
+    public StoreModule StoreModule(IClientConnection conn, AccountDao? accounts = null) => new(conn, accounts ?? Accounts);
     public TelemetryModule TelemetryModule(IClientConnection conn) => new(conn, Sessions);
     /// <summary>Over the global DB's accounts unless the test passes its own.</summary>
     public AccountModule AccountModule(IClientConnection conn, AccountDao? accounts = null) => new(conn, accounts ?? Accounts);

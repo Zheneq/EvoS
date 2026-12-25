@@ -5,6 +5,7 @@ using CentralServer.LobbyServer.Session;
 using EvoS.DirectoryServer.Inventory;
 using EvoS.Framework.Constants.Enums;
 using EvoS.Framework.DataAccess;
+using EvoS.Framework.DataAccess.Daos;
 using EvoS.Framework.Network.NetworkMessages;
 using EvoS.Framework.Network.Static;
 using log4net;
@@ -16,10 +17,12 @@ public class StoreModule : ILobbyModule
 {
     private static readonly ILog log = LogManager.GetLogger(typeof(StoreModule));
     private readonly IClientConnection _conn;
+    private readonly AccountDao _accounts;
 
-    public StoreModule(IClientConnection conn)
+    public StoreModule(IClientConnection conn, AccountDao accounts)
     {
         _conn = conn;
+        _accounts = accounts;
     }
 
     public void Register(IHandlerRegistry registry)
@@ -67,17 +70,58 @@ public class StoreModule : ILobbyModule
         _conn.Send(response);
     }
 
+    // Takes the money and gives what it buys in one write. Returns false if the player cannot afford it, or if the
+    // purchase cannot be saved: they keep the money then.
+    // unlock: gives what is bought; changes the parts and the character only
+    private bool TryPurchase(
+        CurrencyType currencyType,
+        int cost,
+        string what,
+        Action<PersistedAccountData> unlock,
+        out PersistedAccountData account,
+        AccountParts parts = AccountParts.None,
+        CharacterType? character = null)
+    {
+        try
+        {
+            return _accounts.TryUpdate(
+                _conn.AccountId,
+                parts | AccountParts.Bank,
+                acc =>
+                {
+                    if (acc.BankComponent.CurrentAmounts.GetCurrentAmount(currencyType) < cost)
+                    {
+                        return false;
+                    }
+                    unlock(acc);
+                    acc.BankComponent.ChangeValue(currencyType, -cost, $"Purchase {what}");
+                    return true;
+                },
+                out account,
+                character);
+        }
+        catch (Exception e)
+        {
+            log.Error($"Failed to save {_conn.AccountId}'s purchase of {what}", e);
+            account = null;
+            return false;
+        }
+    }
+
     private void HandlePurchaseEmblemRequest(PurchaseBannerForegroundRequest request)
     {
-        //Get the users account
-        PersistedAccountData account = DB.Get().AccountDao.GetAccount(_conn.AccountId);
-
         // Never trust the client double check plus we need this info to deduct it from account
         int cost = InventoryManager.GetBannerCost(request.BannerForegroundId);
 
         log.Info($"Player {_conn.AccountId} trying to purchase emblem {request.BannerForegroundId} with {request.CurrencyType} for the price {cost}");
 
-        if (account.BankComponent.CurrentAmounts.GetCurrentAmount(request.CurrencyType) < cost)
+        if (!TryPurchase(
+                request.CurrencyType,
+                cost,
+                "emblem",
+                acc => acc.AccountComponent.UnlockedBannerIDs.Add(request.BannerForegroundId),
+                out PersistedAccountData account,
+                AccountParts.Account))
         {
             PurchaseBannerForegroundResponse failedResponse = new PurchaseBannerForegroundResponse()
             {
@@ -91,13 +135,6 @@ public class StoreModule : ILobbyModule
 
             return;
         }
-
-        account.AccountComponent.UnlockedBannerIDs.Add(request.BannerForegroundId);
-
-        account.BankComponent.ChangeValue(request.CurrencyType, -cost, $"Purchase emblem");
-
-        DB.Get().AccountDao.UpdateBankComponent(account);
-        DB.Get().AccountDao.UpdateAccountComponent(account);
 
         PurchaseBannerForegroundResponse response = new PurchaseBannerForegroundResponse()
         {
@@ -116,15 +153,18 @@ public class StoreModule : ILobbyModule
 
     private void HandlePurchaseBannerRequest(PurchaseBannerBackgroundRequest request)
     {
-        //Get the users account
-        PersistedAccountData account = DB.Get().AccountDao.GetAccount(_conn.AccountId);
-
         // Never trust the client double check plus we need this info to deduct it from account
         int cost = InventoryManager.GetBannerCost(request.BannerBackgroundId);
 
         log.Info($"Player {_conn.AccountId} trying to purchase banner {request.BannerBackgroundId} with {request.CurrencyType} for the price {cost}");
 
-        if (account.BankComponent.CurrentAmounts.GetCurrentAmount(request.CurrencyType) < cost)
+        if (!TryPurchase(
+                request.CurrencyType,
+                cost,
+                "banner",
+                acc => acc.AccountComponent.UnlockedBannerIDs.Add(request.BannerBackgroundId),
+                out PersistedAccountData account,
+                AccountParts.Account))
         {
             PurchaseBannerBackgroundResponse failedResponse = new PurchaseBannerBackgroundResponse()
             {
@@ -138,12 +178,6 @@ public class StoreModule : ILobbyModule
 
             return;
         }
-
-        account.AccountComponent.UnlockedBannerIDs.Add(request.BannerBackgroundId);
-        account.BankComponent.ChangeValue(request.CurrencyType, -cost, $"Purchase banner");
-
-        DB.Get().AccountDao.UpdateBankComponent(account);
-        DB.Get().AccountDao.UpdateAccountComponent(account);
 
         PurchaseBannerBackgroundResponse response = new PurchaseBannerBackgroundResponse()
         {
@@ -161,16 +195,26 @@ public class StoreModule : ILobbyModule
 
     private void HandlePurchaseAbilityVfx(PurchaseAbilityVfxRequest request)
     {
-        //Get the users account
-        PersistedAccountData account = DB.Get().AccountDao.GetAccount(_conn.AccountId);
-
         // Never trust the client double check plus we need this info to deduct it from account
         int cost = InventoryManager.GetVfxCost(request.VfxId, request.AbilityId);
 
         log.Info($"Player {_conn.AccountId} trying to purchase vfx {request.VfxId} with {request.CurrencyType} for character {request.CharacterType} and ability {request.AbilityId} for price {cost}");
 
+        PlayerAbilityVfxSwapData abilityVfxSwapData = new PlayerAbilityVfxSwapData()
+        {
+            AbilityId = request.AbilityId,
+            AbilityVfxSwapID = request.VfxId
+        };
+
+        PersistedAccountData account = null;
         if (request.CharacterType == CharacterType.None
-            || account.BankComponent.CurrentAmounts.GetCurrentAmount(request.CurrencyType) < cost)
+            || !TryPurchase(
+                request.CurrencyType,
+                cost,
+                "vfx",
+                acc => acc.CharacterData[request.CharacterType].CharacterComponent.AbilityVfxSwaps.Add(abilityVfxSwapData),
+                out account,
+                character: request.CharacterType))
         {
             PurchaseAbilityVfxResponse failedResponse = new PurchaseAbilityVfxResponse()
             {
@@ -186,18 +230,6 @@ public class StoreModule : ILobbyModule
 
             return;
         }
-
-        PlayerAbilityVfxSwapData abilityVfxSwapData = new PlayerAbilityVfxSwapData()
-        {
-            AbilityId = request.AbilityId,
-            AbilityVfxSwapID = request.VfxId
-        };
-
-        account.CharacterData[request.CharacterType].CharacterComponent.AbilityVfxSwaps.Add(abilityVfxSwapData);
-        account.BankComponent.ChangeValue(request.CurrencyType, -cost, $"Purchase vfx");
-
-        DB.Get().AccountDao.UpdateBankComponent(account);
-        DB.Get().AccountDao.UpdateCharacterComponent(account, request.CharacterType);
 
         PurchaseAbilityVfxResponse response = new PurchaseAbilityVfxResponse()
         {
@@ -281,13 +313,33 @@ public class StoreModule : ILobbyModule
         });
     }
 
+    private static bool TryAddLoadout(PersistedAccountData account, CharacterType character)
+    {
+        if (!account.CharacterData.TryGetValue(character, out PersistedCharacterData characterData)
+            || characterData.CharacterComponent.CharacterLoadouts.Count >= 10) // hardcoded on the client side too
+        {
+            return false;
+        }
+
+        List<CharacterLoadout> loadouts = characterData.CharacterComponent.CharacterLoadouts;
+        loadouts.Add(new CharacterLoadout(
+            new CharacterModInfo(),
+            new CharacterAbilityVfxSwapInfo(),
+            $"Loadout {loadouts.Count}",
+            ModStrictness.AllModes));
+        return true;
+    }
+
     private void HandlePurchaseLoadoutSlotRequest(PurchaseLoadoutSlotRequest request)
     {
-        PersistedAccountData account = DB.Get().AccountDao.GetAccount(_conn.AccountId);
-        if (account == null
-            || request.Character == CharacterType.None
-            || !account.CharacterData.TryGetValue(request.Character, out PersistedCharacterData characterData)
-            || characterData.CharacterComponent.CharacterLoadouts.Count >= 10) // hardcoded on the client side too
+        PersistedAccountData account = null;
+        if (request.Character == CharacterType.None
+            || !_accounts.TryUpdate(
+                _conn.AccountId,
+                AccountParts.None,
+                acc => TryAddLoadout(acc, request.Character),
+                out account,
+                request.Character))
         {
             _conn.Send(new PurchaseLoadoutSlotResponse
             {
@@ -297,16 +349,6 @@ public class StoreModule : ILobbyModule
             });
             return;
         }
-
-        List<CharacterLoadout> loadouts = characterData.CharacterComponent.CharacterLoadouts;
-        loadouts.Add(new CharacterLoadout(
-            new CharacterModInfo(),
-            new CharacterAbilityVfxSwapInfo(),
-            $"Loadout {loadouts.Count}",
-            ModStrictness.AllModes));
-
-        // DB.Get().AccountDao.UpdateBankComponent(account);
-        DB.Get().AccountDao.UpdateCharacterComponent(account, request.Character);
 
         _conn.Send(new PurchaseLoadoutSlotResponse
         {

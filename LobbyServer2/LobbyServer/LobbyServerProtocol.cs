@@ -222,7 +222,7 @@ namespace CentralServer.LobbyServer
             ILobbyModule[] modules = [
                 new LoginModule(this, _sessionRegistry, _groupRegistry, availability),
                 new ChatModule(this),
-                new StoreModule(this),
+                new StoreModule(this, accounts),
                 new TelemetryModule(this, _sessionRegistry),
                 new AccountModule(this, accounts),
                 new GroupModule(this, _sessionRegistry, _groupRegistry, _gameRegistry, availability),

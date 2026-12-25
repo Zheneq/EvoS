@@ -61,6 +61,43 @@ namespace EvoS.Framework.DataAccess.Daos
             }
         }
 
+        public bool TryUpdate(
+            long accountId,
+            AccountParts parts,
+            Func<PersistedAccountData, bool> change,
+            out PersistedAccountData account,
+            CharacterType? character = null)
+        {
+            lock (LockOf(accountId))
+            {
+                account = GetAccount(accountId);
+                if (account is null)
+                {
+                    return false;
+                }
+
+                PersistedAccountData copy = AccountCopy.Of(account, parts, character);
+                if (!change(copy))
+                {
+                    return false;
+                }
+
+                Save(copy, character.HasValue ? parts | AccountParts.Characters : parts);
+                account = copy;
+                return true;
+            }
+        }
+
+        public void Save(PersistedAccountData data, AccountParts parts)
+        {
+            lock (LockOf(data.AccountId))
+            {
+                data.UpdateDate = DateTime.UtcNow;
+                dao.Save(data, parts);
+                Cache(data);
+            }
+        }
+
         public void UpdateAccount(PersistedAccountData data)
         {
             lock (LockOf(data.AccountId))

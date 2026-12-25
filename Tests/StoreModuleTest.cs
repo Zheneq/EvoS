@@ -6,6 +6,7 @@ using CentralServer.LobbyServer.Store;
 using EvoS.DirectoryServer.Inventory;
 using EvoS.Framework.Constants.Enums;
 using EvoS.Framework.DataAccess;
+using EvoS.Framework.DataAccess.Daos;
 using EvoS.Framework.Network.NetworkMessages;
 using EvoS.Framework.Network.Static;
 using EvoS.Framework.Network.WebSocket;
@@ -116,6 +117,34 @@ public class StoreModuleTest : EvosTest
         PersistedAccountData updated = GetAccount(accountId);
         Assert.DoesNotContain(bannerId, updated.AccountComponent.UnlockedBannerIDs);
         Assert.Equal(cost - 1, updated.BankComponent.CurrentAmounts.GetCurrentAmount(CurrencyType.FreelancerCurrency));
+    }
+
+    // The unlock and the price are one write: without it the player has neither lost the money nor got the banner
+    [Fact]
+    public void BannerPurchase_SaveFails_FailedResponseOnly()
+    {
+        const int bannerId = 376;
+        int cost = InventoryManager.GetBannerCost(bannerId);
+        PersistedAccountData account = MakeAccount(TestIds.Next(), freecurrencyAmount: cost);
+        CopyingAccountStore store = new();
+        store.CreateAccount(account);
+        store.OnSave = () => throw new InvalidOperationException("no database (test)");
+        AccountDaoCached accounts = new(store);
+        RecordingClientConnection conn = _lobby.Connect(account.AccountId);
+        CapturingRegistry registry = new();
+        _lobby.StoreModule(conn, accounts).Register(registry);
+
+        registry.Dispatch(new PurchaseBannerBackgroundRequest
+        {
+            BannerBackgroundId = bannerId,
+            CurrencyType = CurrencyType.FreelancerCurrency,
+        });
+
+        var purchase = Assert.IsType<PurchaseBannerBackgroundResponse>(Assert.Single(conn.Sent));
+        Assert.Equal(PurchaseResult.Failed, purchase.Result);
+        PersistedAccountData after = accounts.GetAccount(account.AccountId);
+        Assert.DoesNotContain(bannerId, after.AccountComponent.UnlockedBannerIDs);
+        Assert.Equal(cost, after.BankComponent.CurrentAmounts.GetCurrentAmount(CurrencyType.FreelancerCurrency));
     }
 
     // --- Loadout slot purchase ---
