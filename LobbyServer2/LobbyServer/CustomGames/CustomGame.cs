@@ -27,7 +27,8 @@ public class CustomGame : Game
     
     public readonly long Owner;
 
-    // Guards taking a spectator who leaves a started game out of the roster
+    // Guards changes of the roster (TeamInfo.TeamPlayerInfo). A change builds a new list and swaps it in, as other
+    // threads go through the list without the lock.
     private readonly Lock _rosterLock = new();
 
     private readonly ICustomGameHost _host;
@@ -76,7 +77,7 @@ public class CustomGame : Game
             TeamPlayerInfo = new List<LobbyServerPlayerInfo>()
         };
 
-        int playerId = 0;
+        int playerId = 1;
         foreach (long groupAccountId in teamA)
         {
             PersistedAccountData playerAccount = DB.Get().AccountDao.GetAccount(groupAccountId);
@@ -239,7 +240,10 @@ public class CustomGame : Game
 
     public void BalanceTeams(List<BalanceTeamSlot> slots)
     {
-        TeamInfo = CreateBalancedTeamInfo(slots);
+        lock (_rosterLock)
+        {
+            TeamInfo = CreateBalancedTeamInfo(slots);
+        }
         SendGameInfoNotifications();
         _host.NotifyUpdate();
     }
@@ -418,25 +422,56 @@ public class CustomGame : Game
         return true;
     }
 
-    public bool Join(long accountId, bool asSpectator)
+    // spectateIfFull: take a spectator slot if the teams are full
+    // Returns false if there is no free slot
+    public bool Join(long accountId, bool asSpectator, bool spectateIfFull = false)
     {
-        Team teamToJoin = asSpectator
-            ? Team.Spectator
-            : TeamInfo.TeamAPlayerInfo.Count() == GameInfo.GameConfig.TeamAPlayers
-                ? Team.TeamB
-                : Team.TeamA;
-
         PersistedAccountData newAccount = DB.Get().AccountDao.GetAccount(accountId);
         LobbyServerPlayerInfo newPlayerInfo = LobbyServerPlayerInfo.Of(newAccount);
-        newPlayerInfo.TeamId = teamToJoin;
-        newPlayerInfo.PlayerId = TeamInfo.TeamPlayerInfo.Count + 1;
         newPlayerInfo.IsNPCBot = false;
         newPlayerInfo.IsGameOwner = false;
-        TeamInfo.TeamPlayerInfo.Add(newPlayerInfo);
+
+        lock (_rosterLock)
+        {
+            if (!asSpectator && spectateIfFull && !HasFreeSlot(false))
+            {
+                asSpectator = true;
+            }
+            if (!HasFreeSlot(asSpectator))
+            {
+                return false;
+            }
+
+            List<LobbyServerPlayerInfo> roster = TeamInfo.TeamPlayerInfo;
+            newPlayerInfo.TeamId = asSpectator
+                ? Team.Spectator
+                : TeamInfo.TeamAPlayerInfo.Count() >= GameInfo.GameConfig.TeamAPlayers
+                    ? Team.TeamB
+                    : Team.TeamA;
+            // Not by the number of players: after one has left, that can be the id of one who is still here
+            newPlayerInfo.PlayerId = roster.Select(p => p.PlayerId).DefaultIfEmpty().Max() + 1;
+            TeamInfo.TeamPlayerInfo = [.. roster, newPlayerInfo];
+        }
 
         SendGameAssignmentNotification(accountId);
 
         return true;
+    }
+
+    private bool HasFreeSlot(bool asSpectator)
+    {
+        LobbyGameConfig gameConfig = GameInfo.GameConfig;
+        return asSpectator
+            ? TeamInfo.SpectatorInfo.Count() < gameConfig.Spectators
+            : TeamInfo.TeamAPlayerInfo.Count() + TeamInfo.TeamBPlayerInfo.Count() < gameConfig.TotalPlayers;
+    }
+
+    private void RemoveFromRoster(long accountId)
+    {
+        lock (_rosterLock)
+        {
+            TeamInfo.TeamPlayerInfo = TeamInfo.TeamPlayerInfo.Where(p => p.AccountId != accountId).ToList();
+        }
     }
 
     public void UpdateGameInfo(LobbyGameInfo gameInfo, LobbyTeamInfo teamInfo)
@@ -457,7 +492,10 @@ public class CustomGame : Game
             }
         }
         
-        TeamInfo = CreateTeamInfo(teamInfo);
+        lock (_rosterLock)
+        {
+            TeamInfo = CreateTeamInfo(teamInfo);
+        }
         CheckIfAllSelected();
         GameInfo.GameConfig = gameInfo.GameConfig;
         ForceUnReady();
@@ -499,7 +537,7 @@ public class CustomGame : Game
             return;
         }
         
-        TeamInfo.TeamPlayerInfo.RemoveAll(u => u.AccountId == accountId);
+        RemoveFromRoster(accountId);
 
         if (TeamInfo.TeamPlayerInfo.Count > 0)
         {
@@ -525,11 +563,7 @@ public class CustomGame : Game
         }
         if (playerInfo.IsSpectator)
         {
-            lock (_rosterLock)
-            {
-                // A new list: other threads may be going through the old one
-                TeamInfo.TeamPlayerInfo = TeamInfo.TeamPlayerInfo.Where(p => p.AccountId != accountId).ToList();
-            }
+            RemoveFromRoster(accountId);
             SendGameInfoNotifications();
             return;
         }

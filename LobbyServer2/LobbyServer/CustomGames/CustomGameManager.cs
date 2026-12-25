@@ -213,35 +213,15 @@ namespace CentralServer.LobbyServer.CustomGames
                 localizedFailure = CustomGameMessages.GameNoLongerAvailable;
                 return null;
             }
-            if (!asSpectator && spectateIfFull && !HasFreeSlot(game, false))
-            {
-                asSpectator = true;
-            }
-            if (!HasFreeSlot(game, asSpectator))
+            if (!game.Join(accountId, asSpectator, spectateIfFull))
             {
                 localizedFailure = CustomGameMessages.GameNoLongerAvailable;
                 return null;
             }
 
-            if (game.Join(accountId, asSpectator))
-            {
-                localizedFailure = null;
-                NotifyUpdate();
-                return game;
-            }
-            else
-            {
-                localizedFailure = LocalizationPayload.Create("UnknownErrorTryAgain@Frontend");
-                return null;
-            }
-        }
-
-        private static bool HasFreeSlot(CustomGame game, bool asSpectator)
-        {
-            LobbyGameConfig gameConfig = game.GameInfo.GameConfig;
-            return asSpectator
-                ? game.TeamInfo.SpectatorInfo.Count() < gameConfig.Spectators
-                : game.TeamInfo.TeamAPlayerInfo.Count() + game.TeamInfo.TeamBPlayerInfo.Count() < gameConfig.TotalPlayers;
+            localizedFailure = null;
+            NotifyUpdate();
+            return game;
         }
     }
 }
