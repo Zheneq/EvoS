@@ -1,16 +1,22 @@
 ﻿using CentralServer.LobbyServer.Session;
 using EvoS.Framework.Constants.Enums;
 using EvoS.Framework.DataAccess;
+using EvoS.Framework.DataAccess.Daos;
 using EvoS.Framework.Network.NetworkMessages;
 using EvoS.Framework.Network.Static;
 using EvoS.Framework;
 using System.Collections.Generic;
 using static EvoS.Framework.DataAccess.Daos.MiscDao;
 using System.Linq;
+using System.Threading;
 
 namespace CentralServer.LobbyServer.TrustWar
 {
-    public class TrustWarManager
+    public class TrustWarManager(
+        AccountDao accounts,
+        MiscDao misc,
+        ISessionRegistry sessions,
+        IClientNotifier notifier)
     {
         public struct PlayerTrustWarDetails
         {
@@ -40,7 +46,7 @@ namespace CentralServer.LobbyServer.TrustWar
             {3, 2},
         };
         
-        private static readonly object _lock = new object();
+        private readonly Lock _lock = new();
 
         public static int GetTotalXPByFactionID(PersistedAccountData account, int factionID)
         {
@@ -51,9 +57,9 @@ namespace CentralServer.LobbyServer.TrustWar
             return factionData[factionID]?.TotalXP ?? 0;
         }
 
-        public static TrustWarEntry getTrustWarEntry()
+        public TrustWarEntry GetTrustWarEntry()
         {
-            TrustWarEntry trustWar = DB.Get().MiscDao.GetEntry("TrustWars-Season1") as TrustWarEntry;
+            TrustWarEntry trustWar = misc.GetEntry("TrustWars-Season1") as TrustWarEntry;
 
             if (trustWar is not null)
             {
@@ -70,7 +76,7 @@ namespace CentralServer.LobbyServer.TrustWar
 
         // humanPlayers: the game's humans: no bots, no characters controlled by another player, no spectators
         // (Game.GetHumanPlayerInfos)
-        public static void CalculateTrustWar(
+        public void CalculateTrustWar(
             LobbyGameInfo gameInfo,
             IEnumerable<LobbyServerPlayerInfo> humanPlayers,
             LobbyGameSummary gameSummary)
@@ -84,11 +90,11 @@ namespace CentralServer.LobbyServer.TrustWar
 
             lock (_lock)
             {
-                TrustWarEntry trustWar = getTrustWarEntry();
+                TrustWarEntry trustWar = GetTrustWarEntry();
 
                 foreach (LobbyServerPlayerInfo player in humanPlayers)
                 {
-                    PersistedAccountData account = DB.Get().AccountDao.GetAccount(player.AccountId);
+                    PersistedAccountData account = accounts.GetAccount(player.AccountId);
                     if (RibbonToFaction.TryGetValue(account.AccountComponent.SelectedRibbonID, out int factionId))
                     {
                         bool isTeamAWinner = (gameSummary.GameResult == GameResult.TeamAWon && player.TeamId == Team.TeamA);
@@ -98,7 +104,7 @@ namespace CentralServer.LobbyServer.TrustWar
 
                         trustWar.Points[factionId] += trustWarPoints;
 
-                        account = DB.Get().AccountDao.Update(player.AccountId, AccountParts.Account, acc =>
+                        account = accounts.Update(player.AccountId, AccountParts.Account, acc =>
                             acc.AccountComponent.FactionCompetitionData[0].Factions[factionId].TotalXP += trustWarPoints);
 
                         notificationsToSend.Add(new PlayerFactionContributionChangeNotification()
@@ -112,7 +118,7 @@ namespace CentralServer.LobbyServer.TrustWar
                     }
                 }
 
-                DB.Get().MiscDao.SaveEntry(trustWar);
+                misc.SaveEntry(trustWar);
 
                 factionScores = new()
                 {
@@ -124,12 +130,12 @@ namespace CentralServer.LobbyServer.TrustWar
 
             foreach (PlayerFactionContributionChangeNotification notification in notificationsToSend)
             {
-                ClientNotifier.Get().Send(notification.AccountID, notification);
+                notifier.Send(notification.AccountID, notification);
             }
 
-            foreach (long playerAccountId in SessionManager.GetOnlinePlayers())
+            foreach (long playerAccountId in sessions.GetOnlinePlayers())
             {
-                ClientNotifier.Get().Send(playerAccountId, new FactionCompetitionNotification { ActiveIndex = 1, Scores = factionScores });
+                notifier.Send(playerAccountId, new FactionCompetitionNotification { ActiveIndex = 1, Scores = factionScores });
             }
         }
     }

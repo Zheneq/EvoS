@@ -2,6 +2,7 @@ using CentralServer.ApiServer;
 using CentralServer.BridgeServer;
 using CentralServer.LobbyServer.Group;
 using CentralServer.LobbyServer.Matchmaking;
+using CentralServer.LobbyServer.TrustWar;
 using EvoS.Framework.DataAccess;
 using EvoS.Framework.DataAccess.Daos;
 using Microsoft.AspNetCore.Http;
@@ -59,7 +60,11 @@ public class StatusControllerTest : EvosTest
     [Fact]
     public void GetSimpleStatus_ListsOnlinePlayersEachInAGroup()
     {
-        IResult result = StatusController.GetSimpleStatus(_servers, _games, _sessions, _matchmaking, _accounts);
+        TrustWarManager trustWar = new(
+            _accounts, DB.CreateInMemory().MiscDao, _sessions, new RecordingClientNotifier());
+
+        IResult result = StatusController.GetSimpleStatus(
+            _servers, _games, _sessions, _matchmaking, trustWar, _accounts);
 
         StatusController.Status status = Assert.IsType<JsonHttpResult<StatusController.Status>>(result).Value;
         Assert.Equal(_players, status.players.Select(p => p.accountId).Order());

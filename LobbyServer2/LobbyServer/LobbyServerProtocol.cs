@@ -19,6 +19,7 @@ using CentralServer.LobbyServer.Account;
 using CentralServer.LobbyServer.Admin;
 using CentralServer.LobbyServer.Login;
 using CentralServer.LobbyServer.Store;
+using CentralServer.LobbyServer.TrustWar;
 using CentralServer.LobbyServer.Utils;
 using CentralServer.Proxy;
 using EvoS.DirectoryServer.Inventory;
@@ -199,6 +200,7 @@ namespace CentralServer.LobbyServer
             IClientNotifier notifier,
             GameTypeAvailabilityManager availability,
             SubTypeCatalog subTypes,
+            TrustWarManager trustWar,
             AccountDao accounts)
         {
             _sessionRegistry = sessionRegistry;
@@ -220,7 +222,7 @@ namespace CentralServer.LobbyServer
             _gameLifecycle = new GameLifecycleModule(this, _gameRegistry, _customGames, customGameModule, availability);
 
             ILobbyModule[] modules = [
-                new LoginModule(this, _sessionRegistry, _groupRegistry, availability),
+                new LoginModule(this, _sessionRegistry, _groupRegistry, availability, trustWar),
                 new ChatModule(this),
                 new StoreModule(this, accounts),
                 new TelemetryModule(this, _sessionRegistry),

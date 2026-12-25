@@ -38,7 +38,7 @@ public abstract class Game : IDraftHost, IFinalizationHost
             finalizationPolicy,
             DB.Get().MatchHistoryDao,
             MatchmakingManager.Instance,
-            new GameReports(),
+            GameReports.Instance,
             TimeProvider.System);
     }
 

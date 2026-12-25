@@ -13,14 +13,15 @@ namespace Tests;
 
 /// <summary>
 /// Tests for <see cref="TrustWarManager.CalculateTrustWar"/>.
-/// Joined to [Collection("ClientNotifierSeam")] because faction contributions are sent
-/// via the global <see cref="CentralServer.LobbyServer.Session.IClientNotifier"/>.
 /// </summary>
-[Collection("ClientNotifierSeam")]
 public class TrustWarManagerTest(ITestOutputHelper output) : EvosTest(output)
 {
     private const int RibbonId = 1;
     private const int FactionId = 1;
+
+    private readonly DB _db = DB.CreateInMemory();
+    private readonly FakeSessionRegistry _sessions = new();
+    private readonly RecordingClientNotifier _notifier = new();
 
     private sealed class TestGame : PvpGame
     {
@@ -43,7 +44,7 @@ public class TrustWarManagerTest(ITestOutputHelper output) : EvosTest(output)
         public void AddNpcBot(Team team) => TestGames.AddNpcBot(TeamInfo, team);
     }
 
-    private static long MakeAccount()
+    private long MakeAccount()
     {
         long accountId = TestIds.Next();
         PersistedAccountData account = new()
@@ -69,19 +70,18 @@ public class TrustWarManagerTest(ITestOutputHelper output) : EvosTest(output)
                 }
             },
         };
-        DB.Get().AccountDao.CreateAccount(account);
+        _db.AccountDao.CreateAccount(account);
         return accountId;
     }
 
-    private static int FactionXp(long accountId)
+    private int FactionXp(long accountId)
     {
-        return TrustWarManager.GetTotalXPByFactionID(DB.Get().AccountDao.GetAccount(accountId), FactionId);
+        return TrustWarManager.GetTotalXPByFactionID(_db.AccountDao.GetAccount(accountId), FactionId);
     }
 
     [Fact]
     public void OnlyHumanPlayersEarnPoints_OncePerPlayer()
     {
-        using ClientNotifierScope scope = new();
         long winner = MakeAccount();
         long loser = MakeAccount();
         long spectator = MakeAccount();
@@ -91,7 +91,10 @@ public class TrustWarManagerTest(ITestOutputHelper output) : EvosTest(output)
         game.AddNpcBot(Team.TeamB);
         game.AddPlayer(spectator, Team.Spectator);
 
-        TrustWarManager.CalculateTrustWar(
+        TrustWarManager trustWar = new(_db.AccountDao, _db.MiscDao, _sessions, _notifier);
+        _sessions.StartSession(spectator);
+
+        trustWar.CalculateTrustWar(
             game.GameInfo, game.GetHumanPlayerInfos(), new LobbyGameSummary { GameResult = GameResult.TeamAWon });
 
         Assert.Equal(LobbyConfiguration.GetTrustWarGameWonPoints(), FactionXp(winner));
@@ -99,8 +102,18 @@ public class TrustWarManagerTest(ITestOutputHelper output) : EvosTest(output)
         Assert.Equal(0, FactionXp(spectator));
         Assert.Equal(
             [winner, loser],
-            scope.Notifier.Sent
+            _notifier.Sent
                 .Where(s => s.Message is PlayerFactionContributionChangeNotification)
                 .Select(s => s.AccountId));
+
+        // Every online player is told the new score
+        int points = LobbyConfiguration.GetTrustWarGameWonPoints() + LobbyConfiguration.GetTrustWarGamePlayedPoints();
+        Assert.Equal(points, trustWar.GetTrustWarEntry().Points[FactionId]);
+        (long to, FactionCompetitionNotification score) = Assert.Single(
+            _notifier.Sent
+                .Where(s => s.Message is FactionCompetitionNotification)
+                .Select(s => (s.AccountId, (FactionCompetitionNotification)s.Message)));
+        Assert.Equal(spectator, to);
+        Assert.Equal(points, score.Scores[FactionId]);
     }
 }

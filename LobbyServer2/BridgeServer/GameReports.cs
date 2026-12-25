@@ -8,9 +8,13 @@ using log4net;
 
 namespace CentralServer.BridgeServer;
 
-public class GameReports : IGameReports
+public class GameReports(TrustWarManager trustWar, StatsApi stats) : IGameReports
 {
     private static readonly ILog log = LogManager.GetLogger(typeof(GameReports));
+
+    // For Game until the game factory passes it the reports (3d). The container's, once LobbyServices has bound it; a
+    // game made without a container, in a test, sends no reports.
+    public static IGameReports Instance { get; internal set; } = new NoReports();
 
     public async Task SendAsync(IFinalizationHost game, LobbyGameSummary summary, bool sendStats)
     {
@@ -19,7 +23,7 @@ public class GameReports : IGameReports
 
         try
         {
-            TrustWarManager.CalculateTrustWar(game.GameInfo, game.GetHumanPlayerInfos(), summary);
+            trustWar.CalculateTrustWar(game.GameInfo, game.GetHumanPlayerInfos(), summary);
         }
         catch (Exception e)
         {
@@ -30,7 +34,7 @@ public class GameReports : IGameReports
         {
             if (sendStats)
             {
-                await StatsApi.Get().ParseStats(game.GameInfo, game.ServerName, game.ServerBuildVersion, summary);
+                await stats.ParseStats(game.GameInfo, game.ServerName, game.ServerBuildVersion, summary);
             }
 
             DiscordManager.Get().SendGameReport(game.GameInfo, game.ServerName, game.ServerBuildVersion, summary);
@@ -40,5 +44,10 @@ public class GameReports : IGameReports
         {
             log.Error($"Failed to send the reports of {game.ProcessCode}", e);
         }
+    }
+
+    private sealed class NoReports : IGameReports
+    {
+        public Task SendAsync(IFinalizationHost game, LobbyGameSummary summary, bool sendStats) => Task.CompletedTask;
     }
 }

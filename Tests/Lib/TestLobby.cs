@@ -14,11 +14,13 @@ using CentralServer.LobbyServer.Login;
 using CentralServer.LobbyServer.Matchmaking;
 using CentralServer.LobbyServer.Session;
 using CentralServer.LobbyServer.Store;
+using CentralServer.LobbyServer.TrustWar;
 using CentralServer.LobbyServer.Utils;
 using EvoS.Framework.DataAccess;
 using EvoS.Framework.DataAccess.Daos;
 using EvoS.Framework.Network.NetworkMessages;
 using EvoS.Framework.Network.Static;
+using Moq;
 
 namespace Tests.Lib;
 
@@ -63,6 +65,8 @@ public sealed class TestLobby
     /// </summary>
     public CustomGameManager CustomGames { get; }
 
+    public TrustWarManager TrustWar { get; }
+
     /// <summary>The global DB's accounts, where the tests create theirs.</summary>
     public AccountDao Accounts { get; } = DB.Get().AccountDao;
 
@@ -70,6 +74,7 @@ public sealed class TestLobby
     {
         Availability = new GameTypeAvailabilityManager(ClientNotifier.Ambient, SubTypes);
         CustomGames = new CustomGameManager(Games);
+        TrustWar = new TrustWarManager(Accounts, DB.Get().MiscDao, Sessions, Notifier);
     }
 
     public RecordingClientConnection Connect(long accountId, string? userName = null)
@@ -108,7 +113,7 @@ public sealed class TestLobby
         return conn;
     }
 
-    public LoginModule LoginModule(IClientConnection conn) => new(conn, Sessions, Groups, Availability);
+    public LoginModule LoginModule(IClientConnection conn) => new(conn, Sessions, Groups, Availability, TrustWar);
     public ChatModule ChatModule(IClientConnection conn) => new(conn);
     /// <summary>Over the global DB's accounts unless the test passes its own.</summary>
     public StoreModule StoreModule(IClientConnection conn, AccountDao? accounts = null) => new(conn, accounts ?? Accounts);
@@ -148,5 +153,33 @@ public sealed class TestLobby
     }
 
     public LobbyServerProtocol Protocol() =>
-        new(Sessions, Groups, Games, CustomGames, Matchmaking, Penalties, Notifier, Availability, SubTypes, Accounts);
+        new(Sessions, Groups, Games, CustomGames, Matchmaking, Penalties, Notifier, Availability, SubTypes, TrustWar, Accounts);
+
+    /// <summary>
+    /// A protocol over a test's own registries, with custom games, blocks and accounts (empty) that only it sees.
+    /// Other services the protocol needs are mocks, or are built over the test's.
+    /// </summary>
+    public static LobbyServerProtocol ProtocolOver(
+        ISessionRegistry sessions,
+        IGroupRegistry groups,
+        IClientNotifier notifier,
+        IMatchmakingManager? matchmaking = null,
+        CustomGameManager? customGames = null,
+        DB? db = null)
+    {
+        db ??= DB.CreateInMemory();
+        SubTypeCatalog subTypes = TestSubTypeFiles.Catalog();
+        return new LobbyServerProtocol(
+            sessions,
+            groups,
+            Mock.Of<IGameRegistry>(),
+            customGames ?? new CustomGameManager(Mock.Of<IGameRegistry>()),
+            matchmaking ?? Mock.Of<IMatchmakingManager>(),
+            Mock.Of<IQueuePenaltyManager>(),
+            notifier,
+            new GameTypeAvailabilityManager(notifier, subTypes),
+            subTypes,
+            new TrustWarManager(db.AccountDao, db.MiscDao, sessions, notifier),
+            db.AccountDao);
+    }
 }

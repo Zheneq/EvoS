@@ -70,6 +70,7 @@ namespace CentralServer.ApiServer
             IGameRegistry gameRegistry,
             ISessionRegistry sessions,
             IMatchmakingManager matchmaking,
+            TrustWarManager trustWar,
             AccountDao accounts)
         {
             List<BridgeServerProtocol> servers = serverPool.GetServers();
@@ -78,7 +79,7 @@ namespace CentralServer.ApiServer
             long[] factionsData = Array.Empty<long>();
             if (LobbyConfiguration.IsTrustWarEnabled())
             {
-                factionsData = TrustWarManager.getTrustWarEntry().Points;
+                factionsData = trustWar.GetTrustWarEntry().Points;
             }
 
             Status status = new Status

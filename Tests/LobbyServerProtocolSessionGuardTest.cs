@@ -32,17 +32,8 @@ public class LobbyServerProtocolSessionGuardTest : EvosTest
         _groups = new GroupManager(_sessions.Object, new RecordingClientNotifier(), Mock.Of<AccountDao>(), TimeProvider.System);
     }
 
-    private LobbyServerProtocol MakeProtocol() => new(
-        _sessions.Object,
-        _groups,
-        Mock.Of<IGameRegistry>(),
-        new CustomGameManager(Mock.Of<IGameRegistry>()),
-        _matchmaking.Object,
-        Mock.Of<IQueuePenaltyManager>(),
-        new RecordingClientNotifier(),
-        new GameTypeAvailabilityManager(new RecordingClientNotifier(), TestSubTypeFiles.Catalog()),
-        TestSubTypeFiles.Catalog(),
-        Mock.Of<AccountDao>());
+    private LobbyServerProtocol MakeProtocol() =>
+        TestLobby.ProtocolOver(_sessions.Object, _groups, new RecordingClientNotifier(), _matchmaking.Object);
 
     // The connection holds the account's session, and the account is in a solo group
     private LobbyServerProtocol Registered(long accountId)

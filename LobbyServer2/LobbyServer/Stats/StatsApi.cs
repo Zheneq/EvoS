@@ -1,6 +1,7 @@
 ﻿using EvoS.Framework;
 using EvoS.Framework.Constants.Enums;
 using EvoS.Framework.DataAccess;
+using EvoS.Framework.DataAccess.Daos;
 using EvoS.Framework.Network.Static;
 using log4net;
 using Newtonsoft.Json;
@@ -18,12 +19,15 @@ namespace CentralServer.LobbyServer.Stats
     public class StatsApi
     {
         private static readonly ILog log = LogManager.GetLogger(typeof(StatsApi));
-        private static StatsApi _instance;
+        private readonly AccountDao _accounts;
+        private readonly TimeProvider _time;
         private readonly StatsConfiguration conf;
-        private static HttpClient client;
+        private readonly HttpClient client;
 
-        public StatsApi()
+        public StatsApi(AccountDao accounts, TimeProvider time)
         {
+            _accounts = accounts;
+            _time = time;
             conf = LobbyConfiguration.GetStatsConfiguration();
             if (!conf.Enabled)
             {
@@ -46,14 +50,9 @@ namespace CentralServer.LobbyServer.Stats
             }
         }
 
-        public static StatsApi Get()
-        {
-            return _instance ??= new StatsApi();
-        }
-
         public async Task ParseStats(LobbyGameInfo gameInfo, string serverName, string serverVersion, LobbyGameSummary gameSummary)
         {
-            if (Get().conf.Enabled != true)
+            if (!conf.Enabled)
             {
                 return;
             }
@@ -104,7 +103,7 @@ namespace CentralServer.LobbyServer.Stats
                 {
                     data = new
                     {
-                        date = DateTime.UtcNow.ToString("o"), // ISO 8601 format
+                        date = _time.GetUtcNow().UtcDateTime.ToString("o"), // ISO 8601 format
                         gameid = gameId,
                         teamwin = teamWin,
                         turns,
@@ -121,7 +120,7 @@ namespace CentralServer.LobbyServer.Stats
                 string json = JsonConvert.SerializeObject(gameData);
                 StringContent content = new(json, Encoding.UTF8, "application/json");
 
-                HttpResponseMessage response = await client.PostAsync($"{Get().conf.ApiUrl}/games", content);
+                HttpResponseMessage response = await client.PostAsync($"{conf.ApiUrl}/games", content);
 
                 if (response.IsSuccessStatusCode)
                 {
@@ -135,7 +134,7 @@ namespace CentralServer.LobbyServer.Stats
                         string handle;
                         if (player.AccountId != 0)
                         {
-                            PersistedAccountData account = DB.Get().AccountDao.GetAccount(player.AccountId);
+                            PersistedAccountData account = _accounts.GetAccount(player.AccountId);
                             handle = account?.Handle ?? "UNKNOWN";
                         }
                         else
@@ -201,7 +200,7 @@ namespace CentralServer.LobbyServer.Stats
                         string jsonPlayer = JsonConvert.SerializeObject(playerGameData);
                         StringContent contentPlayer = new(jsonPlayer, Encoding.UTF8, "application/json");
 
-                        HttpResponseMessage responsePlayer = await client.PostAsync($"{Get().conf.ApiUrl}/stats", contentPlayer);
+                        HttpResponseMessage responsePlayer = await client.PostAsync($"{conf.ApiUrl}/stats", contentPlayer);
 
                         if (responsePlayer.IsSuccessStatusCode)
                         {
@@ -234,7 +233,7 @@ namespace CentralServer.LobbyServer.Stats
                                 string jsonAbility = JsonConvert.SerializeObject(playerAbilityData);
                                 StringContent contentAbility = new(jsonAbility, Encoding.UTF8, "application/json");
 
-                                HttpResponseMessage responseAbility = await client.PostAsync($"{Get().conf.ApiUrl}/advancedstats", contentAbility);
+                                HttpResponseMessage responseAbility = await client.PostAsync($"{conf.ApiUrl}/advancedstats", contentAbility);
                                 string responseBodyAdvanced1 = await responseAbility.Content.ReadAsStringAsync();
 
                                 if (!responseAbility.IsSuccessStatusCode)

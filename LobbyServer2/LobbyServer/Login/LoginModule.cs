@@ -36,6 +36,7 @@ public class LoginModule : ILobbyModule
     private readonly ISessionRegistry _sessionRegistry;
     private readonly IGroupRegistry _groupRegistry;
     private readonly GameTypeAvailabilityManager _availability;
+    private readonly TrustWarManager _trustWar;
     
     public const string LoginFailed = "Login failed";
 
@@ -43,12 +44,14 @@ public class LoginModule : ILobbyModule
         IClientConnection conn,
         ISessionRegistry sessionRegistry,
         IGroupRegistry groupRegistry,
-        GameTypeAvailabilityManager availability)
+        GameTypeAvailabilityManager availability,
+        TrustWarManager trustWar)
     {
         _conn = conn;
         _sessionRegistry = sessionRegistry;
         _groupRegistry = groupRegistry;
         _availability = availability;
+        _trustWar = trustWar;
     }
 
     public void Register(IHandlerRegistry registry)
@@ -131,7 +134,7 @@ public class LoginModule : ILobbyModule
 
         if (LobbyConfiguration.IsTrustWarEnabled())
         {
-            TrustWarEntry trustWar = TrustWarManager.getTrustWarEntry();
+            TrustWarEntry trustWar = _trustWar.GetTrustWarEntry();
             factionCompetitionNotification = new FactionCompetitionNotification()
             {
                 ActiveIndex = 1,

@@ -13,7 +13,6 @@ using CentralServer.LobbyServer.Friend;
 using CentralServer.LobbyServer.Group;
 using CentralServer.LobbyServer.Matchmaking;
 using CentralServer.LobbyServer.Session;
-using CentralServer.LobbyServer.Stats;
 using CentralServer.LobbyServer.Utils;
 using EvoS.Framework;
 using EvoS.Framework.Misc;
@@ -79,7 +78,6 @@ namespace CentralServer
             await DiscordManager.Get().Start(
                 _app.Services.GetRequiredService<IQueuePenaltyManager>(),
                 _app.Services.GetRequiredService<GameServerKeyManager>());
-            StatsApi.Get();
             AdminManager.Get().Start(_app.Services.GetRequiredService<AccountPenaltyExpiry>());
 
             FriendsTask friendsTask = new FriendsTask(CancellationToken.None);

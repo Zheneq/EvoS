@@ -63,17 +63,8 @@ public class GroupManagerConnectionTest : EvosTest, IAsyncLifetime
 
     private LobbyServerProtocol MakeConnection(long accountId)
     {
-        LobbyServerProtocol conn = new(
-            _sessions,
-            _groups,
-            Mock.Of<IGameRegistry>(),
-            _customGames,
-            Mock.Of<IMatchmakingManager>(),
-            Mock.Of<IQueuePenaltyManager>(),
-            _notifier,
-            new GameTypeAvailabilityManager(_notifier, TestSubTypeFiles.Catalog()),
-            TestSubTypeFiles.Catalog(),
-            DB.Get().AccountDao);
+        LobbyServerProtocol conn = TestLobby.ProtocolOver(
+            _sessions, _groups, _notifier, customGames: _customGames, db: DB.Get());
         conn.Initialize(accountId, $"groupconn{accountId}", accountId);
         return conn;
     }
