@@ -11,7 +11,7 @@ namespace Tests.Architecture;
 /// <summary>
 /// A class the container builds receives its DAOs and its clock (doc 12, section F): it does not call
 /// <c>DB.Get()</c>, <c>DateTime.Now</c>/<c>UtcNow</c>, <c>DateTimeOffset.Now</c>/<c>UtcNow</c> or
-/// <c>Task.Delay</c>. Covers the implementation types <see cref="LobbyServices.AddLobbyServices"/> and
+/// <c>Task.Delay</c> on the system clock. Covers the implementation types <see cref="LobbyServices.AddLobbyServices"/> and
 /// <see cref="LobbyServices.AddLobbyBackgroundServices"/> register and every
 /// <see cref="ILobbyModule"/>, with their static initializers, lambdas, async methods and nested types.
 /// One line per class and member called.
@@ -20,7 +20,6 @@ public class InjectedClassPurityTest
 {
     private static readonly string[] Allowed =
     [
-        "CentralServer.BridgeServer.ServerManager -> Task.Delay",
         "CentralServer.LobbyServer.Account.AccountModule -> DB.Get()",
         "CentralServer.LobbyServer.Admin.AdminModule -> DB.Get()",
         "CentralServer.LobbyServer.Group.GroupModule -> DB.Get()",
@@ -98,12 +97,14 @@ public class InjectedClassPurityTest
             "Get" when type == typeof(DB) => "DB.Get()",
             "get_Now" or "get_UtcNow" when type == typeof(DateTime) || type == typeof(DateTimeOffset)
                 => $"{type.Name}.{method.Name["get_".Length..]}",
-            "Delay" when type == typeof(Task) => "Task.Delay",
+            "Delay" when type == typeof(Task)
+                         && method.GetParameters().All(parameter => parameter.ParameterType != typeof(TimeProvider))
+                => "Task.Delay",
             _ => null,
         };
     }
 
-    /// <summary>Each violation, plus a use that must not count.</summary>
+    /// <summary>Each violation, plus uses that must not count.</summary>
     private class Fixture
     {
         private static readonly DateTimeOffset Started = DateTimeOffset.UnixEpoch;
@@ -114,6 +115,7 @@ public class InjectedClassPurityTest
         public DateTime Property => DateTime.UtcNow;
         public DateTimeOffset Offset() => DateTimeOffset.UtcNow;
         public async Task InAsync() => await Task.Delay(1);
+        public async Task InjectedDelay(TimeProvider time) => await Task.Delay(TimeSpan.Zero, time);
 
         public DateTimeOffset Injected(TimeProvider time) => time.GetUtcNow() + (Started - Clock());
     }

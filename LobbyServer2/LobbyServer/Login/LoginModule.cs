@@ -1,9 +1,6 @@
 using System;
 using System.Collections.Generic;
-using System.IO;
 using System.Linq;
-using System.Net.Http;
-using System.Text;
 using CentralServer.LobbyServer.Chat;
 using CentralServer.LobbyServer.Config;
 using CentralServer.LobbyServer.Friend;
@@ -22,16 +19,13 @@ using EvoS.Framework.Network.NetworkMessages;
 using EvoS.Framework.Network.Static;
 using EvoS.Framework.Network.WebSocket;
 using log4net;
-using Newtonsoft.Json.Linq;
 using static EvoS.Framework.DataAccess.Daos.MiscDao;
-using static EvoS.Framework.Misc.GameUtils;
 
 namespace CentralServer.LobbyServer.Login;
 
 public class LoginModule : ILobbyModule
 {
     private static readonly ILog log = LogManager.GetLogger(typeof(LoginModule));
-    private static readonly Lazy<string> CachedPatchNotes = new(FetchGithubPatchNotes);
     private readonly IClientConnection _conn;
     private readonly ISessionRegistry _sessionRegistry;
     private readonly IGroupRegistry _groupRegistry;
@@ -39,6 +33,7 @@ public class LoginModule : ILobbyModule
     private readonly TrustWarManager _trustWar;
     private readonly FriendManager _friends;
     private readonly AdminMessageManager _adminMessages;
+    private readonly IPatchNotes _patchNotes;
     
     public const string LoginFailed = "Login failed";
 
@@ -49,7 +44,8 @@ public class LoginModule : ILobbyModule
         GameTypeAvailabilityManager availability,
         TrustWarManager trustWar,
         FriendManager friends,
-        AdminMessageManager adminMessages)
+        AdminMessageManager adminMessages,
+        IPatchNotes patchNotes)
     {
         _conn = conn;
         _sessionRegistry = sessionRegistry;
@@ -58,6 +54,7 @@ public class LoginModule : ILobbyModule
         _trustWar = trustWar;
         _friends = friends;
         _adminMessages = adminMessages;
+        _patchNotes = patchNotes;
     }
 
     public void Register(IHandlerRegistry registry)
@@ -201,7 +198,7 @@ public class LoginModule : ILobbyModule
             MOTDText = GetMotdText(), // "alert" text
             ReleaseNotesHeader = LobbyConfiguration.GetPatchNotesHeader(),
             ReleaseNotesDescription = LobbyConfiguration.GetPatchNotesDescription(),
-            ReleaseNotesText = CachedPatchNotes.Value ?? LobbyConfiguration.GetPatchNotesText()
+            ReleaseNotesText = _patchNotes.Text ?? LobbyConfiguration.GetPatchNotesText()
         };
     }
 
@@ -223,47 +220,6 @@ public class LoginModule : ILobbyModule
             return msg.Message.FillMissingLocalizations(); // otherwise is just won't show if there is no loc for the active language
         }
         return LobbyConfiguration.GetMOTDPopUpText();
-    }
-
-    private static string FetchGithubPatchNotes()
-    {
-        if (LobbyConfiguration.GetPatchNotesCommitsUrl().IsNullOrEmpty())
-        {
-            return null;
-        }
-
-        try
-        {
-            using HttpClient httpClient = new HttpClient();
-            httpClient.DefaultRequestHeaders.UserAgent.ParseAdd("Mozilla/5.0 (compatible; Evos/1.0)");
-            var request = new HttpRequestMessage(HttpMethod.Get, LobbyConfiguration.GetPatchNotesCommitsUrl());
-            var response = httpClient.Send(request);
-            using var reader = new StreamReader(response.Content.ReadAsStream());
-            string json = reader.ReadToEnd();
-            JArray array = JArray.Parse(json);
-            StringBuilder parsed = new StringBuilder();
-            foreach (JObject obj in array)
-            {
-                string sha = obj["sha"].ToString();
-                string author = obj["commit"]["author"]["name"].ToString();
-                string message = obj["commit"]["message"].ToString();
-                List<string> parts = message.Split('\n').ToList();
-                string title = parts[0];
-                parts.RemoveAt(0);
-                message = String.Join('\n', parts);
-                parsed.AppendLine($"<size=20>[{sha.Substring(0, 7)}] <color=#ff66ff>{author}</color></size>");
-                parsed.AppendLine($"<size=30><b>{title}</b></size>");
-                parsed.AppendLine($"{message}\n\n\n");
-            }
-
-            return parsed.ToString();
-        }
-        catch (Exception e)
-        {
-            log.Info($"Could not get github commits {e.Message}");
-        }
-
-        return null;
     }
 
     private void SendError(WebSocketResponseMessage response, int requestId,

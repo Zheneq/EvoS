@@ -40,7 +40,7 @@ public sealed class TestLobby
 
     public ISessionRegistry Sessions { get; }
     public IGroupRegistry Groups { get; }
-    public IServerPool Servers { get; } = new ServerManager();
+    public IServerPool Servers { get; } = new ServerManager(TimeProvider.System);
     public IGameRegistry Games { get; }
     public IQueuePenaltyManager Penalties { get; }
     public IQueuePriorityManager Priority { get; } = new QueuePriorityManager(TimeProvider.System);
@@ -75,6 +75,9 @@ public sealed class TestLobby
     public CrashReportManager CrashReports { get; }
 
     public AdminMessageManager AdminMessages { get; } = new(DB.Get().AdminMessageDao, TimeProvider.System);
+
+    /// <summary>None: the server's asks GitHub.</summary>
+    public IPatchNotes PatchNotes { get; } = Mock.Of<IPatchNotes>();
 
     public ChatManager Chat { get; }
 
@@ -140,7 +143,7 @@ public sealed class TestLobby
         return conn;
     }
 
-    public LoginModule LoginModule(IClientConnection conn) => new(conn, Sessions, Groups, Availability, TrustWar, Friends, AdminMessages);
+    public LoginModule LoginModule(IClientConnection conn) => new(conn, Sessions, Groups, Availability, TrustWar, Friends, AdminMessages, PatchNotes);
     public ChatModule ChatModule(IClientConnection conn) => new(conn, Chat);
     /// <summary>Over the global DB's accounts unless the test passes its own.</summary>
     public StoreModule StoreModule(IClientConnection conn, AccountDao? accounts = null) => new(conn, accounts ?? Accounts);
@@ -180,7 +183,7 @@ public sealed class TestLobby
     }
 
     public LobbyServerProtocol Protocol() =>
-        new(Sessions, Groups, Games, Servers, CustomGames, SoloGames, Matchmaking, Penalties, Notifier, Availability, SubTypes, TrustWar, Chat, Friends, CrashReports, AdminMessages, Accounts);
+        new(Sessions, Groups, Games, Servers, CustomGames, SoloGames, Matchmaking, Penalties, Notifier, Availability, SubTypes, TrustWar, Chat, Friends, CrashReports, AdminMessages, PatchNotes, Accounts);
 
     /// <summary>
     /// A protocol over a test's own registries, with custom games, blocks and accounts (empty) that only it sees.
@@ -214,6 +217,7 @@ public sealed class TestLobby
             new FriendManager(db.AccountDao, sessions, notifier),
             CrashReportsOver(sessions, notifier, db),
             new AdminMessageManager(db.AdminMessageDao, TimeProvider.System),
+            Mock.Of<IPatchNotes>(),
             db.AccountDao);
     }
 

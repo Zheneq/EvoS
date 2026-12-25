@@ -1,10 +1,5 @@
 ﻿using System;
-using System.Net.WebSockets;
 using System.Threading.Tasks;
-using CentralServer.BridgeServer;
-using CentralServer.LobbyServer;
-using CentralServer.LobbyServer.Discord;
-using CentralServer.LobbyServer.Group;
 using CentralServer.LobbyServer.Matchmaking;
 using CentralServer.LobbyServer.Session;
 using CentralServer.LobbyServer.Utils;
@@ -12,7 +7,6 @@ using EvoS.Framework;
 using EvoS.Framework.Misc;
 using log4net;
 using Microsoft.AspNetCore.Builder;
-using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -49,19 +43,7 @@ namespace CentralServer
                 // Not StopAsync: RunUntilStopped stops the app on this signal, and it would stop twice
                 _app.Lifetime.StopApplication);
 
-            _app.UseWebSockets(new WebSocketOptions
-            {
-                KeepAliveInterval = EvosConfiguration.GetLobbyServerTimeOut()
-            });
-            _app.Map("/LobbyGameClientSessionManager",
-                sub => sub.Run(context => AcceptConnection(context,
-                    context.RequestServices.GetRequiredService<LobbyServerProtocol>(),
-                    // Ping game clients and drop those that stop answering, so that a crashed client does not stay
-                    // online until TCP gives up. Game servers keep the one-way keep-alive.
-                    new WebSocketAcceptContext { KeepAliveTimeout = EvosConfiguration.GetLobbyServerKeepAliveTimeout() })));
-            _app.Map("/BridgeServer",
-                sub => sub.Run(context => AcceptConnection(context,
-                    context.RequestServices.GetRequiredService<BridgeServerProtocol>())));
+            LobbyEndpoints.Map(_app);
 
             _app.Urls.Add($"http://0.0.0.0:{port}");
             await _app.StartAsync();
@@ -106,21 +88,6 @@ namespace CentralServer
             ReloadableConfig.ShutdownAll();
 
             log.Info("Lobby server is not listening, exiting...");
-        }
-
-        private static async Task AcceptConnection<TMessage>(
-            HttpContext context,
-            WebSocketBehaviorBase<TMessage> behavior,
-            WebSocketAcceptContext acceptContext = null)
-        {
-            if (!context.WebSockets.IsWebSocketRequest)
-            {
-                context.Response.StatusCode = StatusCodes.Status400BadRequest;
-                return;
-            }
-
-            using WebSocket socket = await context.WebSockets.AcceptWebSocketAsync(acceptContext ?? new WebSocketAcceptContext());
-            await behavior.RunConnection(socket, context);
         }
 
         public enum PendingShutdownType

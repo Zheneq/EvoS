@@ -210,6 +210,7 @@ namespace CentralServer.LobbyServer
             FriendManager friends,
             CrashReportManager crashReports,
             AdminMessageManager adminMessages,
+            IPatchNotes patchNotes,
             AccountDao accounts)
         {
             _sessionRegistry = sessionRegistry;
@@ -233,7 +234,7 @@ namespace CentralServer.LobbyServer
             _gameLifecycle = new GameLifecycleModule(this, _gameRegistry, _customGames, customGameModule, availability, soloGames, accounts);
 
             ILobbyModule[] modules = [
-                new LoginModule(this, _sessionRegistry, _groupRegistry, availability, trustWar, _friends, adminMessages),
+                new LoginModule(this, _sessionRegistry, _groupRegistry, availability, trustWar, _friends, adminMessages, patchNotes),
                 new ChatModule(this, chat),
                 new StoreModule(this, accounts),
                 new TelemetryModule(this, _sessionRegistry, crashReports),

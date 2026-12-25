@@ -143,7 +143,7 @@ public class GameEndedTest(ITestOutputHelper output) : EvosTest(output)
             SubTypes = [new GameSubType()],
         }, TestSubTypeFiles.Catalog().Get(GameType.Custom));
         game.GameInfo.GameStatus = status;
-        IGameRegistry registry = new GameManager(new ServerManager());
+        IGameRegistry registry = new GameManager(new ServerManager(TimeProvider.System));
         registry.RegisterGame(game.ProcessCode, game);
         return (game, registry);
     }
@@ -204,7 +204,7 @@ public class GameEndedTest(ITestOutputHelper output) : EvosTest(output)
     {
         using ClientNotifierScope _ = new(Lobby);
         EndingGame game = StartGame().Game;
-        IGameRegistry registry = new GameManager(new ServerManager());
+        IGameRegistry registry = new GameManager(new ServerManager(TimeProvider.System));
         registry.RegisterGame(game.ProcessCode, game);
         List<(LobbyGameSummary? Summary, GameStatus Status)> seen = [];
         game.OnGameFinished += finished => seen.Add((finished.GameSummary, finished.GameStatus));
@@ -249,7 +249,7 @@ public class GameEndedTest(ITestOutputHelper output) : EvosTest(output)
     {
         using ClientNotifierScope _ = new(Lobby);
         (EndingGame game, MatchPlayerData teamA, MatchPlayerData teamB) = StartGame();
-        IGameRegistry registry = new GameManager(new ServerManager());
+        IGameRegistry registry = new GameManager(new ServerManager(TimeProvider.System));
         registry.RegisterGame(game.ProcessCode, game);
         int raised = 0;
         game.OnGameFinished += _ => raised++;

@@ -9,7 +9,7 @@ using MoreLinq;
 
 namespace CentralServer.BridgeServer
 {
-    public class ServerManager : IServerPool
+    public class ServerManager(TimeProvider time) : IServerPool
     {
         private static readonly ILog log = LogManager.GetLogger(typeof(ServerManager));
 
@@ -113,12 +113,13 @@ namespace CentralServer.BridgeServer
             await Task.Delay(
                 LobbyConfiguration.GetServerGGTime()
                 + LobbyConfiguration.GetServerShutdownTime()
-                + TimeSpan.FromSeconds(15));
+                + TimeSpan.FromSeconds(15),
+                time);
 
             if (server.IsConnected)
             {
                 server.Shutdown();
-                await Task.Delay(TimeSpan.FromSeconds(10));
+                await Task.Delay(TimeSpan.FromSeconds(10), time);
             }
             if (server.IsConnected)
             {

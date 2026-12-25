@@ -18,7 +18,7 @@ public class GameRegistryReconnectTest : EvosTest
 
     public GameRegistryReconnectTest(ITestOutputHelper output) : base(output)
     {
-        _servers = new ServerManager();
+        _servers = new ServerManager(TimeProvider.System);
         _games = new GameManager(_servers);
     }
 

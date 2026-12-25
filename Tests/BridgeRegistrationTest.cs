@@ -13,7 +13,7 @@ namespace Tests;
 /// </summary>
 public class BridgeRegistrationTest(ITestOutputHelper output) : EvosTest(output)
 {
-    private readonly ServerManager _servers = new();
+    private readonly ServerManager _servers = new(TimeProvider.System);
     private readonly Mock<IGameServerKeys> _keys = new();
 
     private BridgeServerProtocol Connection() =>

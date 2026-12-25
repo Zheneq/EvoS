@@ -55,7 +55,6 @@ public class StaticStateRatchetTest
         "CentralServer.LobbyServer.Group.GroupMessages.NotInGroupMember",
         "CentralServer.LobbyServer.Group.GroupMessages.NotTheLeader",
         "CentralServer.LobbyServer.LobbyServerProtocol._connectionCounter",
-        "CentralServer.LobbyServer.Login.LoginModule.CachedPatchNotes",
         "CentralServer.LobbyServer.Matchmaking.Elo.EloLock",
         "CentralServer.LobbyServer.Matchmaking.MatchmakingQueue.LabelNames",
         "CentralServer.LobbyServer.ProtocolPatcher.Mapping",

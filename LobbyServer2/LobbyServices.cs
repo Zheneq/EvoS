@@ -11,6 +11,7 @@ using CentralServer.LobbyServer.Event;
 using CentralServer.LobbyServer.Friend;
 using CentralServer.LobbyServer.Gamemode;
 using CentralServer.LobbyServer.Group;
+using CentralServer.LobbyServer.Login;
 using CentralServer.LobbyServer.Matchmaking;
 using CentralServer.LobbyServer.Session;
 using CentralServer.LobbyServer.SoloGames;
@@ -48,6 +49,7 @@ public static class LobbyServices
         services.AddSingleton<FriendManager>();
         services.AddSingleton<CrashReportManager>();
         services.AddSingleton<AdminMessageManager>();
+        services.AddSingleton<IPatchNotes, GithubPatchNotes>();
         services.AddSingleton<AdminManager>();
         services.AddSingleton<UsernameRequestManager>();
         services.AddSingleton<DiscordManager>();

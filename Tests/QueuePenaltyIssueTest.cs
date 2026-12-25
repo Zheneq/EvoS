@@ -639,7 +639,7 @@ public class QueuePenaltyIssueTest : EvosTest
         using ClientNotifierScope _ = new(Lobby);
         TestGame game = new(draft: false, GameStatus.Started, MakeAccounts(PlayerCount));
         Leave(game, 0);
-        IGameRegistry registry = new GameManager(new ServerManager());
+        IGameRegistry registry = new GameManager(new ServerManager(TimeProvider.System));
         registry.RegisterGame(game.ProcessCode, game);
 
         registry.StopAllGames();
@@ -654,7 +654,7 @@ public class QueuePenaltyIssueTest : EvosTest
         TestGame game = new(draft: false, GameStatus.Started, MakeAccounts(PlayerCount));
         LeaveEarly(game, 0);
         game.End(GameResult.TeamAWon);
-        IGameRegistry registry = new GameManager(new ServerManager());
+        IGameRegistry registry = new GameManager(new ServerManager(TimeProvider.System));
         registry.RegisterGame(game.ProcessCode, game);
 
         registry.StopAllGames();
