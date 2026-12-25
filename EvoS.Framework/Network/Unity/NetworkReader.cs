@@ -8,34 +8,22 @@ namespace EvoS.Framework.Network.Unity
     {
         private NetBuffer m_buf;
         private const int k_MaxStringLength = 32768;
-        private const int k_InitialStringBufferSize = 1024;
-        private static byte[] s_StringReaderBuffer;
-        private static Encoding s_Encoding;
+        // Nothing else static: messages from several game servers are read at the same time, on different threads
+        private static readonly Encoding s_Encoding = new UTF8Encoding();
 
         public NetworkReader()
         {
             m_buf = new NetBuffer();
-            Initialize();
         }
 
         public NetworkReader(NetworkWriter writer)
         {
             m_buf = new NetBuffer(writer.AsArray());
-            Initialize();
         }
 
         public NetworkReader(byte[] buffer)
         {
             m_buf = new NetBuffer(buffer);
-            Initialize();
-        }
-
-        private static void Initialize()
-        {
-            if (s_Encoding != null)
-                return;
-            s_StringReaderBuffer = new byte[1024];
-            s_Encoding = new UTF8Encoding();
         }
 
         public uint Position
@@ -202,10 +190,7 @@ namespace EvoS.Framework.Network.Unity
                 return "";
             if (num >= 32768)
                 throw new IndexOutOfRangeException("ReadString() too long: " + num);
-            while (num > s_StringReaderBuffer.Length)
-                s_StringReaderBuffer = new byte[s_StringReaderBuffer.Length * 2];
-            m_buf.ReadBytes(s_StringReaderBuffer, num);
-            return new string(s_Encoding.GetChars(s_StringReaderBuffer, 0, num));
+            return s_Encoding.GetString(ReadBytes(num));
         }
 
         public char ReadChar()

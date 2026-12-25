@@ -12,26 +12,17 @@ namespace EvoS.Framework.Network.Unity
         
         private const int k_MaxStringLength = 32768;
         private NetBuffer m_Buffer;
-        private static Encoding s_Encoding;
-        private static byte[] s_StringWriteBuffer;
-        private static UIntFloat s_FloatConverter;
+        // Nothing else static: messages to several game servers are written at the same time, on different threads
+        private static readonly Encoding s_Encoding = new UTF8Encoding();
 
         public NetworkWriter()
         {
             m_Buffer = new NetBuffer();
-            if (s_Encoding != null)
-                return;
-            s_Encoding = new UTF8Encoding();
-            s_StringWriteBuffer = new byte[32768];
         }
 
         public NetworkWriter(byte[] buffer)
         {
             m_Buffer = new NetBuffer(buffer);
-            if (s_Encoding != null)
-                return;
-            s_Encoding = new UTF8Encoding();
-            s_StringWriteBuffer = new byte[32768];
         }
 
         public short Position => (short) m_Buffer.Position;
@@ -232,14 +223,12 @@ namespace EvoS.Framework.Network.Unity
 
         public void Write(float value)
         {
-            s_FloatConverter.floatValue = value;
-            Write(s_FloatConverter.intValue);
+            Write(BitConverter.SingleToUInt32Bits(value));
         }
 
         public void Write(double value)
         {
-            s_FloatConverter.doubleValue = value;
-            Write(s_FloatConverter.longValue);
+            Write(BitConverter.DoubleToUInt64Bits(value));
         }
 
         public void Write(Decimal value)
@@ -263,9 +252,7 @@ namespace EvoS.Framework.Network.Unity
                 if (byteCount >= 32768)
                     throw new IndexOutOfRangeException("Serialize(string) too long: " + value.Length);
                 Write((ushort) byteCount);
-                int bytes = s_Encoding.GetBytes(value, 0, value.Length, s_StringWriteBuffer,
-                    0);
-                m_Buffer.WriteBytes(s_StringWriteBuffer, (ushort) bytes);
+                m_Buffer.WriteBytes(s_Encoding.GetBytes(value), (ushort) byteCount);
             }
         }
 
