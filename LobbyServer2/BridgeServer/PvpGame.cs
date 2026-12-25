@@ -9,6 +9,7 @@ using CentralServer.LobbyServer.Session;
 using CentralServer.LobbyServer.Utils;
 using EvoS.Framework.Constants.Enums;
 using EvoS.Framework.DataAccess.Daos;
+using EvoS.Framework.Misc;
 using EvoS.Framework.Network.Static;
 using log4net;
 using MoreLinq.Extensions;
@@ -18,6 +19,8 @@ namespace CentralServer.BridgeServer;
 public class PvpGame: Game
 {
     private static readonly ILog log = LogManager.GetLogger(typeof(PvpGame));
+
+    private readonly PvpRosterBuilder _rosterBuilder;
 
     public PvpGame(
         BridgeServerProtocol server,
@@ -32,6 +35,7 @@ public class PvpGame: Game
         TimeProvider time)
         : base(FinalizationPolicy.Pvp, sessions, notifier, games, penalties, priority, accounts, history, reports, time)
     {
+        _rosterBuilder = new PvpRosterBuilder(sessions, accounts);
         AssignServer(server);
     }
 
@@ -72,6 +76,21 @@ public class PvpGame: Game
             teamA, teamB, gameType, gameSubTypes, subTypeSnapshot, subTypeIndex, queueEntryTimes, parameters));
     }
 
+    // Returns false if a player is not online any more, because of whom the match is cancelled
+    protected bool FillTeams(List<MatchPlayerData> teamA, List<MatchPlayerData> teamB)
+    {
+        Players = [.. teamA, .. teamB];
+        (LobbyServerTeamInfo roster, PersistedAccountData offlinePlayer) =
+            _rosterBuilder.Build(teamA, teamB, GameSubType);
+        TeamInfo = roster;
+        if (offlinePlayer is not null)
+        {
+            CancelMatch(offlinePlayer.Handle, offlinePlayer.AccountId);
+            return false;
+        }
+        return true;
+    }
+
     private async Task StartGameFlowAsync(
         List<MatchPlayerData> teamA,
         List<MatchPlayerData> teamB,
@@ -90,7 +109,7 @@ public class PvpGame: Game
         QueueEntryTimes = queueEntryTimes ?? new Dictionary<long, DateTime>();
 
         // Fill Teams
-        if (!FillTeam(teamA, Team.TeamA, GameSubType) || !FillTeam(teamB, Team.TeamB, GameSubType))
+        if (!FillTeams(teamA, teamB))
         {
             return;
         }

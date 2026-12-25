@@ -80,11 +80,7 @@ public class GameEndedTest(ITestOutputHelper output) : EvosTest(output)
         }
 
         // As PvpGame.StartGameAsync does; the players must be logged in
-        public void Fill(MatchPlayerData teamA, MatchPlayerData teamB)
-        {
-            Assert.True(FillTeam([teamA], Team.TeamA, GameSubType));
-            Assert.True(FillTeam([teamB], Team.TeamB, GameSubType));
-        }
+        public void Fill(MatchPlayerData teamA, MatchPlayerData teamB) => Assert.True(FillTeams([teamA], [teamB]));
 
         public void SetSkipEloUpdate(bool skip) => SkipEloUpdate = skip;
 

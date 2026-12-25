@@ -413,7 +413,7 @@ public class DraftController(IDraftHost host, TimeProvider timeProvider = null)
             }
         }
 
-        CharacterType characterType = Game.PickCharacter(
+        CharacterType characterType = CharacterRules.PickCharacter(
             teammateCharacters,
             usedCharacterTypes.Union(teammateCharacters).ToHashSet(),
             forBot: true);

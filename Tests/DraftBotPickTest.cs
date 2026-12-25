@@ -94,7 +94,7 @@ public class DraftBotPickTest
 
         Assert.Equal(
             tanks[0],
-            Game.PickCharacter(new HashSet<CharacterType>(), tanks.Skip(1).ToHashSet(), forBot: true));
+            CharacterRules.PickCharacter(new HashSet<CharacterType>(), tanks.Skip(1).ToHashSet(), forBot: true));
     }
 
     [Fact]
@@ -105,7 +105,7 @@ public class DraftBotPickTest
             .Select(kv => kv.Key)
             .ToHashSet();
 
-        CharacterType characterType = Game.PickCharacter(new HashSet<CharacterType>(), tanks, forBot: true);
+        CharacterType characterType = CharacterRules.PickCharacter(new HashSet<CharacterType>(), tanks, forBot: true);
 
         Assert.DoesNotContain(characterType, tanks);
         Assert.True(CharacterConfigs.Characters[characterType].AllowForBots);

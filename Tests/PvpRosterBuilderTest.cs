@@ -1,3 +1,4 @@
+using CentralServer.BridgeServer;
 using CentralServer.LobbyServer.Character;
 using CentralServer.LobbyServer.Matchmaking;
 using CharacterManager = EvoS.DirectoryServer.Character.CharacterManager;
@@ -10,30 +11,15 @@ using Xunit.Abstractions;
 namespace Tests;
 
 /// <summary>
-/// Tests for the characters <c>Game.FillTeam</c> gives a player and the characters they control besides their own
-/// (asymmetric games), on one team with no bots. The players' accounts are in <c>DB.Get()</c>, so
+/// Tests for <see cref="PvpRosterBuilder"/>: the characters it gives a player and their proxies (asymmetric games), on one
+/// team with no bots, and the slots of a match with both teams and bots. The players' accounts are in <c>DB.Get()</c>, so
 /// each test uses accounts of its own.
 /// </summary>
-public class FillTeamTest(ITestOutputHelper output) : EvosTest(output)
+public class PvpRosterBuilderTest(ITestOutputHelper output) : EvosTest(output)
 {
     private static readonly TestLobby Lobby = new();
 
-    private sealed class FillingGame : TestPvpGame
-    {
-        public FillingGame(int teamSize) : base(Lobby)
-        {
-            GameSubType = new GameSubType
-            {
-                LocalizedName = "Asymmetric@Test",
-                Mods = [],
-                TeamAPlayers = teamSize,
-            };
-        }
-
-        public void Fill(MatchPlayerData player) => Assert.True(FillTeam([player], Team.TeamA, GameSubType));
-
-        public List<CharacterType> Characters => TeamInfo.TeamPlayerInfo.Select(p => p.CharacterType).ToList();
-    }
+    private readonly PvpRosterBuilder _builder = new(Lobby.Sessions, Lobby.Accounts, new Random(1));
 
     // An account as the lobby makes them (data for every character), logged in
     private static PersistedAccountData MakeAccount(CharacterType lastCharacter, params CharacterType[] lastRemote)
@@ -59,11 +45,26 @@ public class FillTeamTest(ITestOutputHelper output) : EvosTest(output)
         return Player(account, account.AccountComponent.GetLastCharacters(numControlledCharacters));
     }
 
-    private static List<CharacterType> Fill(MatchPlayerData player)
+    private static GameSubType SubType(int teamA, int teamB = 0, int botsB = 0, params GameSubType.SubTypeMods[] mods) => new()
     {
-        FillingGame game = new(player.NumControlledCharacters);
-        game.Fill(player);
-        return game.Characters;
+        LocalizedName = "Asymmetric@Test",
+        Mods = [..mods],
+        TeamAPlayers = teamA,
+        TeamBPlayers = teamB,
+        TeamBBots = botsB,
+    };
+
+    private List<CharacterType> Fill(MatchPlayerData player)
+    {
+        PvpRoster built = _builder.Build([player], [], SubType(player.NumControlledCharacters));
+        Assert.Null(built.OfflinePlayer);
+        return built.Roster.TeamPlayerInfo.Select(p => p.CharacterType).ToList();
+    }
+
+    private static PersistedAccountData LogOut(PersistedAccountData account)
+    {
+        Lobby.Sessions.KillSession(account.AccountId);
+        return account;
     }
 
     [Fact]
@@ -138,5 +139,52 @@ public class FillTeamTest(ITestOutputHelper output) : EvosTest(output)
         List<CharacterType> characters = Fill(Player(account, [placeholder, placeholder]));
 
         Assert.Equal([CharacterType.Scoundrel, CharacterType.Archer], characters);
+    }
+
+    // Slots are numbered through both teams. A proxy is the player's, a bot is nobody's and fills a missing role.
+    [Fact]
+    public void Build_BothTeams_PlayersProxiesAndBots()
+    {
+        PersistedAccountData multi = MakeAccount(CharacterType.Scoundrel, CharacterType.Archer);
+        PersistedAccountData single = MakeAccount(CharacterType.Rampart);
+
+        PvpRoster built = _builder.Build(
+            [QueuePlayer(multi, 2)], [QueuePlayer(single, 1)], SubType(teamA: 2, teamB: 2, botsB: 1));
+
+        List<LobbyServerPlayerInfo> slots = built.Roster.TeamPlayerInfo;
+        Assert.Equal([1, 2, 3, 4], slots.Select(p => p.PlayerId));
+        Assert.Equal([Team.TeamA, Team.TeamA, Team.TeamB, Team.TeamB], slots.Select(p => p.TeamId));
+        Assert.Equal([multi.AccountId, multi.AccountId, single.AccountId, 0], slots.Select(p => p.AccountId));
+        Assert.Equal([0, 1, 0, 0], slots.Select(p => p.ControllingPlayerId));
+        Assert.Equal([2], slots[0].ProxyPlayerIds);
+        Assert.Equal([false, false, false, true], slots.Select(p => p.IsNPCBot));
+        Assert.Equal(CharacterRole.Support, CharacterConfigs.Characters[slots[3].CharacterType].CharacterRole);
+    }
+
+    // One player controls all the characters of their team
+    [Fact]
+    public void Build_ControlAllBots_BotsArePlayersProxies()
+    {
+        PersistedAccountData account = MakeAccount(CharacterType.Scoundrel);
+        GameSubType subType = SubType(teamA: 4, mods: GameSubType.SubTypeMods.ControlAllBots);
+        subType.TeamABots = 3;
+
+        PvpRoster built = _builder.Build([QueuePlayer(account, 1)], [], subType);
+
+        Assert.Equal(4, built.Roster.TeamPlayerInfo.Count);
+        Assert.All(built.Roster.TeamPlayerInfo, slot => Assert.Equal(account.AccountId, slot.AccountId));
+        Assert.All(built.Roster.TeamPlayerInfo.Skip(1), slot => Assert.Equal(1, slot.ControllingPlayerId));
+    }
+
+    [Fact]
+    public void Build_PlayerOffline_NamedWithTheSlotsBeforeThem()
+    {
+        PersistedAccountData online = MakeAccount(CharacterType.Scoundrel);
+        PersistedAccountData offline = LogOut(MakeAccount(CharacterType.Scoundrel));
+
+        PvpRoster built = _builder.Build([QueuePlayer(online, 1)], [QueuePlayer(offline, 1)], SubType(1, 1));
+
+        Assert.Equal(offline.AccountId, built.OfflinePlayer.AccountId);
+        Assert.Equal([online.AccountId], built.Roster.TeamPlayerInfo.Select(p => p.AccountId));
     }
 }
