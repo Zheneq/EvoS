@@ -10,7 +10,6 @@ using Discord.Net;
 using Discord.WebSocket;
 using EvoS.DirectoryServer.Account;
 using EvoS.Framework.Constants.Enums;
-using EvoS.Framework.DataAccess;
 using EvoS.Framework.DataAccess.Daos;
 using EvoS.Framework.Network.NetworkMessages;
 using log4net;

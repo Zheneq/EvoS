@@ -4,8 +4,6 @@ using System.Threading.Tasks;
 using CentralServer.ApiServer;
 using CentralServer.BridgeServer;
 using CentralServer.LobbyServer;
-using CentralServer.LobbyServer.Admin;
-using CentralServer.LobbyServer.Chat;
 using CentralServer.LobbyServer.CustomGames;
 using CentralServer.LobbyServer.Discord;
 using CentralServer.LobbyServer.Group;
