@@ -18,17 +18,16 @@ remaining steps (section E).
 | 0 – Cheap wins and test foundation | Done: ratchet tests for section F, shared test helpers, in-memory DAOs, all DAOs in the container, the hosts get the lobby's services, a shutdown service, hosted periodic services | — |
 | 1 – Handler modules | Done | — |
 | 2 – `IClientNotifier` | Done | — |
-| 3 – De-static the managers | Done: one composition root (`LobbyServices`), no cycles between the services, every manager and game built from constructor parameters, games created by `GameFactory`, no static `Instance`s or forwarders, API handlers that take their services as parameters, Discord and the API servers run by the lobby's host, a graph of its own for each `TestLobby`; nothing outside `LobbyServer/Session` has `LobbyServerProtocol` in a signature | What is static still (B1), in Stage 5 and 6 |
+| 3 – De-static the managers | Done: one composition root (`LobbyServices`), no cycles between the services, every manager and game built from constructor parameters, games created by `GameFactory`, no static `Instance`s or forwarders, API handlers that take their services as parameters, Discord and the API servers run by the lobby's host, a graph of its own for each `TestLobby`; nothing outside `LobbyServer/Session` has `LobbyServerProtocol` in a signature | What is static still (B1), in Stage 5 |
 | 4 – Split `Game` | Done: the draft (`DraftController`), the end (`MatchFinalizer`), the cancellation (`MatchCancellation`), the slots of a matchmade game (`PvpRosterBuilder`) and choosing characters (`CharacterSelection`, `CustomGameSelection`) are parts of their own, each behind a narrow host interface or none | A game's state changes from several threads at once (B5), in Stage 5 |
 | 5 – Hygiene | `PatchAccountData` writes only on change; the sub type catalog, pulled forward (E): the sub types and the matchmaking config are reloaded when their files change, and a match keeps the ones it was made with | Everything else |
-| 6 – Scenario tests | Not started | Everything |
+| 6 – Scenario tests | Done: whole games over real websockets, against a lobby with a container, a port and a clock of its own (`Tests/Scenarios`, doc 11) | More scenarios as they are needed (doc 11, "What is not covered", lists the gaps) |
 | `tournaments` (decision 8) | A separate branch, frozen on master's `506d750` and ported to master by parts (`docs/tournaments-branch-review.md`). On master: the admin controls for blocks (P1), the lobby-ready signal (P2), match events run from the admin panel (P3a; doc 05, "Match events"), the service API with its tokens and read-only routes (P4; doc 09, "Service API"), webhooks to the tokens' receivers (P5), match events in the service API with their webhooks (P3c), confirmation prompts from the admin panel (P6a; doc 06, "Confirmation prompts") and in the service API with their webhook (P6b), map pick/ban sessions from the admin panel (P7a; doc 06, "Map pick/ban") and in the service API with their webhooks (P7b), and tournament registration through the `Tournament` chat bot, whose commands go to the tournament's service as calls to its webhook (P8; doc 06, "Tournament registration"), with the plumbing they use (`MatchParameters`, `Game.OnGameFinished`, `GameTypeAvailabilityManager`, `ISessionRegistry.OnSessionReady`). `OnSessionStarted` has no listener on master. Reconnecting into an event's match needs nothing of its own (P3b, closed; doc 05, "Match events") | Delete the branch and its backups: every part is on master. Play an event's match with a real client, a reconnect into it included |
 
 New features mostly come with tests, and the tests show where the seams are still
 missing: character selection and penalty tests subclass a `PvpGame` with no server to reach protected
 members (`CharacterSelectionTest`, `QueuePenaltyIssueTest`; `GameEndedTest` for the game's
-side of its end, while the end itself is tested over a fake host), and only group changes are
-run against a real connection's callbacks (doc 11).
+side of its end, while the end itself is tested over a fake host).
 
 ## B. Shortcomings
 
@@ -152,8 +151,7 @@ still pulls the concrete classes in; narrow these as their consumers are convert
   (B9).
 - Check-then-act around the group lock: callers check being online before a join outside
   the lock (B9). `SetGameType` checks leadership under it.
-- Time and delays hard-coded in `ServerManager.DisconnectServer`, `LoginModule`,
-  the directory server and the Framework (`LoginManager`, some DAOs). The
+- Time and delays hard-coded in `LoginModule`, the directory server and the Framework (`LoginManager`, some DAOs). The
   managers and the games are on the injected `TimeProvider`.
 
 ### B6. Shared mutable objects
@@ -202,9 +200,12 @@ getters.
   another server (a TODO in the code), so a server connection keeps its finished games
   alive.
 - The connection registry in `WebSocketBehaviorBase` is static, so `Broadcast` reaches
-  the connections of every object graph in the process (it matters for per-test graphs).
+  the connections of every object graph in the process (a scenario's players get the other scenarios' broadcasts).
 - The process exits with code 0 after a fatal error at startup, though `Program.OnExecute`
   (`EvoS.Sandbox`) returns 1, so whatever restarts the server cannot tell by it.
+- A sub type without `GameOverrides` in its file makes every match of it fail to start
+  (`Game.BuildGameInfo` reads the turn time from it unchecked); every entry of the repository's
+  files has it. Fix: the loader gives the sub type an empty one.
 - `ReserveForGame` has an acknowledged leak (`// TODO release if game did not start?`).
 
 ### B9. Known defects
@@ -487,16 +488,6 @@ See doc 05, "Match events".
   `UnselectedPlayerStates`; the trade sub-phase is monitored with an empty placeholder
   slot, which counts as human-controlled, so it always lasts its full timeout, even with
   only bots drafting.
-- **Bridge messages share static string buffers across threads** (minor; rare; found by
-  running `StaticStateRatchetTest`'s rule over `EvoS.Framework`, which the test itself
-  does not scan). `NetworkReader.ReadString` copies the bytes into the static
-  `s_StringReaderBuffer` and decodes them from there; `NetworkWriter.Write(string)` encodes
-  into the static `s_StringWriteBuffer`, and `Write(float)`/`Write(double)` go through the
-  static `s_FloatConverter`. Unity's code assumed one thread; here `BridgeMessageSerializer`
-  uses them for every game server, each on its own socket thread, so two messages handled
-  at once can swap or garble a string or a float. The first use can also see `s_Encoding`
-  set before `s_StringWriteBuffer` and throw. Fix: a buffer per call (or per thread) and
-  `BitConverter.SingleToInt32Bits`.
 
 #### Service API and webhooks
 
@@ -649,8 +640,7 @@ Decisions (2026-11-13 to 2026-11-16):
 
 Order. Every step is one reviewable change with no behavior change unless stated.
 
-1. **Stage 6** (scenario tests).
-2. The rest of **Stage 5**.
+The rest of **Stage 5** is all that is left; the scenario tests cover the paths it changes.
 
 ### Stage 3 — Dependency injection (done)
 
@@ -683,8 +673,8 @@ manager over fakes. G describes how the cycles were broken. Still static inside 
 because `Game` uses its events.
 
 Modules take the DAOs they use through their constructors as they are touched;
-`LobbyServerUtils.GetHandle` (called all over) gets an injected equivalent when the scenario
-tests need per-test DAOs (Stage 6), not before.
+`LobbyServerUtils.GetHandle` (called all over) gets an injected equivalent when something
+needs DAOs of its own on its path, not before: the scenario tests do not (Stage 6).
 
 Scope notes:
 - `DB.Get()`: a converted class takes the DAOs it uses through its constructor.
@@ -702,10 +692,11 @@ Scope notes:
 - `TimeProvider` in the remaining time-dependent code (B5); replace `async void`.
 - A game's state changes one at a time (B5): decide between one lock per game and a queue of its
   own, and with it whether the match history save and the Elo update can leave the bridge receive
-  loop. It touches every start, end and disconnect, so after the scenario tests.
+  loop. It touches every start, end and disconnect: the scenario tests (Stage 6) cover the common
+  ones.
 - Tests reach a game without subclassing it: the setters of `GameInfo`, `TeamInfo`, `Map`,
   `GameSummary`, `StopTime` and `GameSubType`, and `OnStatusUpdate` and `CancelMatch`, become
-  `protected internal`, or go with the scenario tests.
+  `protected internal`, or the tests become scenarios.
 - One concurrency idiom per structure; document the `SessionManager` invariant.
 - Configs: move the other loaders onto `IConfigFiles` (`ReloadableConfig` for one file, or a
   catalog of their own) and inject them, as the sub type catalog is. Server-side sub type
@@ -718,29 +709,19 @@ Scope notes:
 - Split the rest of `MatchmakingQueue` (bookkeeping / mask algebra / notification
   composition).
 
-### Stage 6 — Scenario tests
+### Stage 6 — Scenario tests (done)
 
-The target (decision 9): a test in which two players log in, form a group and
-queue, a fake game server registers, the game starts and ends, and the result is stored —
-client messages in, client messages out, on a container of its own. What it needs, beyond
-a per-test graph:
+A scenario is client messages in, client messages out: players log in, queue or group up, a game
+server registers and is approved, a game starts and ends, and the result is stored (doc 11,
+`Tests/Scenarios`). Each scenario has a container of its own, and it takes what production takes:
+the endpoints (`LobbyEndpoints.Map`), real websockets on the loopback, the wire formats.
 
-- A scripted websocket for client and game server connections (`ScriptedWebSocket` and
-  `RecordingWebSocket` exist for a single connection), and the endpoint mapping out of the
-  static `CentralServer.Init`.
-- A fake game server that answers the key challenge, with its key approved in the test's
-  `GameServerKeyDao`.
-- A login without the directory server (`ISessionRegistry.CreateSession`, as
-  `LobbyServicesTest` does) and without `LoginModule`'s HTTP request for patch notes
-  (`PatchNotesCommitsUrl` is set in the `lobby.yaml` the tests run with).
-- The `TimeProvider` in `ServerManager.DisconnectServer`; a way to await a game start, which
-  the queue fires and forgets.
-- Per-test DAOs everywhere on the path, including `LobbyServerUtils.GetHandle`, and
-  configuration that a test can set (`LobbyConfiguration`; the sub types can be, through
-  the catalog's `IConfigFiles`).
-- A connection registry per graph instead of the static one in `WebSocketBehaviorBase`.
-- A server pool fake that can go into the container: `FakeServerPool` throws on
-  `OnServerReconnected`, which `GameManager` subscribes to in its constructor.
+- The accounts and the match history are those of the shared `DB.Get()`, with accounts of the
+  scenario's own, not DAOs per scenario: that would need an injected `LobbyServerUtils.GetHandle`,
+  which is called all over.
+- The lobby's clock is a fake one that the test moves, so a match with its minutes of waiting takes
+  about a second.
+- Configuration is the tests' (`LobbyConfiguration`); only the sub types are the scenario's.
 
 ## F. Rules for new code until the roadmap is done
 

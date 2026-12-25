@@ -45,7 +45,8 @@ The source code for both client and server is available in a sibling repo `hc`.
 1. Configure log4net, validate `EvosConfiguration` and `LoginManager` config (fail fast).
 2. `DB.Get()` — force DB/DAO initialization.
 3. `CentralServer.Init()` (`LobbyServer2/CentralServer.cs`):
-   - ASP.NET Core `WebApplication` with two websocket-accepting routes. Lobby services
+   - ASP.NET Core `WebApplication` with two websocket-accepting routes
+     (`LobbyEndpoints.Map`, which the scenario tests call too). Lobby services
      are registered by `LobbyServices.AddLobbyServices`. Right after the container is
      built, `LobbyServices.Activate` creates every lobby singleton (the group registry, game
      registry and matchmaking manager subscribe to events in their constructors), and

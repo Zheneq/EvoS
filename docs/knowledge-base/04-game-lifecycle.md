@@ -102,7 +102,8 @@ state, handle disconnect/reconnect/dodge, and finalize results (stats, Elo, Disc
      log), off the bridge receive loop; nothing waits for them, so a slow or failing one does
      not hold up the end. After the results and `ServerShutdownTime`, clients get `Stopped`
      (unassigned) and the game terminates, even if sending them that fails;
-     `ServerManager.DisconnectServer` shuts the server down after configured delays. With no
+     `ServerManager.DisconnectServer` shuts the server down after configured delays, on
+     the injected clock. With no
      summary (the server is lost) the game ends as a tie at once: no accolades, results,
      history or reports.
    - `Game.OnGameFinished` is raised after the summary is set, before the status becomes

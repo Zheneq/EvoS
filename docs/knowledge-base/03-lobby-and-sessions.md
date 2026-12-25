@@ -100,7 +100,9 @@ which throws on a message type registered twice; `LobbyHandlerRegistrationTest` 
 set). The modules live in the feature folders under `LobbyServer2/LobbyServer/`:
 
 - **`LoginModule`**: `RegisterGameClientRequest` (session registration, the ready
-  notification with the queue status, patch notes, then `OnPlayerReady`).
+  notification with the queue status, patch notes, then `OnPlayerReady`). The patch notes come
+  from `IPatchNotes` (`GithubPatchNotes`: one request at the first login; the text in
+  `lobby.yaml` if there is none).
 - **`AccountModule`**: options, keybinds, region, UI state, dev tag, banner/title/ribbon
   selection, account status, RAF stubs, the player's match data.
 - **`CharacterModule`**: `PlayerInfoUpdateRequest` (character, loadouts, game type, and the

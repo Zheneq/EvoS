@@ -106,6 +106,20 @@
   `TestIds`.
 - `Tests/Lib/GroupInvariants.cs` — `AssertConsistent`: every online player is in exactly
   one group and `GetGroupID` agrees with the groups' members.
+- `Tests/Scenarios/ScenarioLobby.cs` — a whole lobby for a scenario test: the container of
+  `AddLobbyServices` and the endpoints of `LobbyEndpoints.Map` on a loopback port of its own.
+  The clock is a `FakeTimeProvider` that the test moves (`PassTimeUntil` lets time pass, second
+  by second, until something the test awaits has happened), nothing runs in the background
+  (`RunMatchmaking` is one tick), there are no patch notes, and there is one small sub type for
+  each game type. `LogInNewPlayer` registers an account and logs it in; `StartGameServer`
+  connects a game server and approves its key; `MakeMatch` and `StartMatch` go straight to a
+  match assigned or running.
+- `Tests/Scenarios/ScenarioPlayer.cs`, `ScenarioGameServer.cs` — a game client and a game server
+  over a real websocket (`ScenarioConnection`), speaking the wire formats. `Request` sends a
+  client's request and waits for its response; `Expect<T>` waits for the next message of a type
+  after the last one expected, and fails after 10 s of real time with the messages that came
+  instead. The game server signs the lobby's challenge with a key of its own and plays nothing:
+  the test says when a match starts, who drops and who wins.
 - `Tests/Lib/ClosingWebSocket.cs` — a websocket the client closes at once:
   `RunConnection` over it runs a connection's open and close handlers, as for a client
   that connects and goes away.
@@ -185,11 +199,13 @@
 | `PeriodicServiceTest` | a `PeriodicService` runs at start and once per period, keeps running after a run throws (and logs it), and stops when the host stops it; it logs each run unless told not to (`logRuns: false`, for a service that ticks every second) | counting subclass on a `FakeTimeProvider`; each run releases a semaphore the test waits on |
 | `LobbyBackgroundServicesTest` | one run of `MatchmakingService` updates the queues; one of `ServerStatisticsService` counts logins in the last day, week, month and ever; one of `WebhookDeliveryService` starts the due webhooks and returns without waiting for them; one of `ConfirmationPromptService` expires the prompts whose time is up; one of `MapPickBanService` makes the bans and picks whose time is up at random | Moq matchmaking manager and webhook transport (an answer the test holds back); a `ConfirmationPromptManager` over in-memory DAOs; a `MapPickBanManager` over the real `GroupManager`; an in-memory `AccountDao` with accounts at different `LastLogin`s and a `FakeTimeProvider` (the group request expiry service is in `GroupManagerTest`) |
 | `GameServerKeyManagerTest` | approve completes a held-pending connection, reject declines or revokes (and disconnects the servers on the key through the pool), a key in use while pending or by another server in the pool, address pinning; the admin messages (a new key pending, an approved key from another address held pending again, none for a known approved key); `FirstSeenAt`, `LastConnectedAt` and `ApprovedAt` from the clock | own instance over `FakeServerPool` (it answers `HasOtherServerWithFingerprint` and records `DisconnectByFingerprint`), an in-memory `GameServerKeyDao` and a `FakeTimeProvider` |
+| `PvpMatchScenarios`, `OtherGameScenarios` | whole games, as the clients and the game server see them: a PvP match from two logins to the stored result, the Elo and the next queue; a player leaving character select (match cancelled, server shut down, only they are penalized, the other keeps their place in the queue); a player dropping out of a match and rejoining it; the game server lost mid-match; a game server whose key is not approved; a group of two against bots; practice, left early; a custom game found in the list | `ScenarioLobby` |
+| `NetworkWriterTest` | strings and numbers read back as written; several threads writing and reading at once do not mix their messages | `NetworkWriter`/`NetworkReader` directly |
 | `BridgeRegistrationTest` | a game server connection joins the pool once however many times its registration completes, and its close takes it out of the pool and the pending keys | `BridgeServerProtocol` without a socket over a `ServerManager` of its own and a Moq `IGameServerKeys`; the close through `RunConnection` over a `ClosingWebSocket` |
 | `ConcreteConnectionUsageTest` | no field, property, parameter or return type outside `LobbyServer/Session` mentions `LobbyServerProtocol` (doc 12, B4); locals are not visible to it | reflection over the `CentralServer` assembly, with a fixture type that proves each kind of mention is found |
 | `StaticStateRatchetTest` | no new static state in `CentralServer`: every static field (constants, loggers, Prometheus metrics and readonly fields of primitive, enum, `string`, `decimal`, `DateTime`, `TimeSpan`, `Guid`, `Regex` and delegate types, and `ImmutableArray`s of them, aside; auto-properties and field-like events under their own names) and every static `Instance`, `Get()` or `GetInstance()` | reflection; compiler-generated and source-generated types skipped |
 | `AsyncVoidRatchetTest` | no new `async void` method, lambda or local function in `CentralServer` (the last two listed under the method they are written in) | reflection (`AsyncStateMachineAttribute`) over `IlCalls.MethodsOf` |
-| `InjectedClassPurityTest` | the implementation types `AddLobbyServices` registers and every `ILobbyModule` call no `DB.Get()`, `DateTime`/`DateTimeOffset` `Now`/`UtcNow` or `Task.Delay`, in their own code, static initializers, lambdas and nested types; the allowlist names the classes not yet clean | IL scan over the descriptors of a fresh `ServiceCollection().AddLobbyServices()` that have an implementation type |
+| `InjectedClassPurityTest` | the implementation types `AddLobbyServices` registers and every `ILobbyModule` call no `DB.Get()`, `DateTime`/`DateTimeOffset` `Now`/`UtcNow` or `Task.Delay` without a `TimeProvider`, in their own code, static initializers, lambdas and nested types; the allowlist names the classes not yet clean | IL scan over the descriptors of a fresh `ServiceCollection().AddLobbyServices()` that have an implementation type |
 | `AccountChangeRatchetTest` | the methods of the lobby, the directory server and the framework that set a property of an account class, or call a method that changes one, outside a lambda: the ones that build an account or work on a copy; changes of fields and collections are not seen | IL scan |
 | `ConstructorSubscriberTest` | a `CentralServer` class whose constructor subscribes to an event declared in `CentralServer` or `EvoS.Framework` (directly or through its own methods the constructor calls; not in the handlers it passes) is a singleton in `AddLobbyServices`; none listed | IL scan following `call`/`callvirt`, not `ldftn`; checks that `GroupManager`'s two subscriptions are seen |
 | `MetricsCallbackTest` | only `LobbyMetrics` calls `AddBeforeCollectCallback`, in `CentralServer`, `EvoS.Framework` and `EvoS.DirectoryServer` | IL scan, lambdas included |
@@ -258,15 +274,18 @@
   only a flow that throws before the draft and one called off as the teams are filled. A match
   event's match is started on a stand-in game (`EventGame`), never a real start flow.
 - `PvpRosterBuilder` for anti-social sub types and mismatched team sizes.
-- Matchmaking beyond the queue and manager tests: ranked PvP and asymmetric matches formed
-  through a queue, `MatchmakingManager.StartGameAsync` and `StartGame` beyond no game server
-  (they start a `PvpGame`; that a direct call keeps the order of the teams is not tested),
+- Matchmaking beyond the queue and manager tests and the scenarios: teams of four and
+  asymmetric matches formed through a queue, `MatchmakingManager.StartGame` beyond no game server
+  (that a direct call keeps the order of the teams is not tested),
   `PvpGame` taking its `MatchParameters` (the map, and the flags it copies to the game).
-- `ChatManager` in a game (team and game chat), `ServerManager`/`GameManager` beyond
-  server reconnection, `BridgeServerProtocol`, the API controllers but the status, block,
+- `ChatManager` in a game (team and game chat), a game server that reconnects to its game over
+  the wire, the API controllers but the status, block,
   event, prompt, map pick/ban, tournament, service token and service API handlers (called
   directly; only the service API's also through their routes, by `ServiceApiServerTest`),
   Discord.
+- By a scenario: the login through the directory server (a scenario asks the session registry
+  for the session), a ranked draft, an asymmetric match, a tutorial, a lobby shutdown while a
+  game runs, and what the hosted services do.
 - The admin UI (`evos.admin`), the Events and Service Tokens pages included.
 - The `Tournament` bot over the real chat and a service's webhook end to end: the bot's
   tests use fake organizers, the calls' tests a recording transport.
@@ -277,13 +296,12 @@
   `MapPickBanWebhooksTest` covers them through the sender, and `ConstructorSubscriberTest`
   that the container creates `MapPickBanWebhooks`.
 - `SessionManager` beyond the narrow cases above.
-- Managers against a real connection, beyond `GroupManagerConnectionTest`. Manager tests
+- Managers against a real connection, beyond `GroupManagerConnectionTest` and the scenarios.
+  Manager tests
   use `RecordingClientNotifier`, module tests use `RecordingClientConnection`; neither
   calls back into the managers the way `LobbyServerProtocol` does (its group refresh looks
   the group up again), which is how a defect in group joins and leaves (the refresh created
   a second group mid-move) once passed the suite.
-  Only group changes are covered with real connections; the matchmaking manager's
-  refreshes are not.
 - Concurrency of the group manager beyond lookups during moves
   (`GroupManagerInvariantTest`).
 
@@ -317,7 +335,6 @@ From reading; none has been seen to fail a run.
 1. `Game` is reachable only by subclassing it and driving protected members, with a null
    server. Its draft and its end are not: they are built over a fake host.
 2. `DB.Get()` / `EvosConfiguration` / `GameWideData` static access inside business logic.
-3. `Task.Delay` on the system clock in `ServerManager.DisconnectServer`; the start flows, the
-   draft and the end of the game are on the injected `TimeProvider`.
 
-Doc 12 addresses these with scenario tests that run a whole game (Stage 6).
+The scenario tests run whole games despite both: over the shared `DB.Get()` with accounts of
+their own, and the configuration the tests are built with.
