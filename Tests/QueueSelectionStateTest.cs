@@ -13,11 +13,9 @@ namespace Tests;
 /// <summary>
 /// Queue selection and ready state, which the group registry keeps: the game type and each member's ready
 /// flag on the group, each player's requested sub type mask per game type for the session.
-/// Joined to [Collection("ClientNotifierSeam")] because group, session and queue state is process-global.
 /// Players who need to be online (sub type filtering and queueing look for the leader's connection) log in
-/// through the global session manager with a <see cref="RecordingClientConnection"/>.
+/// with a <see cref="RecordingClientConnection"/>.
 /// </summary>
-[Collection("ClientNotifierSeam")]
 public class QueueSelectionStateTest(ITestOutputHelper output) : EvosTest(output)
 {
     private readonly TestLobby _lobby = new();

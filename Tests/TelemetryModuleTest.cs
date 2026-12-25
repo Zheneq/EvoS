@@ -79,8 +79,7 @@ public class TelemetryModuleTest : EvosTest
     public void ClientErrorReport_AndClientErrorSummary_DoNotThrow()
     {
         // ProcessClientErrorSummary for an unknown hash routes an ErrorReportSummaryRequest
-        // through ClientNotifier — the account is offline in tests, so a no-op.
-        // We assert no-throw only (simpler than joining [Collection("ClientNotifierSeam")]).
+        // to the player, who is offline here, so a no-op. We assert no-throw only.
         long accountId = TestIds.Next();
         var (_, conn, registry) = MakeModule(accountId);
 

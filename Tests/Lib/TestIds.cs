@@ -1,7 +1,7 @@
 namespace Tests.Lib;
 
 /// <summary>
-/// The one source of account ids for tests that share the process-wide account store or the global managers.
+/// The one source of account ids for tests that share the process-wide account store.
 /// Ids come from a counter, so no two tests get the same one, and each is ten digits long, so one id is never part
 /// of another in a log line (<see cref="LogCapture.ErrorsAbout"/> matches by substring).
 /// Tests that build their own registries may keep small fixed ids (1, 2, 1001, ...); the counter stays far above

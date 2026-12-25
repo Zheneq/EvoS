@@ -12,10 +12,7 @@ namespace Tests;
 /// Whispers to the chat bots, through <see cref="ChatModule"/> and the lobby's <see cref="ChatManager"/>: a whisper to a
 /// bot's name, typed in any case, with its sprite or not, goes to the bot and to no player; and a bot's whisper to a
 /// player.
-/// Joined to [Collection("ClientNotifierSeam")] because a whisper reaches a player through the global notifier, and
-/// logging in creates a group in the process-global <see cref="CentralServer.LobbyServer.Group.GroupManager"/>.
 /// </summary>
-[Collection("ClientNotifierSeam")]
 public class ChatModuleTest : EvosTest
 {
     private readonly TestLobby _lobby = new();
@@ -98,7 +95,7 @@ public class ChatModuleTest : EvosTest
     [Fact]
     public void Whisper_WithTheSpriteBeforeANameNoBotHas_OnlyShownToTheSender()
     {
-        using var scope = new ClientNotifierScope();
+        using var scope = new ClientNotifierScope(_lobby);
         string name = $"Support{TestIds.Next()}";
 
         Whisper(ChatManager.BotHandlePrefix + name, "thanks");
@@ -114,7 +111,7 @@ public class ChatModuleTest : EvosTest
     [Fact]
     public void Whisper_ToTheBotsName_NotToAnOnlinePlayerOfThatName()
     {
-        using var scope = new ClientNotifierScope();
+        using var scope = new ClientNotifierScope(_lobby);
         long player = MakeAccount(_bot.Handle);
         _lobby.LogIn(player);
         scope.Notifier.ClearRecorded();
@@ -128,7 +125,7 @@ public class ChatModuleTest : EvosTest
     [Fact]
     public void Whisper_ToANameThatOnlyStartsWithABots_ReachesThePlayer()
     {
-        using var scope = new ClientNotifierScope();
+        using var scope = new ClientNotifierScope(_lobby);
         string userName = _bot.Handle + "Fan";
         long player = MakeAccount(userName);
         _lobby.LogIn(player);
@@ -149,7 +146,7 @@ public class ChatModuleTest : EvosTest
     [Fact]
     public void BotWhisper_AChatHandlerFails_LoggedNotThrown()
     {
-        using var scope = new ClientNotifierScope();
+        using var scope = new ClientNotifierScope(_lobby);
         long player = MakeAccount($"player{TestIds.Next()}");
         _lobby.LogIn(player);
         scope.Notifier.ClearRecorded();

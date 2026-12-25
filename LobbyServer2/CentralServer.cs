@@ -45,7 +45,6 @@ namespace CentralServer
             _app = builder.Build();
             LobbyServices.Activate(_app.Services);
             LobbyMetrics.Register(_app.Services);
-            LobbyServices.BindStaticInstances(_app.Services);
             _app.Services.GetRequiredService<LobbyShutdown>().SetHost(stopDirectoryServer, () => _app?.StopAsync());
 
             _app.UseWebSockets(new WebSocketOptions

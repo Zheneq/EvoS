@@ -20,12 +20,9 @@ namespace Tests;
 
 /// <summary>
 /// Tests for <see cref="SessionManager"/>. Most run on an instance of the class's own, with an in-memory account
-/// store and a fake clock (expiry, bans, session ends, metrics). Starting sessions goes through the global instance,
-/// because the global <see cref="GroupManager"/> listens to its <see cref="ISessionRegistry.OnSessionStarting"/>.
-/// Joined to [Collection("ClientNotifierSeam")] because starting a session creates a group in the
-/// process-global <see cref="GroupManager"/>.
+/// store and a fake clock (expiry, bans, session ends, metrics). Starting sessions goes through a lobby's instance,
+/// because its <see cref="GroupManager"/> listens to its <see cref="ISessionRegistry.OnSessionStarting"/>.
 /// </summary>
-[Collection("ClientNotifierSeam")]
 public class SessionManagerTest : EvosTest
 {
     private readonly FakeTimeProvider _time = new(new DateTimeOffset(2026, 1, 1, 12, 0, 0, TimeSpan.Zero));
@@ -40,7 +37,7 @@ public class SessionManagerTest : EvosTest
 
     private ISessionRegistry Sessions => _sessions;
 
-    // An account in the global DB, for logins through the global session manager
+    // An account in the global DB, for logins through the lobby's session manager
     private static long MakeAccount()
     {
         long accountId = TestIds.Next();

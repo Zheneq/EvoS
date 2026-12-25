@@ -13,10 +13,8 @@ namespace Tests;
 /// <summary>
 /// Tests for what a game takes from the sub types its match was made with (<see cref="Game.SubTypeSnapshot"/>): the
 /// draft's bans. A catalog over <see cref="FakeConfigFiles"/>. A custom game's owner has an account in
-/// <c>DB.Get()</c> and a group in the global group registry, so each test uses accounts of its own.
-/// Joined to [Collection("ClientNotifierSeam")]: a custom game notifies its players through the global notifier.
+/// <c>DB.Get()</c>, so each test uses accounts of its own.
 /// </summary>
-[Collection("ClientNotifierSeam")]
 public class GameSubTypeSnapshotTest(ITestOutputHelper output) : EvosTest(output)
 {
     private const string Draft = "Draft@Test";
@@ -26,7 +24,7 @@ public class GameSubTypeSnapshotTest(ITestOutputHelper output) : EvosTest(output
     // As the queue or a match event starts it
     private sealed class StartedGame : TestPvpGame
     {
-        public StartedGame(SubTypeSnapshot subTypes, string subType)
+        public StartedGame(SubTypeSnapshot subTypes, string subType) : base(Lobby)
         {
             SubTypeSnapshot = subTypes;
             GameSubType = subTypes.SubTypes.Single(st => st.LocalizedName == subType).Clone();
@@ -78,7 +76,7 @@ public class GameSubTypeSnapshotTest(ITestOutputHelper output) : EvosTest(output
     [InlineData(false)]
     public void HasBans_CustomGame_TheCustomSubTypeOfItsName(bool bans)
     {
-        using ClientNotifierScope _ = new();
+        using ClientNotifierScope _ = new(Lobby);
         FakeConfigFiles files = Minimal().With(Custom, SubTypes(SubType(Draft, bans: bans)));
         SubTypeCatalog catalog = new(files);
         IDraftHost game = NewCustomGame(catalog.Get(GameType.Custom), Draft);
@@ -92,7 +90,7 @@ public class GameSubTypeSnapshotTest(ITestOutputHelper output) : EvosTest(output
     [Fact]
     public void HasBans_CustomGameOfAnUnknownSubType_None()
     {
-        using ClientNotifierScope _ = new();
+        using ClientNotifierScope _ = new(Lobby);
         SubTypeCatalog catalog = new(Minimal().With(Custom, SubTypes(SubType(Draft, bans: true))));
 
         IDraftHost game = NewCustomGame(catalog.Get(GameType.Custom), "Unknown@Test");

@@ -16,11 +16,8 @@ namespace Tests;
 /// custom game's (<c>CustomGame.StartCustomGameAsync</c>), on 1v1 games with no server. A player's connection throws
 /// when the game is assigned to it, which both flows do right after the status becomes <c>FreelancerSelecting</c>,
 /// before the draft and any wait. Also that the PvP flow calls a match off before its first wait.
-/// The players log in to the process-wide session registry, which the flows read, and their accounts are in
-/// <c>DB.Get()</c>, so each test uses accounts of its own.
-/// Joined to [Collection("ClientNotifierSeam")]: the flows notify through the global notifier.
+/// The players' accounts are in <c>DB.Get()</c>, so each test uses accounts of its own.
 /// </summary>
-[Collection("ClientNotifierSeam")]
 public class StartFlowTest(ITestOutputHelper output) : EvosTest(output)
 {
     private const CharacterType Character = CharacterType.Scoundrel;
@@ -31,7 +28,7 @@ public class StartFlowTest(ITestOutputHelper output) : EvosTest(output)
     private readonly Dictionary<long, RecordingClientConnection> _connections = [];
 
     // A PvP game with no server: its game info gets an address and a process code of its own
-    private sealed class StartingGame : TestPvpGame
+    private sealed class StartingGame() : TestPvpGame(Lobby)
     {
         private readonly string _processCode = $"test-{Guid.NewGuid()}";
 
@@ -83,7 +80,7 @@ public class StartFlowTest(ITestOutputHelper output) : EvosTest(output)
     [Fact]
     public async Task CustomGame_StartThrows_MatchCancelled()
     {
-        using ClientNotifierScope _ = new();
+        using ClientNotifierScope _ = new(Lobby);
         using LogCapture logs = new();
         long owner = MakePlayer().AccountId;
         long other = MakePlayer().AccountId;
@@ -112,7 +109,7 @@ public class StartFlowTest(ITestOutputHelper output) : EvosTest(output)
     [Fact]
     public async Task PvpGame_StartThrows_MatchCancelled()
     {
-        using ClientNotifierScope _ = new();
+        using ClientNotifierScope _ = new(Lobby);
         using LogCapture logs = new();
         StartingGame game = new();
         MatchPlayerData teamA = MakePlayer();
@@ -135,7 +132,7 @@ public class StartFlowTest(ITestOutputHelper output) : EvosTest(output)
     [Fact]
     public void PvpGame_PlayerOffline_CalledOffBeforeTheStartReturns()
     {
-        using ClientNotifierScope _ = new();
+        using ClientNotifierScope _ = new(Lobby);
         StartingGame game = new();
         MatchPlayerData teamA = MakePlayer();
         MatchPlayerData teamB = MakePlayer(online: false);

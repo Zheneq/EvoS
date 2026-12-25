@@ -19,10 +19,6 @@ public class QueuePenaltyManager(AccountDao accounts, IGroupRegistry groups, ICl
 {
     private static readonly ILog log = LogManager.GetLogger(typeof(QueuePenaltyManager));
 
-    // Shared by tests, so it notifies through ClientNotifier.Ambient, which a ClientNotifierScope reaches
-    public static QueuePenaltyManager Instance { get; internal set; } =
-        new QueuePenaltyManager(DB.Get().AccountDao, GroupManager.Instance, ClientNotifier.Ambient, TimeProvider.System);
-
     public enum PardonReason
     {
         EveryoneLeft, // everyone left the match, so it must have broken

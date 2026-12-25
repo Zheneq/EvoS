@@ -23,11 +23,8 @@ namespace Tests;
 /// failures are <see cref="MatchFinalizerTest"/>'s; these are about the game: its event, and what the real Elo update,
 /// penalty manager and match history make of its end. What follows the reported end waits on a fake clock nobody
 /// advances, and the reports (Trust War, stats, Discord) are not sent.
-/// The game reaches the process-wide managers (<see cref="MatchmakingManager"/> for Elo,
-/// <see cref="QueuePenaltyManager"/>, the session registry, <c>DB.Get()</c>), so each test uses accounts of its own.
-/// Joined to [Collection("ClientNotifierSeam")]: issuing a penalty notifies through the global notifier.
+/// The accounts and the match history are in <c>DB.Get()</c>, so each test uses accounts of its own.
 /// </summary>
-[Collection("ClientNotifierSeam")]
 public class GameEndedTest(ITestOutputHelper output) : EvosTest(output)
 {
     private const string Deathmatch = "Deathmatch@SubTypes";
@@ -41,7 +38,7 @@ public class GameEndedTest(ITestOutputHelper output) : EvosTest(output)
 
     private sealed class EndingGame : TestPvpGame
     {
-        public EndingGame()
+        public EndingGame() : base(Lobby)
         {
             // The real Elo update, penalty manager and match history. No accolades: a test's summary has none of what
             // they are made of.
@@ -52,7 +49,7 @@ public class GameEndedTest(ITestOutputHelper output) : EvosTest(output)
                 new StubGameReports(),
                 new FakeTimeProvider(DateTimeOffset.UtcNow));
             // As the manager does when it creates a game
-            OnGameFinished += MatchmakingManager.Instance.UpdateElo;
+            OnGameFinished += Lobby.Matchmaking.UpdateElo;
 
             // Map configs, as every queue sub type has: the game's config is cloned with them
             GameSubType = new GameSubType
@@ -100,7 +97,7 @@ public class GameEndedTest(ITestOutputHelper output) : EvosTest(output)
     }
 
     // A game matchmaking starts, with no server: its game info gets an address and a process code of its own
-    private sealed class StartedGame(TimeProvider time) : TestPvpGame(time)
+    private sealed class StartedGame(TimeProvider time) : TestPvpGame(Lobby, time)
     {
         private readonly string _processCode = $"test-{Guid.NewGuid()}";
 
@@ -177,7 +174,7 @@ public class GameEndedTest(ITestOutputHelper output) : EvosTest(output)
     [Fact]
     public void OnGameFinished_RaisedOnceWithSummarySet()
     {
-        using ClientNotifierScope _ = new();
+        using ClientNotifierScope _ = new(Lobby);
         (EndingGame game, MatchPlayerData teamA, MatchPlayerData teamB) = StartGame();
         LobbyGameSummary summary = Won(teamA, teamB);
         List<LobbyGameSummary> seen = [];
@@ -192,7 +189,7 @@ public class GameEndedTest(ITestOutputHelper output) : EvosTest(output)
     [Fact]
     public void OnGameFinished_MatchCancelled_RaisedOnceWithNoSummary()
     {
-        using ClientNotifierScope _ = new();
+        using ClientNotifierScope _ = new(Lobby);
         EndingGame game = StartGame().Game;
         List<(LobbyGameSummary? Summary, bool Cancelled)> seen = [];
         game.OnGameFinished += finished => seen.Add((finished.GameSummary, finished.IsCancelled));
@@ -208,7 +205,7 @@ public class GameEndedTest(ITestOutputHelper output) : EvosTest(output)
     [Fact]
     public void OnGameFinished_LobbyShutsDown_RaisedOnceBeforeStopped()
     {
-        using ClientNotifierScope _ = new();
+        using ClientNotifierScope _ = new(Lobby);
         EndingGame game = StartGame().Game;
         IGameRegistry registry = new GameManager(new ServerManager());
         registry.RegisterGame(game.ProcessCode, game);
@@ -225,7 +222,7 @@ public class GameEndedTest(ITestOutputHelper output) : EvosTest(output)
     [Fact]
     public void OnGameFinished_CustomGameInLobby_LobbyShutsDown_NotRaised()
     {
-        using ClientNotifierScope _ = new();
+        using ClientNotifierScope _ = new(Lobby);
         (CustomGame game, IGameRegistry registry) = RegisterCustomGame(GameStatus.Assembling);
         int raised = 0;
         game.OnGameFinished += _ => raised++;
@@ -239,7 +236,7 @@ public class GameEndedTest(ITestOutputHelper output) : EvosTest(output)
     [Fact]
     public void OnGameFinished_CustomGameInCharacterSelect_LobbyShutsDown_Raised()
     {
-        using ClientNotifierScope _ = new();
+        using ClientNotifierScope _ = new(Lobby);
         (CustomGame game, IGameRegistry registry) = RegisterCustomGame(GameStatus.FreelancerSelecting);
         int raised = 0;
         game.OnGameFinished += _ => raised++;
@@ -253,7 +250,7 @@ public class GameEndedTest(ITestOutputHelper output) : EvosTest(output)
     [Fact]
     public void OnGameFinished_EndedThenLobbyShutsDown_NotRaisedAgain()
     {
-        using ClientNotifierScope _ = new();
+        using ClientNotifierScope _ = new(Lobby);
         (EndingGame game, MatchPlayerData teamA, MatchPlayerData teamB) = StartGame();
         IGameRegistry registry = new GameManager(new ServerManager());
         registry.RegisterGame(game.ProcessCode, game);
@@ -270,7 +267,7 @@ public class GameEndedTest(ITestOutputHelper output) : EvosTest(output)
     [Fact]
     public void OnGameFinished_ThrowingHandler_RestOfTheEndStillRuns()
     {
-        using ClientNotifierScope _ = new();
+        using ClientNotifierScope _ = new(Lobby);
         (EndingGame game, MatchPlayerData teamA, MatchPlayerData teamB) = StartGame();
         LobbyServerPlayerInfo leaver = game.GetPlayerInfo(teamA.AccountId);
         leaver.ReplacedWithBots = true;
@@ -289,7 +286,7 @@ public class GameEndedTest(ITestOutputHelper output) : EvosTest(output)
     [Fact]
     public void OnGameFinished_ThrowingHandler_OtherHandlersStillRun()
     {
-        using ClientNotifierScope _ = new();
+        using ClientNotifierScope _ = new(Lobby);
         (EndingGame game, MatchPlayerData teamA, MatchPlayerData teamB) = StartGame();
         game.OnGameFinished += _ => throw new InvalidOperationException("handler failed");
         int raised = 0;
@@ -303,7 +300,7 @@ public class GameEndedTest(ITestOutputHelper output) : EvosTest(output)
     [Fact]
     public void GameEnded_UpdatesElo()
     {
-        using ClientNotifierScope _ = new();
+        using ClientNotifierScope _ = new(Lobby);
         (EndingGame game, MatchPlayerData teamA, MatchPlayerData teamB) = StartGame();
 
         game.End(Won(teamA, teamB));
@@ -316,7 +313,7 @@ public class GameEndedTest(ITestOutputHelper output) : EvosTest(output)
     [Fact]
     public void GameStartedByMatchmaking_Ends_EloUpdatedForTheOtherHandlers()
     {
-        using ClientNotifierScope _ = new();
+        using ClientNotifierScope _ = new(Lobby);
         // Nobody advances it, so the start stops at its first wait: two players of a team picked the same character
         FakeTimeProvider time = new(DateTimeOffset.UtcNow);
         StartedGame game = new(time);
@@ -351,7 +348,7 @@ public class GameEndedTest(ITestOutputHelper output) : EvosTest(output)
     [Fact]
     public void GameEnded_SkipEloUpdate_EloKept()
     {
-        using ClientNotifierScope _ = new();
+        using ClientNotifierScope _ = new(Lobby);
         (EndingGame game, MatchPlayerData teamA, MatchPlayerData teamB) = StartGame();
         game.SetSkipEloUpdate(true);
 
@@ -366,7 +363,7 @@ public class GameEndedTest(ITestOutputHelper output) : EvosTest(output)
     [Fact]
     public void GameEnded_EloWithTheConfigOfTheGamesSnapshot()
     {
-        using ClientNotifierScope _ = new();
+        using ClientNotifierScope _ = new(Lobby);
         (EndingGame game, MatchPlayerData teamA, MatchPlayerData teamB) = StartGame();
         FakeConfigFiles files = TestSubTypeFiles.Repository()
             .With(TestSubTypeFiles.PvPMatchmaking, """{ "subTypes": { "default": { "EloBasePot": 0 } } }""");
@@ -383,7 +380,7 @@ public class GameEndedTest(ITestOutputHelper output) : EvosTest(output)
     [Fact]
     public void SendGameInfo_PlayerOfAnotherSubType_GameRecordedAsItsOwn()
     {
-        using ClientNotifierScope _ = new();
+        using ClientNotifierScope _ = new(Lobby);
         EndingGame game = new();
         MatchPlayerData teamA = MakePlayer();
         MatchPlayerData teamB = MakePlayer(OtherSubTypeIndex);
@@ -405,7 +402,7 @@ public class GameEndedTest(ITestOutputHelper output) : EvosTest(output)
     [Fact]
     public void End_HistoryKeepsTheSubTypeEachPlayerPlayed()
     {
-        using ClientNotifierScope _ = new();
+        using ClientNotifierScope _ = new(Lobby);
         EndingGame game = new();
         MatchPlayerData teamA = MakePlayer();
         MatchPlayerData teamB = MakePlayer(OtherSubTypeIndex);
@@ -425,7 +422,7 @@ public class GameEndedTest(ITestOutputHelper output) : EvosTest(output)
     [Fact]
     public void End_Unrated_RecordedAsAnUnratedGameOfItsSubType()
     {
-        using ClientNotifierScope _ = new();
+        using ClientNotifierScope _ = new(Lobby);
         EndingGame game = new();
         MatchPlayerData teamA = MakePlayer();
         MatchPlayerData teamB = MakePlayer(OtherSubTypeIndex);

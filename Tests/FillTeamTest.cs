@@ -12,18 +12,16 @@ namespace Tests;
 
 /// <summary>
 /// Tests for the characters <c>Game.FillTeam</c> gives a player and the characters they control besides their own
-/// (asymmetric games), on one team with no bots. The players log in to the process-wide session registry, which
-/// <c>FillTeam</c> reads, and their accounts are in <c>DB.Get()</c>, so each test uses accounts of its own.
-/// Joined to [Collection("ClientNotifierSeam")] because session state is process-global.
+/// (asymmetric games), on one team with no bots. The players' accounts are in <c>DB.Get()</c>, so
+/// each test uses accounts of its own.
 /// </summary>
-[Collection("ClientNotifierSeam")]
 public class FillTeamTest(ITestOutputHelper output) : EvosTest(output)
 {
     private static readonly TestLobby Lobby = new();
 
     private sealed class FillingGame : TestPvpGame
     {
-        public FillingGame(int teamSize)
+        public FillingGame(int teamSize) : base(Lobby)
         {
             GameSubType = new GameSubType
             {

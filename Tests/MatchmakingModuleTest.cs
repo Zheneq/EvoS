@@ -13,11 +13,7 @@ namespace Tests;
 
 /// <summary>
 /// Tests for <see cref="MatchmakingModule"/> state behaviour and handlers.
-/// Joined to [Collection("ClientNotifierSeam")] because GroupManager state is
-/// process-global and other collection members also mutate it;
-/// serializing them avoids cross-talk.
 /// </summary>
-[Collection("ClientNotifierSeam")]
 public class MatchmakingModuleTest : EvosTest
 {
     private readonly TestLobby _lobby = new();

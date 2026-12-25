@@ -8,8 +8,8 @@ using Prometheus;
 namespace CentralServer;
 
 // The one place that registers Prometheus before-collect callbacks. A callback cannot be removed, so they are
-// registered once per process, after LobbyServices.Activate, and read the container's instances: not the
-// pre-initialized ones, and not those tests build.
+// registered once per process, after LobbyServices.Activate, and read the container's instances, not
+// those tests build.
 public static class LobbyMetrics
 {
     // TODO we need an automatic solution for registering metrics

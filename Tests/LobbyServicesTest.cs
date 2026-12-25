@@ -14,14 +14,11 @@ using Xunit.Abstractions;
 namespace Tests;
 
 /// <summary>
-/// Tests for the services <see cref="LobbyServices.AddLobbyServices"/> registers, on a container of their own
-/// (the static instances are not bound to it).
+/// Tests for the services <see cref="LobbyServices.AddLobbyServices"/> registers, on a container of their own.
 /// </summary>
 public class LobbyServicesTest(ITestOutputHelper output) : EvosTest(output)
 {
-    // Everything a connection needs can be built from the container, and so can the services that only the static
-    // instances are bound to. Building the container's MatchmakingManager while other tests build the static one
-    // also covers loading sub types concurrently.
+    // Everything a connection needs can be built from the container
     [Fact]
     public void Services_Resolve()
     {
@@ -92,8 +89,7 @@ public class LobbyServicesTest(ITestOutputHelper output) : EvosTest(output)
         });
     }
 
-    // The pre-initialized GroupManager listens to the pre-initialized SessionManager, the container's to the
-    // container's, so a login through the container creates exactly one group, in the container's registry
+    // The container's group registry listens to the container's sessions
     [Fact]
     public void Login_CreatesOneGroup()
     {
@@ -105,7 +101,6 @@ public class LobbyServicesTest(ITestOutputHelper output) : EvosTest(output)
 
         GroupInfo group = Assert.Single(groups.GetGroups());
         Assert.Equal(new[] { accountId }, group.Members);
-        Assert.Equal(-1, new TestLobby().Groups.GetGroupID(accountId));
     }
 
     // A login before anything has asked for the group registry

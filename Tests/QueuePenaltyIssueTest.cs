@@ -16,10 +16,7 @@ namespace Tests;
 
 /// <summary>
 /// Tests for the rules deciding whether a leaver is penalized (<see cref="QueuePenaltyManager.IssueQueuePenalties"/>).
-/// Joined to [Collection("ClientNotifierSeam")] because issuing a penalty looks up the player's group
-/// via the global <see cref="CentralServer.LobbyServer.Session.IClientNotifier"/>.
 /// </summary>
-[Collection("ClientNotifierSeam")]
 public class QueuePenaltyIssueTest : EvosTest
 {
     private const int PlayerCount = 8;
@@ -37,7 +34,7 @@ public class QueuePenaltyIssueTest : EvosTest
         private readonly FakeTimeProvider _endClock = new(DateTimeOffset.UtcNow);
 
         // Statuses from Launched on come from the game server, earlier ones are set by the lobby.
-        public TestGame(bool draft, GameStatus status, IEnumerable<long> accountIds)
+        public TestGame(bool draft, GameStatus status, IEnumerable<long> accountIds) : base(Lobby)
         {
             // The real end of the game, with nothing recorded or reported
             Finalizer = new MatchFinalizer(
@@ -182,7 +179,7 @@ public class QueuePenaltyIssueTest : EvosTest
     [InlineData(false, GameStatus.Started, true)]               // match started
     public void Leaver_OffenseOnlyInDraftOrStartedMatch(bool draft, GameStatus status, bool expectPenalty)
     {
-        using ClientNotifierScope _ = new();
+        using ClientNotifierScope _ = new(Lobby);
         TestGame game = new(draft, status, MakeAccounts(PlayerCount));
 
         Leave(game, 0);
@@ -195,7 +192,7 @@ public class QueuePenaltyIssueTest : EvosTest
     [InlineData(false)]
     public void Leaver_NotPenalizedWhenOnlyLobbyConsidersGameStarted(bool draft)
     {
-        using ClientNotifierScope _ = new();
+        using ClientNotifierScope _ = new(Lobby);
         TestGame game = new(draft, GameStatus.Connecting, MakeAccounts(PlayerCount));
         game.SetLobbyStatus(GameStatus.Started);
 
@@ -213,7 +210,7 @@ public class QueuePenaltyIssueTest : EvosTest
     [InlineData(false, GameStatus.Launching, false)]
     public void Dodger_OffenseForCancellingDraftOnly(bool draft, GameStatus status, bool expectPenalty)
     {
-        using ClientNotifierScope _ = new();
+        using ClientNotifierScope _ = new(Lobby);
         TestGame game = new(draft, status, MakeAccounts(PlayerCount));
 
         game.CancelBecauseOf(0);
@@ -229,7 +226,7 @@ public class QueuePenaltyIssueTest : EvosTest
     [InlineData(GameStatus.Launching, false)]           // loading
     public void CharacterSelectLeaver_BlockedBrieflyWithoutOffense(GameStatus status, bool expectBlock)
     {
-        using ClientNotifierScope _ = new();
+        using ClientNotifierScope _ = new(Lobby);
         TestGame game = new(draft: false, status, MakeAccounts(PlayerCount));
         long leaver = game.Player(0).AccountId;
         SetPriorOffenses(leaver, 2);
@@ -254,7 +251,7 @@ public class QueuePenaltyIssueTest : EvosTest
     [Fact]
     public void CharacterSelectLeaver_KeepsLongerBlock()
     {
-        using ClientNotifierScope _ = new();
+        using ClientNotifierScope _ = new(Lobby);
         TestGame game = new(draft: false, GameStatus.LoadoutSelecting, MakeAccounts(PlayerCount));
         long leaver = game.Player(0).AccountId;
         SetPriorOffenses(leaver, 1);
@@ -275,7 +272,7 @@ public class QueuePenaltyIssueTest : EvosTest
     [InlineData(false, GameStatus.Started)]
     public void SkipQueuePenalties_LeaverNotPenalized(bool draft, GameStatus status)
     {
-        using ClientNotifierScope _ = new();
+        using ClientNotifierScope _ = new(Lobby);
         TestGame game = new(draft, status, MakeAccounts(PlayerCount));
         game.SetSkipQueuePenalties(true);
 
@@ -290,7 +287,7 @@ public class QueuePenaltyIssueTest : EvosTest
     [InlineData(false, GameStatus.LoadoutSelecting)]    // character select
     public void SkipQueuePenalties_DodgerNeitherPenalizedNorLogged(bool draft, GameStatus status)
     {
-        using ClientNotifierScope _ = new();
+        using ClientNotifierScope _ = new(Lobby);
         TestGame game = new(draft, status, MakeAccounts(PlayerCount));
         game.SetSkipQueuePenalties(true);
 
@@ -304,7 +301,7 @@ public class QueuePenaltyIssueTest : EvosTest
     [Fact]
     public void Dodger_Logged()
     {
-        using ClientNotifierScope _ = new();
+        using ClientNotifierScope _ = new(Lobby);
         TestGame game = new(draft: true, GameStatus.FreelancerSelecting, MakeAccounts(PlayerCount));
 
         game.CancelBecauseOf(0);
@@ -319,7 +316,7 @@ public class QueuePenaltyIssueTest : EvosTest
     [InlineData(false)]
     public void Leaver_BlockedForModeBaseDuration(bool draft)
     {
-        using ClientNotifierScope _ = new();
+        using ClientNotifierScope _ = new(Lobby);
         TestGame game = new(draft, GameStatus.Started, MakeAccounts(PlayerCount));
         TimeSpan baseDuration = draft
             ? LobbyConfiguration.GetQueuePenaltyDraftBaseDuration()
@@ -337,7 +334,7 @@ public class QueuePenaltyIssueTest : EvosTest
     [Fact]
     public void LeavingAgain_ReappliesSameBlockWithoutNewOffense()
     {
-        using ClientNotifierScope _ = new();
+        using ClientNotifierScope _ = new(Lobby);
         TestGame game = new(draft: false, GameStatus.Started, MakeAccounts(PlayerCount));
         long leaver = game.Player(0).AccountId;
         SetPriorOffenses(leaver, 1);
@@ -358,7 +355,7 @@ public class QueuePenaltyIssueTest : EvosTest
     [Fact]
     public void LeavingAgain_PardonedAsOneOffense()
     {
-        using ClientNotifierScope _ = new();
+        using ClientNotifierScope _ = new(Lobby);
         TestGame game = new(draft: false, GameStatus.Started, MakeAccounts(PlayerCount));
         long leaver = game.Player(0).AccountId;
         SetPriorOffenses(leaver, 1);
@@ -384,7 +381,7 @@ public class QueuePenaltyIssueTest : EvosTest
     [InlineData(false, 3)]
     public void LeaverPenalizedUntilGameCollapses(bool draft, int alreadyReplaced)
     {
-        using ClientNotifierScope _ = new();
+        using ClientNotifierScope _ = new(Lobby);
         TestGame game = new(draft, GameStatus.Started, MakeAccounts(PlayerCount));
         for (int i = 0; i < alreadyReplaced; i++)
         {
@@ -404,7 +401,7 @@ public class QueuePenaltyIssueTest : EvosTest
     [InlineData(false)]
     public void EveryoneLeft_PardonsEarlierLeavers(bool draft)
     {
-        using ClientNotifierScope _ = new();
+        using ClientNotifierScope _ = new(Lobby);
         TestGame game = new(draft, GameStatus.Started, MakeAccounts(PlayerCount));
         for (int i = 0; i < PlayerCount - 1; i++)
         {
@@ -423,7 +420,7 @@ public class QueuePenaltyIssueTest : EvosTest
     [Fact]
     public void EveryoneLeft_IgnoresBotsAndProxies()
     {
-        using ClientNotifierScope _ = new();
+        using ClientNotifierScope _ = new(Lobby);
         TestGame game = new(draft: false, GameStatus.Started, MakeAccounts(2));
         game.AddProxies(0, 3);
         game.AddProxies(1, 3);
@@ -440,7 +437,7 @@ public class QueuePenaltyIssueTest : EvosTest
     [Fact]
     public void EveryoneLeavingAfterGameEnded_DoesNotPardonLeavers()
     {
-        using ClientNotifierScope _ = new();
+        using ClientNotifierScope _ = new(Lobby);
         TestGame game = new(draft: false, GameStatus.Started, MakeAccounts(PlayerCount));
         Leave(game, 0);
         game.ReportStatus(GameStatus.Stopped);
@@ -465,7 +462,7 @@ public class QueuePenaltyIssueTest : EvosTest
     [InlineData(false, GameResult.TieGame, false)]
     public void GameEnded_PardonsLeaversOnlyWithoutResult(bool draft, GameResult? result, bool expectPardon)
     {
-        using ClientNotifierScope _ = new();
+        using ClientNotifierScope _ = new(Lobby);
         TestGame game = new(draft, GameStatus.Started, MakeAccounts(PlayerCount));
         LeaveEarly(game, 0);
 
@@ -479,7 +476,7 @@ public class QueuePenaltyIssueTest : EvosTest
     [InlineData(false)]
     public void GameEndedWithResult_PardonsLeaversWhoCameBack(bool draft)
     {
-        using ClientNotifierScope _ = new();
+        using ClientNotifierScope _ = new(Lobby);
         TestGame game = new(draft, GameStatus.Started, MakeAccounts(PlayerCount));
         LeaveEarly(game, 0);
         LeaveEarly(game, 1);
@@ -494,7 +491,7 @@ public class QueuePenaltyIssueTest : EvosTest
     [Fact]
     public void GameEndedByAdminWithNoResult_PardonsLeavers()
     {
-        using ClientNotifierScope _ = new();
+        using ClientNotifierScope _ = new(Lobby);
         TestGame game = new(draft: false, GameStatus.Started, MakeAccounts(PlayerCount));
         Leave(game, 0);
 
@@ -513,7 +510,7 @@ public class QueuePenaltyIssueTest : EvosTest
     [InlineData(false, GameResult.TieGame, false)]
     public void GameEndedRightAfterLeaving_PardonsLeaverOnlyIfWon(bool draft, GameResult result, bool expectPardon)
     {
-        using ClientNotifierScope _ = new();
+        using ClientNotifierScope _ = new(Lobby);
         TestGame game = new(draft, GameStatus.Started, MakeAccounts(PlayerCount));
         Leave(game, 0);
 
@@ -527,7 +524,7 @@ public class QueuePenaltyIssueTest : EvosTest
     [InlineData(5, false)] // just outside
     public void GameWonAfterLeaving_PardonsLeaverOnlyWithinWindow(int secondsPastWindow, bool expectPardon)
     {
-        using ClientNotifierScope _ = new();
+        using ClientNotifierScope _ = new(Lobby);
         TestGame game = new(draft: false, GameStatus.Started, MakeAccounts(PlayerCount));
         Leave(game, 0);
         Backdate(game, 0, LobbyConfiguration.GetQueuePenaltyLateLeaveWindow().Add(TimeSpan.FromSeconds(secondsPastWindow)));
@@ -543,7 +540,7 @@ public class QueuePenaltyIssueTest : EvosTest
     [InlineData(GameResult.TieGame)]
     public void GameEndedByAdminRightAfterLeaving_KeepsLeaverPenalized(GameResult result)
     {
-        using ClientNotifierScope _ = new();
+        using ClientNotifierScope _ = new(Lobby);
         TestGame game = new(draft: false, GameStatus.Started, MakeAccounts(PlayerCount));
         Leave(game, 0);
 
@@ -556,7 +553,7 @@ public class QueuePenaltyIssueTest : EvosTest
     [Fact]
     public void LeavingAgainRightBeforeWin_PardonedAsOneOffense()
     {
-        using ClientNotifierScope _ = new();
+        using ClientNotifierScope _ = new(Lobby);
         TestGame game = new(draft: false, GameStatus.Started, MakeAccounts(PlayerCount));
         long leaver = game.Player(0).AccountId;
         SetPriorOffenses(leaver, 1);
@@ -578,7 +575,7 @@ public class QueuePenaltyIssueTest : EvosTest
     [InlineData(false, GameStatus.LoadoutSelecting, false)]
     public void LeavingBeforeLaunch_CancelsMatchRightAway(bool draft, GameStatus status, bool expectPenalty)
     {
-        using ClientNotifierScope _ = new();
+        using ClientNotifierScope _ = new(Lobby);
         TestGame game = new(draft, status, MakeAccounts(PlayerCount));
 
         game.DisconnectPlayer(game.Player(0).AccountId); // GameLifecycleModule.HandleLeaveGameRequest
@@ -590,7 +587,7 @@ public class QueuePenaltyIssueTest : EvosTest
     [Fact]
     public void DisconnectingFromLobbyBeforeLaunch_CancelsMatchRightAway()
     {
-        using ClientNotifierScope _ = new();
+        using ClientNotifierScope _ = new(Lobby);
         TestGame game = new(draft: true, GameStatus.FreelancerSelecting, MakeAccounts(PlayerCount));
 
         game.OnPlayerDisconnectedFromLobby(game.Player(0).AccountId);
@@ -604,7 +601,7 @@ public class QueuePenaltyIssueTest : EvosTest
     [InlineData(GameStatus.Started)]
     public void LeavingLaunchedGame_DoesNotCancelMatch(GameStatus status)
     {
-        using ClientNotifierScope _ = new();
+        using ClientNotifierScope _ = new(Lobby);
         TestGame game = new(draft: true, status, MakeAccounts(PlayerCount));
 
         game.DisconnectPlayer(game.Player(0).AccountId);
@@ -616,7 +613,7 @@ public class QueuePenaltyIssueTest : EvosTest
     [Fact]
     public void CancelledMatch_CancellingAgain_DoesNotPenalizeAnyoneElse()
     {
-        using ClientNotifierScope _ = new();
+        using ClientNotifierScope _ = new(Lobby);
         TestGame game = new(draft: true, GameStatus.FreelancerSelecting, MakeAccounts(PlayerCount));
         game.CancelBecauseOf(3);
 
@@ -642,7 +639,7 @@ public class QueuePenaltyIssueTest : EvosTest
     [Fact]
     public void LobbyShutdown_PardonsLeaversOfRunningMatch()
     {
-        using ClientNotifierScope _ = new();
+        using ClientNotifierScope _ = new(Lobby);
         TestGame game = new(draft: false, GameStatus.Started, MakeAccounts(PlayerCount));
         Leave(game, 0);
         IGameRegistry registry = new GameManager(new ServerManager());
@@ -656,7 +653,7 @@ public class QueuePenaltyIssueTest : EvosTest
     [Fact]
     public void LobbyShutdown_KeepsPenaltiesOfFinishedMatch()
     {
-        using ClientNotifierScope _ = new();
+        using ClientNotifierScope _ = new(Lobby);
         TestGame game = new(draft: false, GameStatus.Started, MakeAccounts(PlayerCount));
         LeaveEarly(game, 0);
         game.End(GameResult.TeamAWon);
@@ -671,7 +668,7 @@ public class QueuePenaltyIssueTest : EvosTest
     [Fact]
     public void CancelledDraftEndingWithoutResult_KeepsDodgerPenalized()
     {
-        using ClientNotifierScope _ = new();
+        using ClientNotifierScope _ = new(Lobby);
         TestGame game = new(draft: true, GameStatus.LoadoutSelecting, MakeAccounts(PlayerCount));
         game.CancelBecauseOf(0);
 
@@ -688,7 +685,7 @@ public class QueuePenaltyIssueTest : EvosTest
     [InlineData(null, false)]
     public void LeavingRightAfterGameEnded_BlockedOnlyAfterResult(GameResult? result, bool expectBlock)
     {
-        using ClientNotifierScope _ = new();
+        using ClientNotifierScope _ = new(Lobby);
         TestGame game = new(draft: false, GameStatus.Started, MakeAccounts(PlayerCount));
         game.End(result);
 
@@ -706,7 +703,7 @@ public class QueuePenaltyIssueTest : EvosTest
     [InlineData(false)]
     public void Pardon_ForgivesLeaverAndCutsBlock(bool draft)
     {
-        using ClientNotifierScope scope = new();
+        using ClientNotifierScope scope = new(Lobby);
         TestGame game = new(draft, GameStatus.Started, MakeAccounts(PlayerCount));
         long leaver = game.Player(0).AccountId;
         Leave(game, 0);
@@ -721,7 +718,7 @@ public class QueuePenaltyIssueTest : EvosTest
     [Fact]
     public void Pardon_ForgivesLeaverWhoseBlockRanOut()
     {
-        using ClientNotifierScope scope = new();
+        using ClientNotifierScope scope = new(Lobby);
         TestGame game = new(draft: false, GameStatus.Started, MakeAccounts(PlayerCount));
         long leaver = game.Player(0).AccountId;
         Leave(game, 0);
@@ -736,7 +733,7 @@ public class QueuePenaltyIssueTest : EvosTest
     [Fact]
     public void Pardon_OnlyForgivesPenaltiesFromThisGame()
     {
-        using ClientNotifierScope _ = new();
+        using ClientNotifierScope _ = new(Lobby);
         TestGame game = new(draft: false, GameStatus.Started, MakeAccounts(PlayerCount));
         long stayer = game.Player(1).AccountId;
         SetPriorOffenses(stayer, 2);
@@ -750,7 +747,7 @@ public class QueuePenaltyIssueTest : EvosTest
     [Fact]
     public void Pardon_ForgivesEachPenaltyOnce()
     {
-        using ClientNotifierScope _ = new();
+        using ClientNotifierScope _ = new(Lobby);
         TestGame game = new(draft: false, GameStatus.Started, MakeAccounts(PlayerCount));
         long leaver = game.Player(0).AccountId;
         SetPriorOffenses(leaver, 1);
@@ -765,7 +762,7 @@ public class QueuePenaltyIssueTest : EvosTest
     [Fact]
     public void Pardon_CameBack_SkipsLeaversWhoDidNotReturn()
     {
-        using ClientNotifierScope _ = new();
+        using ClientNotifierScope _ = new(Lobby);
         TestGame game = new(draft: false, GameStatus.Started, MakeAccounts(PlayerCount));
         Leave(game, 0);
         Leave(game, 1);
@@ -782,7 +779,7 @@ public class QueuePenaltyIssueTest : EvosTest
     [Fact]
     public void Penalty_Reported()
     {
-        using ClientNotifierScope _ = new();
+        using ClientNotifierScope _ = new(Lobby);
         TestGame game = new(draft: true, GameStatus.Started, MakeAccounts(PlayerCount));
         long leaver = game.Player(0).AccountId;
         List<QueuePenaltyManager.PenaltyReport> reports = [];
@@ -817,7 +814,7 @@ public class QueuePenaltyIssueTest : EvosTest
     [InlineData(GameResult.NoResult)]
     public void Pardon_ReportedWithReason(GameResult result)
     {
-        using ClientNotifierScope _ = new();
+        using ClientNotifierScope _ = new(Lobby);
         TestGame game = new(draft: false, GameStatus.Started, MakeAccounts(PlayerCount));
         LeaveEarly(game, 0);
         LeaveEarly(game, 1);

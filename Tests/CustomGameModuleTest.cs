@@ -18,10 +18,7 @@ namespace Tests;
 /// Tests for <see cref="CustomGameModule"/>'s handlers. Each player has a custom game module and the
 /// <see cref="GameLifecycleModule"/> that passes it custom game creation, registered as the protocol registers them,
 /// and the player's connection joins games through the game lifecycle module, as the protocol's does.
-/// Joined to [Collection("ClientNotifierSeam")] because GroupManager state is
-/// process-global; serializing avoids cross-talk.
 /// </summary>
-[Collection("ClientNotifierSeam")]
 public class CustomGameModuleTest(ITestOutputHelper output) : EvosTest(output)
 {
     private readonly TestLobby _lobby = new();
@@ -226,7 +223,7 @@ public class CustomGameModuleTest(ITestOutputHelper output) : EvosTest(output)
     [Fact]
     public void CreateGameRequest_CustomWithBlockedMember_FailsNamingMember()
     {
-        using var scope = new ClientNotifierScope();
+        using var scope = new ClientNotifierScope(_lobby);
         long accountId = MakeAccount();
         long member = MakeAccount();
         _lobby.Groups.CreateGroup(accountId);
@@ -264,7 +261,7 @@ public class CustomGameModuleTest(ITestOutputHelper output) : EvosTest(output)
     [Fact]
     public void CreateGameRequest_CustomWithMemberInGame_FailsNamingMember()
     {
-        using var scope = new ClientNotifierScope();
+        using var scope = new ClientNotifierScope(_lobby);
         long accountId = MakeAccount();
         long member = MakeAccount();
         _lobby.LogIn(member).InGame = true;
@@ -304,7 +301,7 @@ public class CustomGameModuleTest(ITestOutputHelper output) : EvosTest(output)
     [Fact]
     public void CreateGameRequest_PlayerJoinsGroupMeanwhile_GameOfCheckedMembersOnly()
     {
-        using var scope = new ClientNotifierScope();
+        using var scope = new ClientNotifierScope(_lobby);
         long accountId = MakeAccount();
         long joiner = MakeAccount();
         RecordingClientConnection conn = _lobby.LogIn(accountId);
@@ -351,7 +348,7 @@ public class CustomGameModuleTest(ITestOutputHelper output) : EvosTest(output)
     [Fact]
     public void JoinGameRequest_Blocked_FailsAndNotInGame()
     {
-        using var scope = new ClientNotifierScope();
+        using var scope = new ClientNotifierScope(_lobby);
         long owner = MakeAccount();
         long accountId = MakeAccount();
         Game game = CreateCustomGame(owner);
@@ -385,7 +382,7 @@ public class CustomGameModuleTest(ITestOutputHelper output) : EvosTest(output)
     [Fact]
     public void GameInfoUpdateRequest_NotOwner_FailsAndGameUnchanged()
     {
-        using var scope = new ClientNotifierScope();
+        using var scope = new ClientNotifierScope(_lobby);
         long owner = MakeAccount();
         long accountId = MakeAccount();
         Game game = CreateCustomGame(owner);
@@ -417,7 +414,7 @@ public class CustomGameModuleTest(ITestOutputHelper output) : EvosTest(output)
     [Fact]
     public void GameInvitationRequest_UnknownHandle_PlayerNotFound()
     {
-        using var scope = new ClientNotifierScope();
+        using var scope = new ClientNotifierScope(_lobby);
         long accountId = MakeAccount();
         var (conn, registry) = MakeModules(accountId);
         JoinNewCustomGame(conn, accountId);
@@ -437,7 +434,7 @@ public class CustomGameModuleTest(ITestOutputHelper output) : EvosTest(output)
     [Fact]
     public void GameInvitationRequest_OwnHandle_CantInviteYourself()
     {
-        using var scope = new ClientNotifierScope();
+        using var scope = new ClientNotifierScope(_lobby);
         long accountId = MakeAccount();
         string handle = MakeLogin(accountId);
         var (conn, registry) = MakeModules(accountId);
@@ -458,7 +455,7 @@ public class CustomGameModuleTest(ITestOutputHelper output) : EvosTest(output)
     [Fact]
     public void GameInvitationRequest_OfflineInvitee_PlayerNotFound()
     {
-        using var scope = new ClientNotifierScope();
+        using var scope = new ClientNotifierScope(_lobby);
         long accountId = MakeAccount();
         string inviteeHandle = MakeLogin(MakeAccount());
         var (conn, registry) = MakeModules(accountId);
@@ -480,7 +477,7 @@ public class CustomGameModuleTest(ITestOutputHelper output) : EvosTest(output)
     [Fact]
     public void GameInvitationRequest_InviterBlocksInvitee_YouAreBlocking()
     {
-        using var scope = new ClientNotifierScope();
+        using var scope = new ClientNotifierScope(_lobby);
         long inviteeAccountId = MakeAccount();
         long accountId = MakeAccount(inviteeAccountId);
         var (conn, registry) = MakeModules(accountId);
@@ -502,7 +499,7 @@ public class CustomGameModuleTest(ITestOutputHelper output) : EvosTest(output)
     [Fact]
     public void GameInvitationRequest_InviteeBlocksInviter_ReportsSuccessWithoutInvite()
     {
-        using var scope = new ClientNotifierScope();
+        using var scope = new ClientNotifierScope(_lobby);
         long accountId = MakeAccount();
         long inviteeAccountId = MakeAccount(accountId);
         var (conn, registry) = MakeModules(accountId);
@@ -526,7 +523,7 @@ public class CustomGameModuleTest(ITestOutputHelper output) : EvosTest(output)
     [Fact]
     public void GameInviteConfirmationResponse_Accepted_JoinsGame()
     {
-        using var scope = new ClientNotifierScope();
+        using var scope = new ClientNotifierScope(_lobby);
         long owner = MakeAccount();
         long accountId = MakeAccount();
         var (conn, registry) = MakeModules(accountId);
@@ -552,7 +549,7 @@ public class CustomGameModuleTest(ITestOutputHelper output) : EvosTest(output)
     [Fact]
     public void GameInviteConfirmationResponse_AcceptedWithTeamsFull_JoinsAsSpectator()
     {
-        using var scope = new ClientNotifierScope();
+        using var scope = new ClientNotifierScope(_lobby);
         long owner = MakeAccount();
         long accountId = MakeAccount();
         var (conn, registry) = MakeModules(accountId);
@@ -576,7 +573,7 @@ public class CustomGameModuleTest(ITestOutputHelper output) : EvosTest(output)
     [Fact]
     public void GameInviteConfirmationResponse_AcceptedWithGameFull_TellsBoth()
     {
-        using var scope = new ClientNotifierScope();
+        using var scope = new ClientNotifierScope(_lobby);
         long owner = MakeAccount();
         long accountId = MakeAccount();
         var (conn, registry) = MakeModules(accountId);
@@ -603,7 +600,7 @@ public class CustomGameModuleTest(ITestOutputHelper output) : EvosTest(output)
     [Fact]
     public void GameInviteConfirmationResponse_Rejected_TellsInviter()
     {
-        using var scope = new ClientNotifierScope();
+        using var scope = new ClientNotifierScope(_lobby);
         long owner = MakeAccount();
         long accountId = MakeAccount();
         var (conn, registry) = MakeModules(accountId);
@@ -630,7 +627,7 @@ public class CustomGameModuleTest(ITestOutputHelper output) : EvosTest(output)
     [Fact]
     public void GameInviteConfirmationResponse_WrongGameCreator_DoesNotJoin()
     {
-        using var scope = new ClientNotifierScope();
+        using var scope = new ClientNotifierScope(_lobby);
         long owner = MakeAccount();
         long accountId = MakeAccount();
         var (conn, registry) = MakeModules(accountId);
@@ -660,7 +657,7 @@ public class CustomGameModuleTest(ITestOutputHelper output) : EvosTest(output)
     [Fact]
     public void GameInviteConfirmationResponse_AcceptedInQueue_DoesNotJoin()
     {
-        using var scope = new ClientNotifierScope();
+        using var scope = new ClientNotifierScope(_lobby);
         long owner = MakeAccount();
         long accountId = MakeAccount();
         var (conn, registry) = MakeModules(accountId);
@@ -689,7 +686,7 @@ public class CustomGameModuleTest(ITestOutputHelper output) : EvosTest(output)
     [Fact]
     public void GameInviteConfirmationResponse_AcceptedWhileBlocked_DoesNotJoin()
     {
-        using var scope = new ClientNotifierScope();
+        using var scope = new ClientNotifierScope(_lobby);
         long owner = MakeAccount();
         long accountId = MakeAccount();
         var (conn, registry) = MakeModules(accountId);
@@ -719,7 +716,7 @@ public class CustomGameModuleTest(ITestOutputHelper output) : EvosTest(output)
     [Fact]
     public void GameInviteConfirmationResponse_AcceptedAfterJoiningGame_NoMessages()
     {
-        using var scope = new ClientNotifierScope();
+        using var scope = new ClientNotifierScope(_lobby);
         long owner = MakeAccount();
         long accountId = MakeAccount();
         var (conn, registry) = MakeModules(accountId);

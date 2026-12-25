@@ -15,10 +15,7 @@ namespace Tests;
 
 /// <summary>
 /// Tests for <see cref="CharacterModule"/> handlers.
-/// Joined to [Collection("ClientNotifierSeam")] because GroupManager state is
-/// process-global; serializing avoids cross-talk.
 /// </summary>
-[Collection("ClientNotifierSeam")]
 public class CharacterModuleTest : EvosTest
 {
     private readonly TestLobby _lobby = new();

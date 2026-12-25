@@ -11,12 +11,9 @@ using CharacterManager = EvoS.DirectoryServer.Character.CharacterManager;
 namespace Tests;
 
 /// <summary>
-/// Tests for <see cref="CentralServer.LobbyServer.Login.LoginModule"/>: a login through the process-wide session
-/// registry, with an account in <c>DB.Get()</c>.
-/// Joined to [Collection("ClientNotifierSeam")] because starting a session creates a group in the
-/// process-global group registry.
+/// Tests for <see cref="CentralServer.LobbyServer.Login.LoginModule"/>: a login through the session registry, with an
+/// account in <c>DB.Get()</c>.
 /// </summary>
-[Collection("ClientNotifierSeam")]
 public class LoginModuleTest(ITestOutputHelper output) : EvosTest(output)
 {
     private readonly TestLobby _lobby = new();

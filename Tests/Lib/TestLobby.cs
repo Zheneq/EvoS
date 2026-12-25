@@ -21,6 +21,7 @@ using EvoS.Framework.DataAccess;
 using EvoS.Framework.DataAccess.Daos;
 using EvoS.Framework.Network.NetworkMessages;
 using EvoS.Framework.Network.Static;
+using EvoS.Framework.Network.WebSocket;
 using Moq;
 
 namespace Tests.Lib;
@@ -28,19 +29,24 @@ namespace Tests.Lib;
 /// <summary>
 /// The one place tests construct lobby modules, connections and the protocol, so that a
 /// constructor change touches this file instead of every test.
-/// For now the services are the shared static <c>X.Instance</c> objects: while managers
-/// still call each other through statics, a fresh graph per test would not be isolated,
-/// and swapping the statics would break test classes running in parallel. This becomes a
-/// real per-test graph when the managers are converted to constructor injection.
+/// Each lobby's services are its own, wired as the server's container wires them, so tests share nothing through them.
+/// Only the accounts are shared, those of <c>DB.Get()</c>, where static helpers look handles up: each test uses accounts
+/// of its own (<see cref="TestIds"/>).
 /// </summary>
 public sealed class TestLobby
 {
-    public ISessionRegistry Sessions { get; } = SessionManager.Instance;
-    public IGroupRegistry Groups { get; } = GroupManager.Instance;
-    public IServerPool Servers { get; } = ServerManager.Instance;
-    public IGameRegistry Games { get; } = GameManager.Instance;
-    public IMatchmakingManager Matchmaking { get; } = MatchmakingManager.Instance;
-    public IQueuePenaltyManager Penalties { get; } = QueuePenaltyManager.Instance;
+    private readonly LobbyNotifier _notifier;
+    private readonly Lazy<MatchmakingManager> _matchmaking;
+
+    public ISessionRegistry Sessions { get; }
+    public IGroupRegistry Groups { get; }
+    public IServerPool Servers { get; } = new ServerManager();
+    public IGameRegistry Games { get; }
+    public IQueuePenaltyManager Penalties { get; }
+    public IQueuePriorityManager Priority { get; } = new QueuePriorityManager(TimeProvider.System);
+
+    /// <summary>Built when it is first asked for: its queues take a while to build, and few tests need them.</summary>
+    public MatchmakingManager Matchmaking => _matchmaking.Value;
 
     /// <summary>Creates games over this lobby's services, which send no reports.</summary>
     public IGameFactory GameFactory { get; }
@@ -48,42 +54,28 @@ public sealed class TestLobby
     public SoloGameLauncher SoloGames { get; }
 
     /// <summary>
-    /// Forwards to the process-wide notifier, so that a <c>ClientNotifierScope</c> records what the modules send.
+    /// Sends to the connections of the players logged in, unless a <see cref="ClientNotifierScope"/> records instead.
     /// </summary>
-    public IClientNotifier Notifier { get; } = ClientNotifier.Ambient;
+    public IClientNotifier Notifier => _notifier;
 
-    /// <summary>
-    /// The per-player blocks, of this lobby only: no other test sees a block a test sets. Only the modules this lobby
-    /// builds ask it. <see cref="Matchmaking"/>, the shared static manager, has a block manager of its own that no
-    /// test reaches, so a block set here neither keeps a group out of the queue (<c>AddGroupToQueue</c>,
-    /// <c>TryTakeGroups</c>) nor takes a queued one out (<c>GamesBlocked</c>). A test of those builds a matchmaking
-    /// manager of its own with the block manager it blocks through, as <c>MatchmakingManagerTest</c> does. Until the
-    /// per-test graph (doc 12, Stage 3c), which shares one block manager as the server does.
-    /// </summary>
+    /// <summary>The per-player blocks.</summary>
     public GameTypeAvailabilityManager Availability { get; }
 
-    /// <summary>The repository's sub types, of this lobby only (<see cref="TestSubTypeFiles.Catalog"/>).</summary>
+    /// <summary>The repository's sub types (<see cref="TestSubTypeFiles.Catalog"/>).</summary>
     public SubTypeCatalog SubTypes { get; } = TestSubTypeFiles.Catalog();
 
-    /// <summary>
-    /// The custom games and their invites, of this lobby only. It registers its games with the shared
-    /// <see cref="Games"/>.
-    /// </summary>
+    /// <summary>The custom games in their lobby and the invites to them.</summary>
     public CustomGameManager CustomGames { get; }
 
     public TrustWarManager TrustWar { get; }
 
-    /// <summary>
-    /// Friendships are in <see cref="Accounts"/>; the updates waiting to be sent are of this lobby only.
-    /// </summary>
     public FriendManager Friends { get; }
 
-    /// <summary>Of this lobby only; what the clients report is stored in the global DB.</summary>
+    /// <summary>What the clients report is stored in the global DB.</summary>
     public CrashReportManager CrashReports { get; }
 
     public AdminMessageManager AdminMessages { get; } = new(DB.Get().AdminMessageDao, TimeProvider.System);
 
-    /// <summary>The chat and its bots, of this lobby only.</summary>
     public ChatManager Chat { get; }
 
     /// <summary>The global DB's accounts, where the tests create theirs.</summary>
@@ -91,10 +83,19 @@ public sealed class TestLobby
 
     public TestLobby()
     {
-        Availability = new GameTypeAvailabilityManager(ClientNotifier.Ambient, SubTypes);
+        Sessions = new SessionManager(
+            Accounts, TimeProvider.System, new AccountPenaltyExpiry(Accounts, TimeProvider.System));
+        _notifier = new LobbyNotifier(new SessionManagerClientNotifier(Sessions));
+        Groups = new GroupManager(Sessions, Notifier, Accounts, TimeProvider.System);
+        Games = new GameManager(Servers);
+        Penalties = new QueuePenaltyManager(Accounts, Groups, Notifier, TimeProvider.System);
+        Availability = new GameTypeAvailabilityManager(Notifier, SubTypes);
         GameFactory = new GameFactory(
-            Servers, Sessions, Notifier, Games, Penalties, QueuePriorityManager.Instance, Accounts,
+            Servers, Sessions, Notifier, Games, Penalties, Priority, Accounts,
             DB.Get().MatchHistoryDao, new StubGameReports(), TimeProvider.System);
+        _matchmaking = new Lazy<MatchmakingManager>(() => new MatchmakingManager(
+            Sessions, Groups, Penalties, Availability, SubTypes, Priority, GameFactory, Servers, Notifier, Accounts,
+            DB.Get().MatchHistoryDao, TimeProvider.System));
         SoloGames = new SoloGameLauncher(GameFactory, Servers, Games, Groups, Accounts);
         CustomGames = new CustomGameManager(Games, GameFactory);
         TrustWar = new TrustWarManager(Accounts, DB.Get().MiscDao, Sessions, Notifier);
@@ -218,4 +219,32 @@ public sealed class TestLobby
 
     private static CrashReportManager CrashReportsOver(ISessionRegistry sessions, IClientNotifier notifier, DB db) =>
         new(sessions, notifier, db.ClientErrorDao, db.ClientErrorReportDao, db.UserFeedbackDao, TimeProvider.System);
+
+    /// <summary>Sends what the lobby's services send to <paramref name="target"/>; back to the players if null.</summary>
+    internal void Redirect(IClientNotifier? target) => _notifier.Redirect(target);
+
+    private sealed class LobbyNotifier(IClientNotifier players) : IClientNotifier
+    {
+        private volatile IClientNotifier _target = players;
+
+        public void Redirect(IClientNotifier? target) => _target = target ?? players;
+
+        public bool IsOnline(long accountId) => _target.IsOnline(accountId);
+
+        public void Send(long accountId, WebSocketMessage message) => _target.Send(accountId, message);
+
+        public void SendSystemMessage(long accountId, LocalizationPayload message) =>
+            _target.SendSystemMessage(accountId, message);
+
+        public void SendSystemMessage(long accountId, string text) => _target.SendSystemMessage(accountId, text);
+
+        public void MarkFriendListForUpdate(long accountId) => _target.MarkFriendListForUpdate(accountId);
+
+        public void RefreshFriendList(long accountId) => _target.RefreshFriendList(accountId);
+
+        public void BroadcastRefreshGroup(long accountId, bool resetReadyState) =>
+            _target.BroadcastRefreshGroup(accountId, resetReadyState);
+
+        public void RefreshGroup(long accountId) => _target.RefreshGroup(accountId);
+    }
 }

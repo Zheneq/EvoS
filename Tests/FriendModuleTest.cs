@@ -16,10 +16,7 @@ namespace Tests;
 
 /// <summary>
 /// Tests for <see cref="FriendModule"/> handlers.
-/// Joined to [Collection("ClientNotifierSeam")] because <see cref="FriendManager"/> triggers
-/// friend-list updates via the lobby's <see cref="IClientNotifier"/>, the global one; serializing them avoids cross-talk.
 /// </summary>
-[Collection("ClientNotifierSeam")]
 public class FriendModuleTest : EvosTest
 {
     private readonly TestLobby _lobby = new();
@@ -65,7 +62,7 @@ public class FriendModuleTest : EvosTest
     [Fact]
     public void FriendUpdate_UnknownHandle_PlayerNotFoundError()
     {
-        using var scope = new ClientNotifierScope();
+        using var scope = new ClientNotifierScope(_lobby);
 
         long accountId = TestIds.Next();
         MakeAccount(accountId);
@@ -96,7 +93,7 @@ public class FriendModuleTest : EvosTest
     [Fact]
     public void FriendUpdate_Add_NoPriorRelationship_SuccessResponse()
     {
-        using var scope = new ClientNotifierScope();
+        using var scope = new ClientNotifierScope(_lobby);
 
         long accountIdA = TestIds.Next();
         long accountIdB = TestIds.Next();
@@ -124,7 +121,7 @@ public class FriendModuleTest : EvosTest
     [Fact]
     public void FriendUpdate_Remove_NotFriends_NotFriendsWithPlayerError()
     {
-        using var scope = new ClientNotifierScope();
+        using var scope = new ClientNotifierScope(_lobby);
 
         long accountIdA = TestIds.Next();
         long accountIdB = TestIds.Next();
@@ -152,7 +149,7 @@ public class FriendModuleTest : EvosTest
     [Fact]
     public void FriendUpdate_Block_NewBlock_SuccessAndFriendStatusNotification()
     {
-        using var scope = new ClientNotifierScope();
+        using var scope = new ClientNotifierScope(_lobby);
 
         long accountIdA = TestIds.Next();
         long accountIdB = TestIds.Next();
@@ -181,7 +178,7 @@ public class FriendModuleTest : EvosTest
     [Fact]
     public void FriendUpdate_AddSelf_CannotFriendYourselfError()
     {
-        using var scope = new ClientNotifierScope();
+        using var scope = new ClientNotifierScope(_lobby);
 
         long accountId = TestIds.Next();
         MakeAccount(accountId);
@@ -206,7 +203,7 @@ public class FriendModuleTest : EvosTest
     [Fact]
     public void AddThenAccept_FriendsBothWays()
     {
-        using var scope = new ClientNotifierScope();
+        using var scope = new ClientNotifierScope(_lobby);
         long requester = TestIds.Next();
         long requestee = TestIds.Next();
         MakeAccount(requester);

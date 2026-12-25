@@ -15,11 +15,8 @@ namespace Tests;
 /// Tests for a player leaving a custom game (<c>CustomGame.OnPlayerLeft</c>), through <c>LeaveGameRequest</c>
 /// (<c>DisconnectPlayer</c>) or a closing socket (<c>OnPlayerDisconnectedFromLobby</c>): in its lobby, after it has
 /// started and after launch. The game is a 1v1 with a spectator, with no server; its status is set by hand. The
-/// players log in to the process-wide session registry, which the game reads, their accounts are in <c>DB.Get()</c>
-/// and the owner's group is in the global group registry, so each test uses accounts of its own.
-/// Joined to [Collection("ClientNotifierSeam")]: the game notifies its players through the global notifier.
+/// players' accounts are in <c>DB.Get()</c>, so each test uses accounts of its own.
 /// </summary>
-[Collection("ClientNotifierSeam")]
 public class CustomGameLeaveTest(ITestOutputHelper output) : EvosTest(output)
 {
     private static readonly TestLobby Lobby = new();
@@ -123,7 +120,7 @@ public class CustomGameLeaveTest(ITestOutputHelper output) : EvosTest(output)
     [InlineData(GameStatus.Launching, Leaving.SocketClosed)]
     public void PlayerLeavesStartedGame_Cancelled(GameStatus status, Leaving leaving)
     {
-        using ClientNotifierScope scope = new();
+        using ClientNotifierScope scope = new(Lobby);
         (CustomGame game, long owner, long teamB, _) = MakeGame(status);
         int raised = 0;
         game.OnGameFinished += _ => raised++;
@@ -142,7 +139,7 @@ public class CustomGameLeaveTest(ITestOutputHelper output) : EvosTest(output)
     [InlineData(Leaving.SocketClosed)]
     public void OwnerLeavesStartedGame_Cancelled(Leaving leaving)
     {
-        using ClientNotifierScope scope = new();
+        using ClientNotifierScope scope = new(Lobby);
         (CustomGame game, long owner, long teamB, _) = MakeGame(GameStatus.FreelancerSelecting);
         int raised = 0;
         game.OnGameFinished += _ => raised++;
@@ -163,7 +160,7 @@ public class CustomGameLeaveTest(ITestOutputHelper output) : EvosTest(output)
     [InlineData(GameStatus.FreelancerSelecting, Leaving.SocketClosed, true)]
     public void SpectatorLeavesStartedGame_RemovedAndGameGoesOn(GameStatus status, Leaving leaving, bool ownerSpectates)
     {
-        using ClientNotifierScope scope = new();
+        using ClientNotifierScope scope = new(Lobby);
         (CustomGame game, _, long teamB, long spectator) = MakeGame(status, ownerSpectates);
         int raised = 0;
         game.OnGameFinished += _ => raised++;
@@ -186,7 +183,7 @@ public class CustomGameLeaveTest(ITestOutputHelper output) : EvosTest(output)
     [InlineData(Leaving.SocketClosed)]
     public void PlayerLeavesLobby_Removed(Leaving leaving)
     {
-        using ClientNotifierScope scope = new();
+        using ClientNotifierScope scope = new(Lobby);
         (CustomGame game, long owner, long teamB, _) = MakeGame(GameStatus.Assembling);
 
         Leave(game, teamB, leaving);
@@ -202,7 +199,7 @@ public class CustomGameLeaveTest(ITestOutputHelper output) : EvosTest(output)
     [InlineData(Leaving.SocketClosed)]
     public void OwnerLeavesLobby_Dispersed(Leaving leaving)
     {
-        using ClientNotifierScope scope = new();
+        using ClientNotifierScope scope = new(Lobby);
         (CustomGame game, long owner, long teamB, long spectator) = MakeGame(GameStatus.Assembling);
         int raised = 0;
         game.OnGameFinished += _ => raised++;
@@ -221,7 +218,7 @@ public class CustomGameLeaveTest(ITestOutputHelper output) : EvosTest(output)
     [InlineData(Leaving.SocketClosed)]
     public void LeavesLaunchedGame_NothingChanges(Leaving leaving)
     {
-        using ClientNotifierScope scope = new();
+        using ClientNotifierScope scope = new(Lobby);
         (CustomGame game, long owner, long teamB, long spectator) = MakeGame(GameStatus.Launched);
 
         Leave(game, teamB, leaving);

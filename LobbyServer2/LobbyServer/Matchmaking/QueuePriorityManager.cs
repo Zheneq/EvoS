@@ -19,8 +19,6 @@ public class QueuePriorityManager(TimeProvider time) : IQueuePriorityManager
 {
     private static readonly ILog log = LogManager.GetLogger(typeof(QueuePriorityManager));
 
-    public static QueuePriorityManager Instance { get; internal set; } = new QueuePriorityManager(TimeProvider.System);
-
     private record PriorityCredit(DateTime OriginalQueueTime, DateTime ExpiresAt);
 
     private readonly ConcurrentDictionary<long, PriorityCredit> Credits = new();

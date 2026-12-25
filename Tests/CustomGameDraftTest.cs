@@ -11,11 +11,9 @@ namespace Tests;
 
 /// <summary>
 /// Tests for the slots a custom game gives its draft (<c>IDraftHost.Roster</c>). The game is set up as its owner's
-/// client does (<c>CustomGame.UpdateGameInfo</c>), with accounts in <c>DB.Get()</c> and the owner's group in the
-/// global group registry, so each test uses accounts of its own.
-/// Joined to [Collection("ClientNotifierSeam")]: the game notifies its players through the global notifier.
+/// client does (<c>CustomGame.UpdateGameInfo</c>), with accounts in <c>DB.Get()</c>, so each test uses
+/// accounts of its own.
 /// </summary>
-[Collection("ClientNotifierSeam")]
 public class CustomGameDraftTest(ITestOutputHelper output) : EvosTest(output)
 {
     private static readonly TestLobby Lobby = new();
@@ -50,7 +48,7 @@ public class CustomGameDraftTest(ITestOutputHelper output) : EvosTest(output)
     [Fact]
     public void Roster_TeamAThenTeamB_NoSpectators()
     {
-        using ClientNotifierScope _ = new();
+        using ClientNotifierScope _ = new(Lobby);
         long owner = MakeAccount();
         long teamB = MakeAccount();
         long spectator = MakeAccount();

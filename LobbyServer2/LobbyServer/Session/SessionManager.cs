@@ -22,12 +22,6 @@ namespace CentralServer.LobbyServer.Session
     {
         private static readonly ILog log = LogManager.GetLogger(typeof(SessionManager));
 
-        public static SessionManager Instance { get; internal set; } =
-            new SessionManager(
-                DB.Get().AccountDao,
-                TimeProvider.System,
-                new AccountPenaltyExpiry(DB.Get().AccountDao, TimeProvider.System));
-
         private readonly AccountDao _accounts;
         private readonly TimeProvider _time;
         private readonly AccountPenaltyExpiry _penaltyExpiry;

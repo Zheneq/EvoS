@@ -17,10 +17,7 @@ namespace Tests;
 
 /// <summary>
 /// Tests for <see cref="GameLifecycleModule"/> state behaviour and handlers.
-/// Joined to [Collection("ClientNotifierSeam")] because GroupManager state is
-/// process-global; serializing avoids cross-talk.
 /// </summary>
-[Collection("ClientNotifierSeam")]
 public class GameLifecycleModuleTest : EvosTest
 {
     private readonly TestLobby _lobby = new();
@@ -224,7 +221,7 @@ public class GameLifecycleModuleTest : EvosTest
     [InlineData(GameType.Practice)]
     public void CreateGameRequest_SoloGameInGroup_FailedResponse(GameType gameType)
     {
-        using var scope = new ClientNotifierScope();
+        using var scope = new ClientNotifierScope(_lobby);
         long accountId = MakeAccount();
         _lobby.Groups.CreateGroup(accountId);
         _lobby.Groups.JoinGroup(_lobby.Groups.GetGroupID(accountId), TestIds.Next());
@@ -249,7 +246,7 @@ public class GameLifecycleModuleTest : EvosTest
     [InlineData(GameType.Practice, "FailedStartGameServer")]
     public void CreateGameRequest_SoloGameSoloGroup_PassesGroupCheck(GameType gameType, string expectedTerm)
     {
-        using var scope = new ClientNotifierScope();
+        using var scope = new ClientNotifierScope(_lobby);
         long accountId = MakeAccount();
         _lobby.Groups.CreateGroup(accountId);
         var (_, conn, registry) = MakeModuleWithRegistry(accountId);
@@ -267,7 +264,7 @@ public class GameLifecycleModuleTest : EvosTest
     [InlineData(GameType.Tutorial)]
     public void CreateGameRequest_Blocked_FailsWithReason(GameType gameType)
     {
-        using var scope = new ClientNotifierScope();
+        using var scope = new ClientNotifierScope(_lobby);
         long accountId = MakeAccount();
         _lobby.Groups.CreateGroup(accountId);
         _lobby.Availability.Block(accountId, "event", "a tournament match", DisableFlags.Games);
@@ -292,7 +289,7 @@ public class GameLifecycleModuleTest : EvosTest
     [Fact]
     public void JoinGame_DropsPendingInvites()
     {
-        using var scope = new ClientNotifierScope();
+        using var scope = new ClientNotifierScope(_lobby);
         long accountId = MakeAccount();
         var (module, _) = MakeModule(accountId);
         CustomGameInvite invite = _lobby.CustomGames.Invites.Create(TestIds.Next(), accountId, "CustomGame-other", 1);

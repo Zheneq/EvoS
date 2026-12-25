@@ -13,8 +13,6 @@ namespace CentralServer.BridgeServer
     {
         private static readonly ILog log = LogManager.GetLogger(typeof(ServerManager));
 
-        public static ServerManager Instance { get; internal set; } = new ServerManager();
-
         private readonly Dictionary<string, BridgeServerProtocol> _serverPool = new Dictionary<string, BridgeServerProtocol>();
 
         public event Action<BridgeServerProtocol> OnServerReconnected;

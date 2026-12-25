@@ -6,8 +6,6 @@ using CentralServer.BridgeServer;
 using CentralServer.LobbyServer.Gamemode;
 using CentralServer.LobbyServer.Group;
 using CentralServer.LobbyServer.Session;
-using CentralServer.LobbyServer.Stats;
-using CentralServer.LobbyServer.TrustWar;
 using CentralServer.LobbyServer.Utils;
 using EvoS.Framework.DataAccess;
 using EvoS.Framework.DataAccess.Daos;
@@ -71,47 +69,6 @@ namespace CentralServer.LobbyServer.Matchmaking
 
             MatchmakingQueue CreateQueue(GameType gameType, bool isRanked) =>
                 new(gameType, isRanked, subTypes, this, groups, servers, priority, notifier, accounts, matchHistory, time);
-        }
-
-        // Shared by tests, so it notifies through ClientNotifier.Ambient, which a ClientNotifierScope reaches.
-        // The block manager is its own, with no blocks; the server binds Instance to the container's manager, which
-        // shares the container's (LobbyServices.BindStaticInstances).
-        public static MatchmakingManager Instance { get; internal set; } =
-            CreateInstance(DB.Get().AccountDao, DB.Get().MatchHistoryDao, DB.Get().MiscDao);
-
-        // One sub type catalog for the queues and the block manager
-        private static MatchmakingManager CreateInstance(
-            AccountDao accounts,
-            MatchHistoryDao matchHistory,
-            MiscDao misc)
-        {
-            SubTypeCatalog subTypes = new(new ConfigFiles(), watch: false);
-            GameReports reports = new(
-                new TrustWarManager(accounts, misc, SessionManager.Instance, ClientNotifier.Ambient),
-                new StatsApi(accounts, TimeProvider.System));
-            return new MatchmakingManager(
-                SessionManager.Instance,
-                GroupManager.Instance,
-                QueuePenaltyManager.Instance,
-                new GameTypeAvailabilityManager(ClientNotifier.Ambient, subTypes),
-                subTypes,
-                QueuePriorityManager.Instance,
-                new GameFactory(
-                    ServerManager.Instance,
-                    SessionManager.Instance,
-                    ClientNotifier.Ambient,
-                    GameManager.Instance,
-                    QueuePenaltyManager.Instance,
-                    QueuePriorityManager.Instance,
-                    accounts,
-                    matchHistory,
-                    reports,
-                    TimeProvider.System),
-                ServerManager.Instance,
-                ClientNotifier.Ambient,
-                accounts,
-                matchHistory,
-                TimeProvider.System);
         }
 
         public bool Enabled

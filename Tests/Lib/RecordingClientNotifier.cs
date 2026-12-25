@@ -46,20 +46,22 @@ public class RecordingClientNotifier : IClientNotifier
 }
 
 /// <summary>
-/// Swaps in a <see cref="RecordingClientNotifier"/> for the duration of a test, then resets
-/// to the default implementation on dispose.
+/// Records what a lobby's services send to players, instead of sending it to their connections, for the duration of a
+/// test.
 /// </summary>
 public sealed class ClientNotifierScope : IDisposable
 {
     public readonly RecordingClientNotifier Notifier = new();
+    private readonly TestLobby _lobby;
 
-    public ClientNotifierScope()
+    public ClientNotifierScope(TestLobby lobby)
     {
-        ClientNotifier.Set(Notifier);
+        _lobby = lobby;
+        _lobby.Redirect(Notifier);
     }
 
     public void Dispose()
     {
-        ClientNotifier.Reset();
+        _lobby.Redirect(null);
     }
 }

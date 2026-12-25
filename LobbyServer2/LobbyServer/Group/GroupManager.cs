@@ -20,10 +20,6 @@ namespace CentralServer.LobbyServer.Group
     {
         private static readonly ILog log = LogManager.GetLogger(typeof(GroupManager));
 
-        // Shared by tests, so it notifies through ClientNotifier.Ambient, which a ClientNotifierScope reaches
-        public static GroupManager Instance { get; internal set; } =
-            new GroupManager(SessionManager.Instance, ClientNotifier.Ambient, DB.Get().AccountDao, TimeProvider.System);
-
         private readonly ISessionRegistry _sessions;
         private readonly IClientNotifier _notifier;
         private readonly AccountDao _accounts;

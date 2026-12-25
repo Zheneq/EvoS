@@ -13,9 +13,6 @@ public class GameManager : IGameRegistry
 {
     private static readonly ILog log = LogManager.GetLogger(typeof(GameManager));
 
-    public static GameManager Instance { get; internal set; } =
-        new GameManager(ServerManager.Instance);
-
     private readonly IServerPool _serverPool;
     private readonly ConcurrentDictionary<string, Game> _games = new ConcurrentDictionary<string, Game>();
 

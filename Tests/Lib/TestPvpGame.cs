@@ -1,22 +1,31 @@
 using CentralServer.BridgeServer;
-using CentralServer.LobbyServer.Matchmaking;
-using CentralServer.LobbyServer.Session;
 using EvoS.Framework.DataAccess;
 
 namespace Tests.Lib;
 
 /// <summary>
-/// A PvP game with no server, over the shared services <see cref="TestLobby"/> hands out; it sends no reports. A test
+/// A PvP game with no server, over the lobby's services (one of its own if none is given); it sends no reports. A test
 /// that sets the game up subclasses it, to reach its protected members.
 /// </summary>
-public class TestPvpGame(TimeProvider? time = null) : PvpGame(
-    null,
-    SessionManager.Instance,
-    ClientNotifier.Ambient,
-    GameManager.Instance,
-    QueuePenaltyManager.Instance,
-    QueuePriorityManager.Instance,
-    DB.Get().AccountDao,
-    DB.Get().MatchHistoryDao,
-    new StubGameReports(),
-    time ?? TimeProvider.System);
+public class TestPvpGame : PvpGame
+{
+    public TestPvpGame(TestLobby? lobby = null, TimeProvider? time = null)
+        : this(lobby ?? new TestLobby(), time ?? TimeProvider.System, new StubGameReports())
+    {
+    }
+
+    private TestPvpGame(TestLobby lobby, TimeProvider time, StubGameReports reports)
+        : base(
+            null,
+            lobby.Sessions,
+            lobby.Notifier,
+            lobby.Games,
+            lobby.Penalties,
+            lobby.Priority,
+            lobby.Accounts,
+            DB.Get().MatchHistoryDao,
+            reports,
+            time)
+    {
+    }
+}

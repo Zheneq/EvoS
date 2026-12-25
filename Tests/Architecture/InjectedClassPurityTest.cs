@@ -12,8 +12,8 @@ namespace Tests.Architecture;
 /// A class the container builds receives its DAOs and its clock (doc 12, section F): it does not call
 /// <c>DB.Get()</c>, <c>DateTime.Now</c>/<c>UtcNow</c>, <c>DateTimeOffset.Now</c>/<c>UtcNow</c> or
 /// <c>Task.Delay</c>. Covers the implementation types <see cref="LobbyServices.AddLobbyServices"/> and
-/// <see cref="LobbyServices.AddLobbyBackgroundServices"/> register and every <see cref="ILobbyModule"/>, with their lambdas, async methods and nested types. Static initializers are
-/// exempt: the pre-initialized <c>Instance</c>s call <c>DB.Get()</c> until the statics go (doc 12, 3f).
+/// <see cref="LobbyServices.AddLobbyBackgroundServices"/> register and every
+/// <see cref="ILobbyModule"/>, with their static initializers, lambdas, async methods and nested types.
 /// One line per class and member called.
 /// </summary>
 public class InjectedClassPurityTest
@@ -45,6 +45,7 @@ public class InjectedClassPurityTest
             "DB.Get()",
             "DateTime.Now",
             "DateTime.UtcNow",
+            "DateTimeOffset.Now",
             "DateTimeOffset.UtcNow",
             "Task.Delay",
         ];
@@ -79,16 +80,9 @@ public class InjectedClassPurityTest
     private static IEnumerable<string> FindViolations(Type subject)
     {
         return IlCalls.MethodsOf(subject)
-            .Where(method => !IsStaticInitializer(method))
             .SelectMany(IlCalls.Of)
             .Select(Describe)
             .OfType<string>();
-    }
-
-    /// <summary>The static constructor, which holds the static field initializers, and the lambdas in it.</summary>
-    private static bool IsStaticInitializer(MethodBase method)
-    {
-        return method is ConstructorInfo { IsStatic: true } || method.Name.StartsWith("<.cctor>");
     }
 
     private static string? Describe(MemberInfo member)
@@ -109,10 +103,10 @@ public class InjectedClassPurityTest
         };
     }
 
-    /// <summary>Each violation once, plus uses that must not count.</summary>
+    /// <summary>Each violation, plus a use that must not count.</summary>
     private class Fixture
     {
-        private static readonly DateTimeOffset Started = DateTimeOffset.Now;
+        private static readonly DateTimeOffset Started = DateTimeOffset.UnixEpoch;
         private static readonly Func<DateTimeOffset> Clock = () => DateTimeOffset.Now;
 
         public DB Direct() => DB.Get();

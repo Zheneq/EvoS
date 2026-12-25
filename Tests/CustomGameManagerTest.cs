@@ -12,10 +12,7 @@ namespace Tests;
 
 /// <summary>
 /// Tests for joining custom games through <see cref="CustomGameManager"/>.
-/// Joined to [Collection("ClientNotifierSeam")] because it replaces the process-global client notifier
-/// and uses process-global GroupManager state.
 /// </summary>
-[Collection("ClientNotifierSeam")]
 public class CustomGameManagerTest(ITestOutputHelper output) : EvosTest(output)
 {
     private readonly TestLobby _lobby = new();
@@ -64,7 +61,7 @@ public class CustomGameManagerTest(ITestOutputHelper output) : EvosTest(output)
     [Fact]
     public void JoinGameAsInvitee_TakesPlayerSlotThenSpectatorSlot()
     {
-        using var scope = new ClientNotifierScope();
+        using var scope = new ClientNotifierScope(_lobby);
         long owner = MakeAccount();
         long player = MakeAccount();
         long spectator = MakeAccount();
@@ -94,7 +91,7 @@ public class CustomGameManagerTest(ITestOutputHelper output) : EvosTest(output)
     [Fact]
     public void JoinGame_FullTeams_DoesNotFallBackToSpectator()
     {
-        using var scope = new ClientNotifierScope();
+        using var scope = new ClientNotifierScope(_lobby);
         long owner = MakeAccount();
         long player = MakeAccount();
         long extra = MakeAccount();
@@ -125,7 +122,7 @@ public class CustomGameManagerTest(ITestOutputHelper output) : EvosTest(output)
     [Fact]
     public void DeleteGame_RemovesItsInvites()
     {
-        using var scope = new ClientNotifierScope();
+        using var scope = new ClientNotifierScope(_lobby);
         long owner = MakeAccount();
         long invitee = TestIds.Next();
         Game game = CreateGame(owner);
@@ -147,7 +144,7 @@ public class CustomGameManagerTest(ITestOutputHelper output) : EvosTest(output)
     [Fact]
     public void JoinGame_AfterAnotherPlayerLeft_IdsUnique()
     {
-        using var scope = new ClientNotifierScope();
+        using var scope = new ClientNotifierScope(_lobby);
         long owner = MakeAccount();
         long first = MakeAccount();
         long second = MakeAccount();
@@ -175,7 +172,7 @@ public class CustomGameManagerTest(ITestOutputHelper output) : EvosTest(output)
     [Fact]
     public void ParallelJoins_NoMoreThanTheSlots()
     {
-        using var scope = new ClientNotifierScope();
+        using var scope = new ClientNotifierScope(_lobby);
         long[] joiners = Enumerable.Range(0, 10).Select(_ => MakeAccount()).ToArray();
         for (int round = 0; round < 50; round++)
         {
@@ -219,7 +216,7 @@ public class CustomGameManagerTest(ITestOutputHelper output) : EvosTest(output)
     [Fact]
     public void ParallelCreateAndRead_NoThrow()
     {
-        using var scope = new ClientNotifierScope();
+        using var scope = new ClientNotifierScope(_lobby);
         long[] owners = Enumerable.Range(0, 200).Select(_ => MakeAccount()).ToArray();
         foreach (long owner in owners)
         {
