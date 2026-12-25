@@ -15,8 +15,16 @@ public static class TestSubTypeFiles
     public const string Coop = "GameSubTypes/Coop.json";
     public const string Custom = "GameSubTypes/Custom.json";
 
-    /// <summary>An entry of a sub types file: teams of <paramref name="teamPlayers"/>, no maps, no mods.</summary>
-    public static JObject SubType(string name, bool? bans = null, int teamPlayers = 4, int teamBots = 0)
+    /// <summary>
+    /// An entry of a sub types file: teams of <paramref name="teamPlayers"/>, no mods, only <paramref name="map"/>.
+    /// </summary>
+    public static JObject SubType(
+        string name,
+        bool? bans = null,
+        int teamPlayers = 4,
+        int teamBots = 0,
+        int? teamBBots = null,
+        string? map = null)
     {
         JObject entry = new()
         {
@@ -24,9 +32,12 @@ public static class TestSubTypeFiles
             ["TeamAPlayers"] = teamPlayers,
             ["TeamBPlayers"] = teamPlayers,
             ["TeamABots"] = teamBots,
-            ["TeamBBots"] = teamBots,
-            ["GameMapConfigs"] = new JArray(),
+            ["TeamBBots"] = teamBBots ?? teamBots,
+            ["GameMapConfigs"] = map is null
+                ? new JArray()
+                : new JArray(new JObject { ["Map"] = map, ["IsActive"] = true }),
             ["Mods"] = new JArray(),
+            ["GameOverrides"] = new JObject(),
         };
         if (bans is not null)
         {
