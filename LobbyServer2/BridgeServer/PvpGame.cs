@@ -3,7 +3,6 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
-using CentralServer.LobbyServer;
 using CentralServer.LobbyServer.Matchmaking;
 using CentralServer.LobbyServer.Session;
 using CentralServer.LobbyServer.Utils;
@@ -20,6 +19,7 @@ public class PvpGame: Game
 {
     private static readonly ILog log = LogManager.GetLogger(typeof(PvpGame));
 
+    private readonly CharacterSelection _selection;
     private readonly PvpRosterBuilder _rosterBuilder;
 
     public PvpGame(
@@ -35,6 +35,7 @@ public class PvpGame: Game
         TimeProvider time)
         : base(FinalizationPolicy.Pvp, sessions, notifier, games, penalties, priority, accounts, history, reports, time)
     {
+        _selection = new CharacterSelection(this, sessions, notifier, accounts);
         _rosterBuilder = new PvpRosterBuilder(sessions, accounts);
         AssignServer(server);
     }
@@ -139,7 +140,7 @@ public class PvpGame: Game
         }
 
         // Check for duplicated and WillFill characters
-        if (CheckDuplicatedAndFill())
+        if (_selection.CheckDuplicatedAndFill())
         {
             // Wait for Freelancer selection time
             TimeSpan timeout = GameSubType.Mods.Contains(GameSubType.SubTypeMods.RankedFreelancerSelection) ? TimeSpan.Zero : GameInfo.SelectTimeout;
@@ -168,7 +169,7 @@ public class PvpGame: Game
         SetGameStatus(GameStatus.LoadoutSelecting);
 
         // Check if all characters have selected a new freelancer; if not, force them to change
-        CheckIfAllSelected();
+        _selection.CheckIfAllSelected();
 
         if (!CheckIfAllParticipantsAreConnected())
         {
@@ -216,4 +217,12 @@ public class PvpGame: Game
 
         log.Info($"Game {gameType} started");
     }
+
+    public override bool UpdateCharacterInfo(
+        long accountId,
+        LobbyCharacterInfo characterInfo,
+        LobbyPlayerInfoUpdate update,
+        bool isCharacterDataUpdate,
+        out string errorMessage) =>
+        _selection.UpdateCharacterInfo(accountId, characterInfo, update, isCharacterDataUpdate, out errorMessage);
 }

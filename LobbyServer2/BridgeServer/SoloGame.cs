@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
-using CentralServer.LobbyServer;
 using CentralServer.LobbyServer.Matchmaking;
 using CentralServer.LobbyServer.Session;
 using CentralServer.LobbyServer.Utils;
@@ -20,6 +19,7 @@ public class SoloGame : Game
 {
     private static readonly ILog log = LogManager.GetLogger(typeof(SoloGame));
 
+    private readonly CharacterSelection _selection;
     private readonly long _owner;
 
     public SoloGame(
@@ -40,6 +40,7 @@ public class SoloGame : Game
         TimeProvider time)
         : base(FinalizationPolicy.Solo, sessions, notifier, games, penalties, priority, accounts, history, reports, time)
     {
+        _selection = new CharacterSelection(this, sessions, notifier, accounts);
         _owner = owner;
         GameSubType = subTypes[0];
         Map = map;
@@ -166,4 +167,12 @@ public class SoloGame : Game
 
         log.Info($"{GameInfo.GameConfig.GameType} game started for {LobbyServerUtils.GetHandle(_owner)}");
     }
+
+    public override bool UpdateCharacterInfo(
+        long accountId,
+        LobbyCharacterInfo characterInfo,
+        LobbyPlayerInfoUpdate update,
+        bool isCharacterDataUpdate,
+        out string errorMessage) =>
+        _selection.UpdateCharacterInfo(accountId, characterInfo, update, isCharacterDataUpdate, out errorMessage);
 }

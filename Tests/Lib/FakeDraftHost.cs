@@ -74,6 +74,11 @@ public class FakeDraftHost : IDraftHost
 
     public void SendGameInfoNotifications() => GameInfoNotifications++;
 
-    public LobbyCharacterInfo GetCharacterInfo(LobbyServerPlayerInfo slot, CharacterType characterType) =>
-        new() { CharacterType = characterType };
+    public void SetCharacters(IReadOnlyDictionary<int, CharacterType> characters)
+    {
+        foreach ((int playerId, CharacterType characterType) in characters)
+        {
+            GetPlayerById(playerId)!.CharacterInfo = new LobbyCharacterInfo { CharacterType = characterType };
+        }
+    }
 }

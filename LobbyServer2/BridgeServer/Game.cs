@@ -1,11 +1,8 @@
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
-using CentralServer.LobbyServer;
-using CentralServer.LobbyServer.Character;
 using CentralServer.LobbyServer.Gamemode;
 using CentralServer.LobbyServer.Matchmaking;
 using CentralServer.LobbyServer.Session;
@@ -13,7 +10,6 @@ using CentralServer.LobbyServer.Utils;
 using EvoS.Framework;
 using EvoS.Framework.Constants.Enums;
 using EvoS.Framework.DataAccess.Daos;
-using EvoS.Framework.GameData;
 using EvoS.Framework.Misc;
 using EvoS.Framework.Network.NetworkMessages;
 using EvoS.Framework.Network.Static;
@@ -22,11 +18,13 @@ using MoreLinq;
 
 namespace CentralServer.BridgeServer;
 
-public abstract class Game : IDraftHost, IFinalizationHost, ICancellationHost
+public abstract class Game : IDraftHost, IFinalizationHost, ICancellationHost, ICharacterSelectionHost
 {
     private static readonly ILog log = LogManager.GetLogger(typeof(Game));
-    public static readonly object characterSelectionLock = new object();
     private readonly Lock ggPackLock = new();
+
+    // ICharacterSelectionHost.SlotLock
+    protected Lock SlotLock { get; } = new();
 
     protected readonly ISessionRegistry Sessions;
     protected readonly IClientNotifier Notifier;
@@ -274,7 +272,10 @@ public abstract class Game : IDraftHost, IFinalizationHost, ICancellationHost
         LobbyServerPlayerInfo lobbyPlayerInfo = GetPlayerInfo(playerInfo.AccountId);
         if (lobbyPlayerInfo != null)
         {
-            lobbyPlayerInfo.ReplacedWithBots = true;
+            lock (SlotLock)
+            {
+                lobbyPlayerInfo.ReplacedWithBots = true;
+            }
         }
 
         _penalties.IssueQueuePenalties(playerInfo.AccountId, this);
@@ -320,30 +321,6 @@ public abstract class Game : IDraftHost, IFinalizationHost, ICancellationHost
         {
             UpdateFriendStatuses();
         }
-    }
-
-    protected virtual bool SetSecondaryCharacter(
-        long accountId,
-        int playerId,
-        LobbyCharacterInfo characterInfo,
-        out string errorMessage)
-    {
-        errorMessage = null;
-        LobbyServerPlayerInfo lobbyServerPlayerInfo = TeamInfo.TeamPlayerInfo.Find(p => p.PlayerId == playerId);
-        if (lobbyServerPlayerInfo is null)
-        {
-            log.Error($"Failed to set secondary character: {playerId} not found");
-            errorMessage = $"Player {playerId} not found";
-            return false;
-        }
-        if (lobbyServerPlayerInfo.AccountId != accountId)
-        {
-            log.Error($"Failed to set secondary character: {playerId} does not belong to {LobbyServerUtils.GetHandle(accountId)}");
-            errorMessage = $"Player {playerId} is not controlled by you";
-            return false;
-        }
-        lobbyServerPlayerInfo.CharacterInfo = characterInfo;
-        return true;
     }
 
     // TODO there can be multiple
@@ -423,12 +400,20 @@ public abstract class Game : IDraftHost, IFinalizationHost, ICancellationHost
 
     protected void ForceReady()
     {
-        TeamInfo.TeamPlayerInfo.ForEach(p => p.ReadyState = ReadyState.Ready);
+        SetReadyState(TeamInfo.TeamPlayerInfo, ReadyState.Ready);
     }
 
     public void ForceUnReady()
     {
-        TeamInfo.TeamPlayerInfo.ForEach(p => p.ReadyState = ReadyState.Unknown);
+        SetReadyState(TeamInfo.TeamPlayerInfo, ReadyState.Unknown);
+    }
+
+    private void SetReadyState(List<LobbyServerPlayerInfo> slots, ReadyState readyState)
+    {
+        lock (SlotLock)
+        {
+            slots.ForEach(p => p.ReadyState = readyState);
+        }
     }
 
     public virtual void OnAccountVisualsUpdated(long accountId)
@@ -437,11 +422,14 @@ public abstract class Game : IDraftHost, IFinalizationHost, ICancellationHost
         PersistedAccountData account = Accounts.GetAccount(accountId);
         if (account != null)
         {
-            serverPlayerInfo.TitleID = account.AccountComponent.SelectedTitleID;
-            serverPlayerInfo.TitleLevel = account.AccountComponent.TitleLevels.GetValueOrDefault(account.AccountComponent.SelectedTitleID, 1);
-            serverPlayerInfo.BannerID = account.AccountComponent.SelectedBackgroundBannerID;
-            serverPlayerInfo.EmblemID = account.AccountComponent.SelectedForegroundBannerID;
-            serverPlayerInfo.RibbonID = account.AccountComponent.SelectedRibbonID;
+            lock (SlotLock)
+            {
+                serverPlayerInfo.TitleID = account.AccountComponent.SelectedTitleID;
+                serverPlayerInfo.TitleLevel = account.AccountComponent.TitleLevels.GetValueOrDefault(account.AccountComponent.SelectedTitleID, 1);
+                serverPlayerInfo.BannerID = account.AccountComponent.SelectedBackgroundBannerID;
+                serverPlayerInfo.EmblemID = account.AccountComponent.SelectedForegroundBannerID;
+                serverPlayerInfo.RibbonID = account.AccountComponent.SelectedRibbonID;
+            }
         }
     }
 
@@ -537,12 +525,12 @@ public abstract class Game : IDraftHost, IFinalizationHost, ICancellationHost
 
     public virtual void SetPlayerReady(long accountId)
     {
-        GetPlayerInfo(accountId).ReadyState = ReadyState.Ready;
+        SetReadyState([GetPlayerInfo(accountId)], ReadyState.Ready);
     }
 
     public virtual void SetPlayerUnReady(long accountId)
     {
-        GetPlayerInfo(accountId).ReadyState = ReadyState.Unknown;
+        SetReadyState([GetPlayerInfo(accountId)], ReadyState.Unknown);
     }
 
     // Cancels the match if the game server or a player is gone
@@ -578,286 +566,14 @@ public abstract class Game : IDraftHost, IFinalizationHost, ICancellationHost
     // Whether the game has begun: one that has not ends without raising OnGameFinished
     protected virtual bool HasBegun => true;
 
-    // characterDataUpdate: the update changes character data (skin, cards, mods, etc.)
+    // isCharacterDataUpdate: the update changes character data (skin, cards, mods, etc.)
     // errorMessage: reason for the client when the update is rejected
-    public virtual bool UpdateCharacterInfo(
+    public abstract bool UpdateCharacterInfo(
         long accountId,
         LobbyCharacterInfo characterInfo,
         LobbyPlayerInfoUpdate update,
         bool isCharacterDataUpdate,
-        out string errorMessage)
-    {
-        errorMessage = null;
-        LobbyServerPlayerInfo serverPlayerInfo = GetPlayerInfo(accountId);
-        LobbyCharacterInfo serverCharacterInfo = serverPlayerInfo.CharacterInfo;
-
-        if (GameInfo.GameStatus >= GameStatus.LoadoutSelecting
-            && update.CharacterType != null
-            && update.CharacterType.HasValue
-            && update.CharacterType != serverCharacterInfo.CharacterType)
-        {
-            log.Warn($"{accountId} attempted to switch from {serverCharacterInfo.CharacterType} " +
-                     $"to {update.CharacterType} while in game");
-            errorMessage = $"Cannot change freelancer in {GameInfo.GameStatus}";
-            return false;
-        }
-
-        if (GameInfo.GameStatus >= GameStatus.Launching)
-        {
-            log.Warn($"{accountId} attempted to update character info while in game");
-            errorMessage = $"Cannot update character info in {GameInfo.GameStatus}";
-            return false;
-        }
-
-        lock (characterSelectionLock)
-        {
-            CharacterType characterType = update.CharacterType ?? serverCharacterInfo.CharacterType;
-            if (update.ContextualReadyState != null
-                && update.ContextualReadyState.HasValue
-                && update.ContextualReadyState.Value.ReadyState == ReadyState.Ready // why didn't it trigger before?
-                && GameInfo.GameStatus == GameStatus.FreelancerSelecting
-                && !ValidateSelectedCharacter(accountId, characterType))
-            {
-                log.Warn($"{accountId} attempted to ready up while in game using illegal character {characterType}");
-                errorMessage = $"Cannot ready up as {characterType}";
-                return false;
-            }
-
-            // Custom game if we update ourself or if we have to update a bot
-            // 0 is set if we update our own charachter, PlayerId starts with 1
-            if (update.PlayerId == 0)
-            {
-                serverPlayerInfo.CharacterInfo = characterInfo;
-            }
-            else if (update.CharacterType.HasValue || isCharacterDataUpdate)
-            {
-                // Loadout updates do not specify the character, e.g. when editing
-                // another slot controlled by this account during multilancer draft
-                if (!SetSecondaryCharacter(accountId, update.PlayerId, characterInfo, out errorMessage))
-                {
-                    return false;
-                }
-            }
-
-            SendGameInfoNotifications();
-            return true;
-        }
-    }
-
-    protected bool CheckDuplicatedAndFill()
-    {
-        lock (characterSelectionLock)
-        {
-            bool didWeHadFillOrDuplicate = false;
-            for (Team team = Team.TeamA; team <= Team.TeamB; ++team)
-            {
-                ILookup<CharacterType, LobbyServerPlayerInfo> characters = GetCharactersByTeam(team);
-                log.Info($"{team}: {string.Join(", ", characters.Select(e => e.Key + ": [" + string.Join(", ", e.Select(x => x.Handle)) + "]"))}");
-
-                bool allowDuplicates = GameInfo.GameConfig.HasGameOption(GameOptionFlag.AllowDuplicateCharacters);
-                List<LobbyServerPlayerInfo> playersRequiredToSwitch = characters
-                    .Where(players => !allowDuplicates && players.Count() > 1 
-                            && players.Key != CharacterType.PendingWillFill 
-                            && players.Key != CharacterType.TestFreelancer1
-                            && players.Key != CharacterType.TestFreelancer2)
-                    .SelectMany(players => players.Skip(1))
-                    .Concat(
-                        characters
-                            .Where(players => players.Key == CharacterType.PendingWillFill
-                                                || players.Key == CharacterType.TestFreelancer1
-                                                || players.Key == CharacterType.TestFreelancer2)
-                            .SelectMany(players => players))
-                    .ToList();
-
-                foreach (LobbyServerPlayerInfo character in characters.SelectMany(x => x))
-                {
-                    CharacterConfigs.Characters.TryGetValue(character.CharacterInfo.CharacterType, out CharacterConfig characterConfig);
-                    if (characterConfig is null || !characterConfig.AllowForPlayers)
-                    {
-                        log.Info($"{character.Handle} is not allowed to play {character.CharacterType} forcing change");
-                        playersRequiredToSwitch.Add(character);
-                    }
-                }
-
-                Dictionary<CharacterType, string> thiefNames = GetThiefNames(characters);
-
-                foreach (LobbyServerPlayerInfo playerInfo in playersRequiredToSwitch)
-                {
-                    IClientConnection playerConnection = Sessions.GetClientConnection(playerInfo.AccountId);
-                    if (playerConnection == null)
-                    {
-                        log.Error($"Player {playerInfo.Handle}/{playerInfo.AccountId} is in game but has no connection.");
-                        continue;
-                    }
-
-                    string thiefName = thiefNames.GetValueOrDefault(playerInfo.CharacterType, "");
-
-                    log.Info($"Forcing {playerInfo.Handle} to switch character as {playerInfo.CharacterType} is already picked by {thiefName}");
-                    playerConnection.Send(new FreelancerUnavailableNotification
-                    {
-                        oldCharacterType = playerInfo.CharacterType,
-                        thiefName = thiefName,
-                        ItsTooLateToChange = false
-                    });
-
-                    playerInfo.ReadyState = ReadyState.Unknown;
-
-                    didWeHadFillOrDuplicate = true;
-                }
-            }
-
-            if (didWeHadFillOrDuplicate)
-            {
-                log.Info("We have duplicates/fills, going into DUPLICATE_FREELANCER subphase");
-                foreach (long player in GetPlayers())
-                {
-                    Notifier.Send(player, new EnterFreelancerResolutionPhaseNotification()
-                    {
-                        SubPhase = FreelancerResolutionPhaseSubType.DUPLICATE_FREELANCER
-                    });
-                    IClientConnection playerConnection = Sessions.GetClientConnection(player);
-                    if (playerConnection != null)
-                    {
-                        SendGameInfo(playerConnection);
-                    }
-                }
-            }
-
-            return didWeHadFillOrDuplicate;
-        }
-    }
-
-    protected ILookup<CharacterType, LobbyServerPlayerInfo> GetCharactersByTeam(Team team, long? excludeAccountId = null) // TODO we can have multiple characters with same account id
-    {
-        return TeamInfo.TeamPlayerInfo
-            .Where(p => p.TeamId == team && p.AccountId != excludeAccountId)
-            .ToLookup(p => p.CharacterInfo.CharacterType);
-    }
-
-    protected IEnumerable<LobbyServerPlayerInfo> GetDuplicateCharacters(ILookup<CharacterType, LobbyServerPlayerInfo> characters)
-    {
-        return characters.Where(c => c.Count() > 1).SelectMany(c => c);
-    }
-
-    private bool IsCharacterUnavailable(LobbyServerPlayerInfo playerInfo, IEnumerable<LobbyServerPlayerInfo> duplicateCharsA, IEnumerable<LobbyServerPlayerInfo> duplicateCharsB)
-    {
-        IEnumerable<LobbyServerPlayerInfo> duplicateChars = playerInfo.TeamId == Team.TeamA ? duplicateCharsA : duplicateCharsB;
-        return !CharacterRules.IsPlayable(playerInfo.CharacterType)
-               || (!GameInfo.GameConfig.HasGameOption(GameOptionFlag.AllowDuplicateCharacters) && duplicateChars.Contains(playerInfo) && duplicateChars.First() != playerInfo);
-    }
-
-    private Dictionary<CharacterType, string> GetThiefNames(ILookup<CharacterType, LobbyServerPlayerInfo> characters)
-    {
-        return characters
-            .Where(players => players.Count() > 1 && players.Key != CharacterType.PendingWillFill)
-            .ToDictionary(
-                players => players.Key,
-                players => players.First().Handle);
-    }
-
-    protected void CheckIfAllSelected()
-    {
-        lock (characterSelectionLock)
-        {
-            ILookup<CharacterType, LobbyServerPlayerInfo> teamACharacters = GetCharactersByTeam(Team.TeamA);
-            ILookup<CharacterType, LobbyServerPlayerInfo> teamBCharacters = GetCharactersByTeam(Team.TeamB);
-
-            IEnumerable<LobbyServerPlayerInfo> duplicateCharsA = GetDuplicateCharacters(teamACharacters);
-            IEnumerable<LobbyServerPlayerInfo> duplicateCharsB = GetDuplicateCharacters(teamBCharacters);
-
-            HashSet<CharacterType> usedFillCharacters = new HashSet<CharacterType>();
-
-            foreach (long player in GetPlayers())
-            {
-                LobbyServerPlayerInfo playerInfo = GetPlayerInfo(player);
-
-                if (IsCharacterUnavailable(playerInfo, duplicateCharsA, duplicateCharsB)
-                    && playerInfo.ReadyState != ReadyState.Ready)
-                {
-                    CharacterType randomType = AssignRandomCharacter(
-                        playerInfo,
-                        playerInfo.TeamId == Team.TeamA ? teamACharacters : teamBCharacters,
-                        usedFillCharacters);
-                    log.Info($"{playerInfo.Handle} switched from {playerInfo.CharacterType} to {randomType}");
-
-                    usedFillCharacters.Add(randomType);
-
-                    IClientConnection playerConnection = Sessions.GetClientConnection(player);
-                    if (playerConnection != null)
-                    {
-                        NotifyCharacterChange(playerConnection, playerInfo, randomType);
-                        SetPlayerReady(playerConnection, playerInfo, randomType);
-                    }
-                }
-            }
-        }
-    }
-
-    protected bool ValidateSelectedCharacter(long accountId, CharacterType character)
-    {
-        lock (characterSelectionLock)
-        {
-            LobbyServerPlayerInfo playerInfo = GetPlayerInfo(accountId);
-            ILookup<CharacterType, LobbyServerPlayerInfo> teamCharacters = GetCharactersByTeam(playerInfo.TeamId, accountId);
-            bool isValid = CharacterRules.IsPlayable(character)
-                           && (!teamCharacters.Contains(character) || GameInfo.GameConfig.HasGameOption(GameOptionFlag.AllowDuplicateCharacters));
-            log.Info($"Character validation: {playerInfo.Handle} is {(isValid ? "" : "not ")}allowed to use {character}"
-                     + $"(teammates are {string.Join(", ", teamCharacters.Select(x => x.Key))})");
-            return isValid;
-        }
-    }
-
-    protected CharacterType AssignRandomCharacter(
-        LobbyServerPlayerInfo playerInfo,
-        ILookup<CharacterType, LobbyServerPlayerInfo> teammates,
-        HashSet<CharacterType> usedFillCharacters)
-    {
-        HashSet<CharacterType> usedCharacters = teammates.Select(ct => ct.Key).ToHashSet();
-
-        List<CharacterType> availableTypes = CharacterConfigs.Characters
-            .Where(cc =>
-                cc.Value.AllowForPlayers
-                && cc.Value.CharacterRole != CharacterRole.None
-                && !usedCharacters.Contains(cc.Key)
-                && !usedFillCharacters.Contains(cc.Key))
-            .Select(cc => cc.Key)
-            .ToList();
-
-        Random rand = new Random();
-        CharacterType randomType = availableTypes[rand.Next(availableTypes.Count)];
-
-        log.Info($"Selected random character {randomType} for {playerInfo.Handle} " +
-                 $"(was {playerInfo.CharacterType}), options were {string.Join(", ", availableTypes)}, " +
-                 $"teammates: {string.Join(", ", usedCharacters)}, " +
-                 $"used fill characters: {string.Join(", ", usedFillCharacters)})");
-        return randomType;
-    }
-
-    private void NotifyCharacterChange(IClientConnection playerConnection, LobbyServerPlayerInfo playerInfo, CharacterType randomType)
-    {
-        PersistedAccountData account = Accounts.GetAccount(playerInfo.AccountId);
-
-        playerConnection.Send(new ForcedCharacterChangeFromServerNotification()
-        {
-            ChararacterInfo = LobbyCharacterInfo.Of(account.CharacterData[randomType]),
-        });
-
-        playerConnection.Send(new FreelancerUnavailableNotification()
-        {
-            oldCharacterType = playerInfo.CharacterType,
-            newCharacterType = randomType,
-            ItsTooLateToChange = true,
-        });
-    }
-
-    private void SetPlayerReady(IClientConnection playerConnection, LobbyServerPlayerInfo playerInfo, CharacterType randomType)
-    {
-        PersistedAccountData account = Accounts.GetAccount(playerInfo.AccountId);
-
-        playerInfo.CharacterInfo = LobbyCharacterInfo.Of(account.CharacterData[randomType]);
-        playerInfo.ReadyState = ReadyState.Ready;
-        SendGameInfo(playerConnection);
-    }
+        out string errorMessage);
 
     public bool ReconnectPlayer(IClientConnection conn)
     {
@@ -870,7 +586,10 @@ public abstract class Game : IDraftHost, IFinalizationHost, ICancellationHost
         }
 
         conn.JoinGame(this);
-        playerInfo.ReplacedWithBots = false;
+        lock (SlotLock)
+        {
+            playerInfo.ReplacedWithBots = false;
+        }
         SendGameAssignmentNotification(playerData, true);
         conn.OnStartGame(this);
         SendGameInfo(conn);
@@ -966,7 +685,31 @@ public abstract class Game : IDraftHost, IFinalizationHost, ICancellationHost
         });
     }
 
-    LobbyCharacterInfo IDraftHost.GetCharacterInfo(LobbyServerPlayerInfo slot, CharacterType characterType)
+    void IDraftHost.SetCharacters(IReadOnlyDictionary<int, CharacterType> characters)
+    {
+        List<(LobbyServerPlayerInfo Slot, LobbyCharacterInfo CharacterInfo)> changes = characters
+            .Select(selection =>
+            {
+                LobbyServerPlayerInfo slot = GetPlayerById(selection.Key);
+                return (slot, GetDraftedCharacterInfo(slot, selection.Value));
+            })
+            .ToList();
+
+        lock (SlotLock)
+        {
+            foreach ((LobbyServerPlayerInfo slot, LobbyCharacterInfo characterInfo) in changes)
+            {
+                if (slot.IsAIControlled)
+                {
+                    // Update bots handle
+                    slot.Handle = characterInfo.CharacterType.ToString();
+                }
+                slot.CharacterInfo = characterInfo;
+            }
+        }
+    }
+
+    private LobbyCharacterInfo GetDraftedCharacterInfo(LobbyServerPlayerInfo slot, CharacterType characterType)
     {
         if (!slot.IsAIControlled)
         {
@@ -976,6 +719,10 @@ public abstract class Game : IDraftHost, IFinalizationHost, ICancellationHost
 
         return PvpRosterBuilder.GetDefaultCharacterInfo(characterType);
     }
+
+    Lock ICharacterSelectionHost.SlotLock => SlotLock;
+
+    void ICharacterSelectionHost.SendGameInfo(IClientConnection client) => SendGameInfo(client);
 
     bool ICancellationHost.IsServerConnected()
     {

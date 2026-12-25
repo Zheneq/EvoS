@@ -29,7 +29,6 @@ public class StaticStateRatchetTest
         "CentralServer.ApiServer.UserApiServer.SERVER_MESSAGE_FALLBACK",
         "CentralServer.BridgeServer.BridgeMessageSerializer.BridgeMessageTypes",
         "CentralServer.BridgeServer.DraftController.DraftPhases",
-        "CentralServer.BridgeServer.Game.characterSelectionLock",
         "CentralServer.BridgeServer.GameManager.GameTypesForStats",
         "CentralServer.CentralServer._app",
         "CentralServer.CentralServer._appRunTask",

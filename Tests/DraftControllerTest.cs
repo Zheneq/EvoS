@@ -790,8 +790,6 @@ public class DraftControllerTest : EvosTest
             Assert.Equal(4, slots.Select(p => p.CharacterType).Distinct().Count());
             Assert.Contains(slots, p => RoleOf(p.CharacterType) == CharacterRole.Tank);
             Assert.Contains(slots, p => RoleOf(p.CharacterType) == CharacterRole.Support);
-            // Bots are named after their character
-            Assert.All(slots, p => Assert.Equal(p.CharacterType.ToString(), p.Handle));
         }
     }
 

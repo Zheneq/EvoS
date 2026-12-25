@@ -154,14 +154,15 @@ public class DraftController(IDraftHost host, TimeProvider timeProvider = null)
             }
         }
 
+        Dictionary<int, CharacterType> selections;
         lock (_lock)
         {
-            // Update TeamInfo with new values from RankedResolutionPhaseData.FriendlyTeamSelections
-            UpdateTeamSelection(RankedResolutionPhaseData.FriendlyTeamSelections);
-
-            // Update TeamInfo with new values from RankedResolutionPhaseData.EnemyTeamSelections
-            UpdateTeamSelection(RankedResolutionPhaseData.EnemyTeamSelections);
+            selections = RankedResolutionPhaseData.FriendlyTeamSelections
+                .Concat(RankedResolutionPhaseData.EnemyTeamSelections)
+                .ToDictionary();
         }
+        // Outside the lock: the slots have one of their own
+        host.SetCharacters(selections);
     }
 
     // Starts the timer of the current sub-phase and opens it for players' requests. Under the lock.
@@ -425,20 +426,6 @@ public class DraftController(IDraftHost host, TimeProvider timeProvider = null)
         return characterType;
     }
 
-    private void UpdateTeamSelection(Dictionary<int, CharacterType> selections)
-    {
-        foreach (KeyValuePair<int, CharacterType> selection in selections)
-        {
-            LobbyServerPlayerInfo playerInfo = host.GetPlayerById(selection.Key);
-            if (playerInfo.IsAIControlled)
-            {
-                // Update bots handle
-                playerInfo.Handle = selection.Value.ToString();
-            }
-            playerInfo.CharacterInfo = host.GetCharacterInfo(playerInfo, selection.Value);
-        }
-    }
-    
     // Returns false if the player is a bot that the draft does not know
     private bool AddPlayerToDeck(LobbyServerPlayerInfo player)
     {

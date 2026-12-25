@@ -26,8 +26,8 @@ public interface IDraftHost
     // Sends the draft state to every player in the game
     void SendDraftSnapshot(FreelancerResolutionPhaseSubType phase, RankedResolutionPhaseData data);
     void SendGameInfoNotifications();
-    // Character info for a slot that ends the draft with the given character
-    LobbyCharacterInfo GetCharacterInfo(LobbyServerPlayerInfo slot, CharacterType characterType);
+    // Gives the slots the characters they end the draft with, by player id
+    void SetCharacters(IReadOnlyDictionary<int, CharacterType> characters);
 }
 
 public readonly record struct DraftTimeouts(TimeSpan Ban1, TimeSpan Ban2, TimeSpan Pick, TimeSpan Trade);

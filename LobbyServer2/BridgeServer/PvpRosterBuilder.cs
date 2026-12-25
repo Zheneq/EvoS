@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using CentralServer.LobbyServer;
 using CentralServer.LobbyServer.Character;
 using CentralServer.LobbyServer.Matchmaking;
 using CentralServer.LobbyServer.Session;

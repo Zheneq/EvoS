@@ -2,16 +2,13 @@ using CentralServer.LobbyServer.Gamemode;
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Threading;
 using System.Threading.Tasks;
 using CentralServer.BridgeServer;
-using CentralServer.LobbyServer.Character;
 using CentralServer.LobbyServer.Matchmaking;
 using CentralServer.LobbyServer.Session;
 using CentralServer.LobbyServer.Utils;
 using EvoS.Framework.Constants.Enums;
 using EvoS.Framework.DataAccess.Daos;
-using EvoS.Framework.GameData;
 using EvoS.Framework.Misc;
 using EvoS.Framework.Network.NetworkMessages;
 using EvoS.Framework.Network.Static;
@@ -27,11 +24,8 @@ public class CustomGame : Game
     
     public readonly long Owner;
 
-    // Guards changes of the roster (TeamInfo.TeamPlayerInfo). A change builds a new list and swaps it in, as other
-    // threads go through the list without the lock.
-    private readonly Lock _rosterLock = new();
-
     private readonly ICustomGameHost _host;
+    private readonly CustomGameSelection _selection;
     private readonly IServerPool _servers;
 
     // host: the manager that lists the game
@@ -59,6 +53,7 @@ public class CustomGame : Game
         _host = host;
         _servers = servers;
         Owner = accountId;
+        _selection = new CustomGameSelection(this, accountId);
         SubTypeSnapshot = subTypes;
         // Name = $"CG-{LobbyServerUtils.GetHandle(accountId)}";
 
@@ -177,84 +172,22 @@ public class CustomGame : Game
         Notifier.Send(data.AccountId, notification);
     }
 
-    // TODO merge with MatchOrchestrator
     public override bool UpdateCharacterInfo(
         long accountId,
         LobbyCharacterInfo characterInfo,
         LobbyPlayerInfoUpdate update,
         bool isCharacterDataUpdate,
-        out string errorMessage)
-    {
-        errorMessage = null;
-        LobbyServerPlayerInfo serverPlayerInfo = update.PlayerId == 0 ? GetPlayerInfo(accountId) : GetPlayerById(update.PlayerId);
-        if (serverPlayerInfo is null)
-        {
-            log.Warn($"{accountId} attempted to update character info for player {update.PlayerId} not in the game");
-            errorMessage = $"Player {update.PlayerId} is not in the game";
-            return false;
-        }
-        LobbyCharacterInfo serverCharacterInfo = serverPlayerInfo.CharacterInfo;
-
-        if (GameInfo.GameStatus >= GameStatus.LoadoutSelecting
-            && update.CharacterType != null
-            && update.CharacterType.HasValue
-            && update.CharacterType != serverCharacterInfo.CharacterType)
-        {
-            log.Warn($"{accountId} attempted to switch from {serverCharacterInfo.CharacterType} " +
-                     $"to {update.CharacterType} while in game");
-            errorMessage = $"Cannot change freelancer in {GameInfo.GameStatus}";
-            return false;
-        }
-
-        if (GameInfo.GameStatus >= GameStatus.Launching)
-        {
-            log.Warn($"{accountId} attempted to update character info while in game");
-            errorMessage = $"Cannot update character info in {GameInfo.GameStatus}";
-            return false;
-        }
-
-        lock (characterSelectionLock)
-        {
-            CharacterType characterType = update.CharacterType ?? serverCharacterInfo.CharacterType;
-            if (update.ContextualReadyState != null
-                && update.ContextualReadyState.HasValue
-                && update.ContextualReadyState.Value.ReadyState == ReadyState.Ready // why didn't it trigger before?
-                // && ServerGameStatus == GameStatus.FreelancerSelecting
-                && !ValidateSelectedCharacter(accountId, characterType))
-            {
-                log.Warn($"{accountId} attempted to ready up while in game using illegal character {characterType}");
-                errorMessage = $"Cannot ready up as {characterType}";
-                return false;
-            }
-
-            // Custom game if we update ourself or if we have to update a bot
-            // 0 is set if we update our own charachter, PlayerId starts with 1
-            if (update.PlayerId == 0)
-            {
-                serverPlayerInfo.CharacterInfo = characterInfo;
-            }
-            // Loadout updates do not specify the character, e.g. when editing another slot controlled by
-            // this account. Only for its own slots, the owner cannot change other players' loadouts.
-            else if (update.CharacterType.HasValue
-                     || (isCharacterDataUpdate && serverPlayerInfo.AccountId == accountId))
-            {
-                if (!SetSecondaryCharacter(accountId, update.PlayerId, characterInfo, out errorMessage))
-                {
-                    return false;
-                }
-            }
-
-            CheckIfAllSelected();
-            SendGameInfoNotifications();
-            return true;
-        }
-    }
+        out string errorMessage) =>
+        _selection.UpdateCharacterInfo(accountId, characterInfo, update, isCharacterDataUpdate, out errorMessage);
 
     public void BalanceTeams(List<BalanceTeamSlot> slots)
     {
-        lock (_rosterLock)
+        Dictionary<long, PersistedAccountData> accounts = TeamInfo.TeamPlayerInfo
+            .Where(p => p.AccountId != 0 && p.ControllingPlayerId == 0)
+            .ToDictionary(p => p.AccountId, p => Accounts.GetAccount(p.AccountId));
+        lock (SlotLock)
         {
-            TeamInfo = CreateBalancedTeamInfo(slots);
+            TeamInfo = CreateBalancedTeamInfo(slots, accounts);
         }
         SendGameInfoNotifications();
         _host.NotifyUpdate();
@@ -262,7 +195,8 @@ public class CustomGame : Game
 
     // TODO slots are not used
     // TODO bots are removed
-    private LobbyServerTeamInfo CreateBalancedTeamInfo(List<BalanceTeamSlot> slots)
+    private LobbyServerTeamInfo CreateBalancedTeamInfo(
+        List<BalanceTeamSlot> slots, IReadOnlyDictionary<long, PersistedAccountData> accounts)
     {
         LobbyServerTeamInfo teamInfo = new LobbyServerTeamInfo()
         {
@@ -275,7 +209,9 @@ public class CustomGame : Game
         {
             if (player.AccountId != 0 && player.ControllingPlayerId == 0)
             {
-                PersistedAccountData account = Accounts.GetAccount(player.AccountId);
+                // Not found: they joined since
+                PersistedAccountData account = accounts.GetValueOrDefault(player.AccountId)
+                                               ?? Accounts.GetAccount(player.AccountId);
                 LobbyServerPlayerInfo playerInfo = LobbyServerPlayerInfo.Of(account);
 
                 playerInfo.TeamId = player.TeamId == Team.Spectator ? player.TeamId : counter % 2 == 0 ? Team.TeamA : Team.TeamB;
@@ -399,40 +335,8 @@ public class CustomGame : Game
         return teamInfo;
     }
 
-    protected override bool SetSecondaryCharacter(
-        long accountId,
-        int playerId,
-        LobbyCharacterInfo characterInfo,
-        out string errorMessage)
-    {
-        errorMessage = null;
-        LobbyServerPlayerInfo lobbyServerPlayerInfo = TeamInfo.TeamPlayerInfo.Find(p => p.PlayerId == playerId);
-        if (lobbyServerPlayerInfo is null)
-        {
-            log.Error($"Failed to set secondary character: {playerId} not found");
-            errorMessage = $"Player {playerId} not found";
-            return false;
-        }
-        // During setup the owner controls all slots. Once the game starts (draft, loadout),
-        // players control only their own slots, like in a regular game.
-        bool isAllowed = GameInfo.GameStatus == GameStatus.Assembling
-            ? Owner == accountId
-            : lobbyServerPlayerInfo.AccountId == accountId;
-        if (!isAllowed)
-        {
-            log.Error($"Failed to set secondary character: {playerId} does not belong to {LobbyServerUtils.GetHandle(accountId)}");
-            errorMessage = $"Player {playerId} is not controlled by you";
-            return false;
-        }
-        // TODO validate there is no duplicates/duplicates are allowed
-        lobbyServerPlayerInfo.CharacterInfo = characterInfo;
-        if (lobbyServerPlayerInfo.IsAIControlled)
-        {
-            lobbyServerPlayerInfo.Handle =
-                GameWideData.Get().GetCharacterResourceLink(characterInfo.CharacterType).m_displayName; // TODO localization?
-        }
-        return true;
-    }
+    // Players come and go while the game is in its lobby, so a change of the roster (TeamInfo.TeamPlayerInfo) builds a new
+    // list and swaps it in under the slot lock: other threads go through the list without it.
 
     // spectateIfFull: take a spectator slot if the teams are full
     // Returns false if there is no free slot
@@ -443,7 +347,7 @@ public class CustomGame : Game
         newPlayerInfo.IsNPCBot = false;
         newPlayerInfo.IsGameOwner = false;
 
-        lock (_rosterLock)
+        lock (SlotLock)
         {
             if (!asSpectator && spectateIfFull && !HasFreeSlot(false))
             {
@@ -480,7 +384,7 @@ public class CustomGame : Game
 
     private void RemoveFromRoster(long accountId)
     {
-        lock (_rosterLock)
+        lock (SlotLock)
         {
             TeamInfo.TeamPlayerInfo = TeamInfo.TeamPlayerInfo.Where(p => p.AccountId != accountId).ToList();
         }
@@ -504,11 +408,12 @@ public class CustomGame : Game
             }
         }
         
-        lock (_rosterLock)
+        LobbyServerTeamInfo roster = CreateTeamInfo(teamInfo);
+        lock (SlotLock)
         {
-            TeamInfo = CreateTeamInfo(teamInfo);
+            TeamInfo = roster;
+            _selection.CheckIfAllSelected();
         }
-        CheckIfAllSelected();
         GameInfo.GameConfig = gameInfo.GameConfig;
         ForceUnReady();
 
@@ -732,67 +637,6 @@ public class CustomGame : Game
         SendGameInfoNotifications();
 
         log.Info($"Game Custom started");
-    }
-
-    // TODO merge with Game/PvpGame
-    private new void CheckIfAllSelected()
-    {
-        bool changed = false;
-        lock (characterSelectionLock)
-        {
-            ILookup<CharacterType, LobbyServerPlayerInfo> teamACharacters = GetCharactersByTeam(Team.TeamA);
-            ILookup<CharacterType, LobbyServerPlayerInfo> teamBCharacters = GetCharactersByTeam(Team.TeamB);
-
-            IEnumerable<LobbyServerPlayerInfo> duplicateCharsA = GetDuplicateCharacters(teamACharacters);
-            IEnumerable<LobbyServerPlayerInfo> duplicateCharsB = GetDuplicateCharacters(teamBCharacters);
-
-            HashSet<CharacterType> usedFillCharacters = new HashSet<CharacterType>();
-
-            foreach (LobbyServerPlayerInfo playerInfo in TeamInfo.TeamPlayerInfo) // custom game - bots don't have accounts
-            {
-                if (IsCharacterUnavailable(playerInfo, duplicateCharsA, duplicateCharsB)
-                    && playerInfo.ReadyState != ReadyState.Ready)
-                {
-                    CharacterType randomType = AssignRandomCharacter(
-                        playerInfo,
-                        playerInfo.TeamId == Team.TeamA ? teamACharacters : teamBCharacters,
-                        usedFillCharacters);
-                    log.Info($"{playerInfo.Handle} switched from {playerInfo.CharacterType} to {randomType}");
-
-                    usedFillCharacters.Add(randomType);
-                        
-                    // IClientConnection playerConnection = Sessions.GetClientConnection(player);
-                    // if (playerConnection != null)
-                    // {
-                    //     NotifyCharacterChange(playerConnection, playerInfo, randomType);
-                    //     SetPlayerReady(playerConnection, playerInfo, randomType);
-                    // }
-
-                    // custom game only
-                    changed = true;
-                    playerInfo.CharacterInfo.CharacterType = randomType; 
-                }
-            }
-            
-            // custom game only
-            if (changed)
-            {
-                CreateTeamInfo(LobbyTeamInfo.FromServer(TeamInfo, 0, new MatchmakingQueueConfig()));
-            }
-        }
-    }
-
-    // TODO merge with Game/PvpGame
-    private bool IsCharacterUnavailable(LobbyServerPlayerInfo playerInfo, IEnumerable<LobbyServerPlayerInfo> duplicateCharsA, IEnumerable<LobbyServerPlayerInfo> duplicateCharsB)
-    {
-        if (!playerInfo.IsRemoteControlled && !playerInfo.IsAIControlled) // for custom games only
-        {
-            return false;
-        }
-
-        IEnumerable<LobbyServerPlayerInfo> duplicateChars = playerInfo.TeamId == Team.TeamA ? duplicateCharsA : duplicateCharsB;
-        return !CharacterRules.IsPlayable(playerInfo.CharacterType)
-               || (!GameInfo.GameConfig.HasGameOption(GameOptionFlag.AllowDuplicateCharacters) && duplicateChars.Contains(playerInfo)); // && duplicateChars.First() != playerInfo) not in custom games
     }
 
     public void BuildGameInfoCustomGame(LobbyGameInfo gameinfo)
