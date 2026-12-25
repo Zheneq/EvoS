@@ -116,13 +116,12 @@ namespace EvoS.Framework.Network.Static
 
         public HashSet<long> GetBlockedAccounts()
         {
-            BlockedAccounts ??= new HashSet<long>();
-            return BlockedAccounts;
+            return BlockedAccounts ?? new HashSet<long>();
         }
 
         public bool Block(long accountId)
         {
-            return GetBlockedAccounts().Add(accountId);
+            return (BlockedAccounts ??= new HashSet<long>()).Add(accountId);
         }
 
         public bool Unblock(long accountId)
@@ -132,24 +131,22 @@ namespace EvoS.Framework.Network.Static
         
         public HashSet<long> GetIncomingFriendRequests()
         {
-            IncomingFriendRequests ??= new();
-            return IncomingFriendRequests;
+            return IncomingFriendRequests ?? new();
         }
         
         public HashSet<long> GetOutgoingFriendRequests()
         {
-            OutgoingFriendRequests ??= new();
-            return OutgoingFriendRequests;
+            return OutgoingFriendRequests ?? new();
         }
         
         public bool AddIncomingFriendRequest(long accountId)
         {
-            return GetIncomingFriendRequests().Add(accountId);
+            return (IncomingFriendRequests ??= new()).Add(accountId);
         }
 
         public bool AddOutgoingFriendRequest(long accountId)
         {
-            return GetOutgoingFriendRequests().Add(accountId);
+            return (OutgoingFriendRequests ??= new()).Add(accountId);
         }
 
         public bool RemoveIncomingFriendRequest(long accountId)

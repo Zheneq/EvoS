@@ -76,8 +76,9 @@ public class AccountPenaltyExpiryTest : EvosTest
 
         _expiry.Refresh(account.AccountId);
 
-        Assert.False(account.AdminComponent.Locked);
-        Assert.False(account.AdminComponent.Muted);
+        PersistedAccountData after = _accounts.GetAccount(account.AccountId);
+        Assert.False(after.AdminComponent.Locked);
+        Assert.False(after.AdminComponent.Muted);
     }
 
     [Fact]

@@ -200,4 +200,45 @@ public class FriendModuleTest : EvosTest
         var response = Assert.IsType<FriendUpdateResponse>(conn.Sent[0]);
         AssertLocalization(response.LocalizedFailure, "CannotFriendYourself", "FriendUpdateResponse");
     }
+
+    // A friend request and its answer, by two connections: each account has its half saved, and an account read before
+    // does not change
+    [Fact]
+    public void AddThenAccept_FriendsBothWays()
+    {
+        using var scope = new ClientNotifierScope();
+        long requester = TestIds.Next();
+        long requestee = TestIds.Next();
+        MakeAccount(requester);
+        PersistedAccountData before = MakeAccount(requestee);
+        var (_, _, requesterRegistry) = MakeModule(requester);
+        var (_, _, requesteeRegistry) = MakeModule(requestee);
+
+        requesterRegistry.Dispatch(new FriendUpdateRequest
+        {
+            FriendHandle = $"TestFriend#{requestee}",
+            FriendAccountId = requestee,
+            FriendOperation = FriendOperation.Add,
+        });
+
+        Assert.Contains(requester, GetSocial(requestee).GetIncomingFriendRequests());
+        Assert.Contains(requestee, GetSocial(requester).GetOutgoingFriendRequests());
+        Assert.Empty(before.SocialComponent.GetIncomingFriendRequests());
+
+        requesteeRegistry.Dispatch(new FriendUpdateRequest
+        {
+            FriendHandle = $"TestFriend#{requester}",
+            FriendAccountId = requester,
+            FriendOperation = FriendOperation.Accept,
+        });
+
+        foreach ((long accountId, long friend) in new[] { (requester, requestee), (requestee, requester) })
+        {
+            Assert.Contains(friend, GetSocial(accountId).FriendInfo.Keys);
+            Assert.Empty(GetSocial(accountId).GetIncomingFriendRequests());
+            Assert.Empty(GetSocial(accountId).GetOutgoingFriendRequests());
+        }
+    }
+
+    private static SocialComponent GetSocial(long accountId) => DB.Get().AccountDao.GetAccount(accountId).SocialComponent;
 }

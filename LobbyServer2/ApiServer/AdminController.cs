@@ -345,8 +345,8 @@ namespace CentralServer.ApiServer
             }
             string logString = data.isVip ? $"GRANT VIP {account.Handle}" : $"REVOKE VIP {account.Handle}";
             log.Info($"API {logString} by {adminHandle} ({adminAccountId})");
-            account.AccountComponent.SetIsVip(data.isVip);
-            DB.Get().AccountDao.UpdateAccountComponent(account);
+            DB.Get().AccountDao.Update(
+                data.accountId, AccountParts.Account, acc => acc.AccountComponent.SetIsVip(data.isVip));
             return Results.Ok();
         }
 

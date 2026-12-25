@@ -1,4 +1,5 @@
 using System;
+using EvoS.Framework.DataAccess;
 using EvoS.Framework.DataAccess.Daos;
 using EvoS.Framework.Network.Static;
 using log4net;
@@ -28,11 +29,10 @@ public class AccountPenaltyExpiry(AccountDao accounts, TimeProvider time)
             return;
         }
 
-        if (account.AdminComponent.Locked && account.AdminComponent.LockedUntil <= time.GetUtcNow().UtcDateTime)
+        if (IsBanOver(account.AdminComponent)
+            && TryUpdate(accountId, IsBanOver, admin => admin.Locked = false))
         {
             log.Info($"UNBAN {account.Handle}: time out");
-            account.AdminComponent.Locked = false;
-            accounts.UpdateAdminComponent(account);
         }
     }
 
@@ -45,11 +45,32 @@ public class AccountPenaltyExpiry(AccountDao accounts, TimeProvider time)
             return;
         }
 
-        if (account.AdminComponent.Muted && account.AdminComponent.MutedUntil <= time.GetUtcNow().UtcDateTime)
+        if (IsMuteOver(account.AdminComponent)
+            && TryUpdate(accountId, IsMuteOver, admin => admin.Muted = false))
         {
             log.Info($"UNMUTE {account.Handle}: time out");
-            account.AdminComponent.Muted = false;
-            accounts.UpdateAdminComponent(account);
         }
+    }
+
+    private bool IsBanOver(AdminComponent admin) => admin.Locked && admin.LockedUntil <= time.GetUtcNow().UtcDateTime;
+
+    private bool IsMuteOver(AdminComponent admin) => admin.Muted && admin.MutedUntil <= time.GetUtcNow().UtcDateTime;
+
+    // Checks again on the copy: an admin may have set a new penalty since
+    private bool TryUpdate(long accountId, Predicate<AdminComponent> isOver, Action<AdminComponent> lift)
+    {
+        return accounts.TryUpdate(
+            accountId,
+            AccountParts.Admin,
+            account =>
+            {
+                if (!isOver(account.AdminComponent))
+                {
+                    return false;
+                }
+                lift(account.AdminComponent);
+                return true;
+            },
+            out _);
     }
 }

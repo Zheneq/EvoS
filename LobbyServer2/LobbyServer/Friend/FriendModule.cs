@@ -78,11 +78,10 @@ public class FriendModule : ILobbyModule
         {
             case FriendOperation.Block:
             {
-                bool updated = socialComponent.Block(friendAccountId);
+                bool updated = FriendManager.TryUpdate(_conn.AccountId, social => social.Block(friendAccountId));
                 log.Info($"{account.Handle} blocked {friendAccount.Handle}{(updated ? "" : ", but they were already blocked")}");
                 if (updated)
                 {
-                    DB.Get().AccountDao.UpdateSocialComponent(account);
                     _conn.Send(FriendUpdateResponse.of(request));
                     _conn.Send(FriendManager.GetFriendStatusNotification(_conn.AccountId));
                 }
@@ -291,12 +290,8 @@ public class FriendModule : ILobbyModule
 
     private bool Unblock(FriendUpdateRequest request, PersistedAccountData account, PersistedAccountData friendAccount)
     {
-        bool updated = account.SocialComponent.Unblock(friendAccount.AccountId);
+        bool updated = FriendManager.TryUpdate(account.AccountId, social => social.Unblock(friendAccount.AccountId));
         log.Info($"{account.Handle} unblocked {friendAccount.Handle}{(updated ? "" : ", but they weren't blocked")}");
-        if (updated)
-        {
-            DB.Get().AccountDao.UpdateSocialComponent(account);
-        }
 
         _conn.Send(FriendUpdateResponse.of(request));
         _conn.Send(FriendManager.GetFriendStatusNotification(_conn.AccountId));

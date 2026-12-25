@@ -54,13 +54,6 @@ namespace CentralServer.LobbyServer
 
         public bool Mute(long accountId, TimeSpan duration, string adminUsername, string description)
         {
-            PersistedAccountData account = DB.Get().AccountDao.GetAccount(accountId);
-            if (account == null)
-            {
-                log.Error($"Cannot mute: account {accountId} not found");
-                return false;
-            }
-            
             DateTime time = DateTime.UtcNow;
             bool muted = duration.Ticks > 0;
             AdminComponent.AdminActionRecord record = new AdminComponent.AdminActionRecord
@@ -71,10 +64,17 @@ namespace CentralServer.LobbyServer
                 Description = description,
                 Time = time,
             };
-            account.AdminComponent.AdminActions.Add(record);
-            account.AdminComponent.MutedUntil = time + duration;
-            account.AdminComponent.Muted = muted;
-            DB.Get().AccountDao.UpdateAdminComponent(account);
+            PersistedAccountData account = DB.Get().AccountDao.Update(accountId, AccountParts.Admin, acc =>
+            {
+                acc.AdminComponent.AdminActions.Add(record);
+                acc.AdminComponent.MutedUntil = time + duration;
+                acc.AdminComponent.Muted = muted;
+            });
+            if (account == null)
+            {
+                log.Error($"Cannot mute: account {accountId} not found");
+                return false;
+            }
             
             string logString = muted
                 ? $"MUTE {account.Handle} for {duration}"
@@ -86,13 +86,6 @@ namespace CentralServer.LobbyServer
 
         public bool Ban(long accountId, TimeSpan duration, string adminUsername, string description)
         {
-            PersistedAccountData account = DB.Get().AccountDao.GetAccount(accountId);
-            if (account == null)
-            {
-                log.Error($"Cannot ban: account {accountId} not found");
-                return false;
-            }
-            
             DateTime time = DateTime.UtcNow;
             bool banned = duration.Ticks > 0;
             AdminComponent.AdminActionRecord record = new AdminComponent.AdminActionRecord
@@ -103,10 +96,17 @@ namespace CentralServer.LobbyServer
                 Description = description,
                 Time = time,
             };
-            account.AdminComponent.AdminActions.Add(record);
-            account.AdminComponent.LockedUntil = time + duration;
-            account.AdminComponent.Locked = banned;
-            DB.Get().AccountDao.UpdateAdminComponent(account);
+            PersistedAccountData account = DB.Get().AccountDao.Update(accountId, AccountParts.Admin, acc =>
+            {
+                acc.AdminComponent.AdminActions.Add(record);
+                acc.AdminComponent.LockedUntil = time + duration;
+                acc.AdminComponent.Locked = banned;
+            });
+            if (account == null)
+            {
+                log.Error($"Cannot ban: account {accountId} not found");
+                return false;
+            }
             
             string logString = banned
                 ? $"BAN {account.Handle} for {duration}"

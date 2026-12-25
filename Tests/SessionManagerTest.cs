@@ -508,7 +508,7 @@ public class SessionManagerTest : EvosTest
         RecordingClientConnection conn = _lobby.LogIn(_sessions, accountId);
 
         Assert.Same(conn, Sessions.GetClientConnection(accountId));
-        Assert.False(account.AdminComponent.Locked);
+        Assert.False(_accounts.GetAccount(accountId).AdminComponent.Locked);
     }
 
     // A reconnect into a live game keeps the session token, so only the connection tells the old socket from the

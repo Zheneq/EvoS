@@ -204,21 +204,21 @@ public class QueuePenaltyManager(AccountDao accounts, IGroupRegistry groups, ICl
 
     private bool ClearQueuePenaltiesCore(long accountId)
     {
-        PersistedAccountData account = accounts.GetAccount(accountId);
-        if (account is null)
+        bool cleared = accounts.TryUpdate(
+            accountId,
+            AccountParts.Admin,
+            acc =>
+            {
+                QueuePenalties penalties = acc.AdminComponent.ActiveQueuePenalties?.GetValueOrDefault(GameType.PvP);
+                penalties?.ResetQueueDodge();
+                return penalties is not null;
+            },
+            out PersistedAccountData account);
+        if (cleared)
         {
-            return false;
+            log.Info($"{GameType.PvP} queue penalty cleared for {account.Handle}");
         }
-        QueuePenalties penalties = account.AdminComponent.ActiveQueuePenalties?.GetValueOrDefault(GameType.PvP);
-        if (penalties is null)
-        {
-            return true;
-        }
-        penalties.ResetQueueDodge();
-        account.AdminComponent.ActiveQueuePenalties[GameType.PvP] = penalties;
-        accounts.UpdateAdminComponent(account);
-        log.Info($"{GameType.PvP} queue penalty cleared for {account.Handle}");
-        return true;
+        return account is not null;
     }
 
     internal readonly struct PenaltyEvaluation(
@@ -313,40 +313,46 @@ public class QueuePenaltyManager(AccountDao accounts, IGroupRegistry groups, ICl
         bool capPenalty = false,
         bool escalate = false)
     {
-        PersistedAccountData account = accounts.GetAccount(accountId);
-        if (account is null)
-        {
-            return null;
-        }
-        account.AdminComponent.ActiveQueuePenalties ??= new Dictionary<GameType, QueuePenalties>();
-        QueuePenalties penalties = account.AdminComponent.ActiveQueuePenalties.GetValueOrDefault(gameType);
         DateTime referenceDateTime = UtcNow;
-        if (penalties is null)
-        {
-            penalties = new QueuePenalties();
-            penalties.ResetQueueDodge();
-        }
+        PenaltyEvaluation eval = default;
+        DateTime oldTimeout = default;
+        bool applied = accounts.TryUpdate(
+            accountId,
+            AccountParts.Admin,
+            acc =>
+            {
+                acc.AdminComponent.ActiveQueuePenalties ??= new Dictionary<GameType, QueuePenalties>();
+                QueuePenalties penalties = acc.AdminComponent.ActiveQueuePenalties.GetValueOrDefault(gameType);
+                if (penalties is null)
+                {
+                    penalties = new QueuePenalties();
+                    penalties.ResetQueueDodge();
+                    acc.AdminComponent.ActiveQueuePenalties[gameType] = penalties;
+                }
 
-        PenaltyEvaluation eval = EvaluatePenalty(
-            penalties,
-            timeSpan,
-            referenceDateTime,
-            overridePenalty,
-            capPenalty,
-            escalate,
-            LobbyConfiguration.GetQueuePenaltyEscalationRatio(),
-            LobbyConfiguration.GetQueuePenaltyEscalationCap(),
-            LobbyConfiguration.GetQueuePenaltyParoleWindow());
-        if (!eval.Apply)
+                eval = EvaluatePenalty(
+                    penalties,
+                    timeSpan,
+                    referenceDateTime,
+                    overridePenalty,
+                    capPenalty,
+                    escalate,
+                    LobbyConfiguration.GetQueuePenaltyEscalationRatio(),
+                    LobbyConfiguration.GetQueuePenaltyEscalationCap(),
+                    LobbyConfiguration.GetQueuePenaltyParoleWindow());
+                oldTimeout = penalties.QueueDodgeBlockTimeout;
+                penalties.QueueDodgeCount = eval.Count;
+                penalties.QueueDodgeParoleTimeout = eval.ParoleTimeout;
+                penalties.QueueDodgeBlockTimeout = eval.BlockTimeout;
+                return eval.Apply;
+            },
+            out PersistedAccountData account);
+        if (!applied)
         {
             return null;
         }
 
-        DateTime oldTimeout = penalties.QueueDodgeBlockTimeout;
         bool blockChanged = eval.BlockChanged;
-        penalties.QueueDodgeCount = eval.Count;
-        penalties.QueueDodgeParoleTimeout = eval.ParoleTimeout;
-        penalties.QueueDodgeBlockTimeout = eval.BlockTimeout;
         log.Info($"{gameType} queue penalty for {account.Handle}: "
                  + (blockChanged
                      ? $"{eval.AppliedSpan}"
@@ -356,9 +362,6 @@ public class QueuePenaltyManager(AccountDao accounts, IGroupRegistry groups, ICl
                  + (escalate ? $" (offense #{eval.Count})" : "")
                  + (capPenalty ? $" (pardoned, {eval.Count} offenses left)" : "")
                  + (blockChanged && oldTimeout > referenceDateTime ? $" (was {oldTimeout.Subtract(referenceDateTime)})" : ""));
-
-        account.AdminComponent.ActiveQueuePenalties[gameType] = penalties;
-        accounts.UpdateAdminComponent(account);
 
         if (!capPenalty)
         {

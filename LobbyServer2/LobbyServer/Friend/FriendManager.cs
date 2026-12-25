@@ -89,12 +89,12 @@ namespace CentralServer.LobbyServer.Friend
                 return FriendStatus.Blocked;
             }
 
-            if (socialComponent.IncomingFriendRequests.Contains(otherAccount.AccountId))
+            if (socialComponent.GetIncomingFriendRequests().Contains(otherAccount.AccountId))
             {
                 return FriendStatus.RequestReceived;
             }
 
-            if (socialComponent.OutgoingFriendRequests.Contains(otherAccount.AccountId))
+            if (socialComponent.GetOutgoingFriendRequests().Contains(otherAccount.AccountId))
             {
                 return FriendStatus.RequestSent;
             }
@@ -216,16 +216,13 @@ namespace CentralServer.LobbyServer.Friend
                 return false;
             }
 
-            bool updated = requesteeAccount.SocialComponent.AddIncomingFriendRequest(requester);
-            updated |= requesterAccount.SocialComponent.AddOutgoingFriendRequest(requestee);
-
-            if (!updated)
+            if (!TryUpdateBoth(
+                    requestee, social => social.AddIncomingFriendRequest(requester),
+                    requester, social => social.AddOutgoingFriendRequest(requestee)))
             {
                 log.Info($"Add Friend Request failed: {requesterAccount.Handle} > {requesteeAccount.Handle}; no update");
                 return false;
             }
-            
-            Save(requesteeAccount, requesterAccount);
 
             log.Info($"Add Friend Request: {requesterAccount.Handle} > {requesteeAccount.Handle}");
             return true;
@@ -242,16 +239,13 @@ namespace CentralServer.LobbyServer.Friend
                 return false;
             }
 
-            bool updated = requesteeAccount.SocialComponent.RemoveIncomingFriendRequest(requester);
-            updated |= requesterAccount.SocialComponent.RemoveOutgoingFriendRequest(requestee);
-
-            if (!updated)
+            if (!TryUpdateBoth(
+                    requestee, social => social.RemoveIncomingFriendRequest(requester),
+                    requester, social => social.RemoveOutgoingFriendRequest(requestee)))
             {
                 log.Info($"Remove Friend Request failed: {requesterAccount.Handle} > {requesteeAccount.Handle}; no update");
                 return false;
             }
-            
-            Save(requesteeAccount, requesterAccount);
 
             log.Info($"Remove Friend Request: {requesterAccount.Handle} > {requesteeAccount.Handle}");
             return true;
@@ -268,16 +262,13 @@ namespace CentralServer.LobbyServer.Friend
                 return false;
             }
 
-            bool updated = accountA.SocialComponent.FriendInfo.TryAdd(accountIdB, SocialComponent.FriendData.of(accountB));
-            updated |= accountB.SocialComponent.FriendInfo.TryAdd(accountIdA, SocialComponent.FriendData.of(accountA));
-
-            if (!updated)
+            if (!TryUpdateBoth(
+                    accountIdA, social => social.FriendInfo.TryAdd(accountIdB, SocialComponent.FriendData.of(accountB)),
+                    accountIdB, social => social.FriendInfo.TryAdd(accountIdA, SocialComponent.FriendData.of(accountA))))
             {
                 log.Info($"Add Friend failed: {accountA.Handle} + {accountB.Handle}; no update");
                 return false;
             }
-                    
-            Save(accountA, accountB);
 
             log.Info($"Add Friend: {accountA.Handle} + {accountB.Handle}");
             return true;
@@ -294,28 +285,41 @@ namespace CentralServer.LobbyServer.Friend
                 return false;
             }
 
-            bool updated = accountA.SocialComponent.FriendInfo.Remove(accountIdB);
-            updated |= accountB.SocialComponent.FriendInfo.Remove(accountIdA);
-
-            if (!updated)
+            if (!TryUpdateBoth(
+                    accountIdA, social => social.FriendInfo.Remove(accountIdB),
+                    accountIdB, social => social.FriendInfo.Remove(accountIdA)))
             {
                 log.Info($"Remove Friend failed: {accountA.Handle} - {accountB.Handle}; no update");
                 return false;
             }
-                    
-            Save(accountA, accountB);
 
             log.Info($"Remove Friend: {accountA.Handle} - {accountB.Handle}");
             return true;
         }
 
-        private static void Save(PersistedAccountData accountA, PersistedAccountData accountB)
+        // The accounts are changed one after the other, so that their locks are never held together. Returns whether
+        // either changed.
+        private static bool TryUpdateBoth(
+            long accountIdA,
+            Func<SocialComponent, bool> changeA,
+            long accountIdB,
+            Func<SocialComponent, bool> changeB)
         {
-            DB.Get().AccountDao.UpdateSocialComponent(accountA);
-            DB.Get().AccountDao.UpdateSocialComponent(accountB);
+            bool updated = TryUpdate(accountIdA, changeA);
+            updated |= TryUpdate(accountIdB, changeB);
+            if (updated)
+            {
+                ClientNotifier.Get().RefreshFriendList(accountIdA);
+                ClientNotifier.Get().RefreshFriendList(accountIdB);
+            }
+            return updated;
+        }
 
-            ClientNotifier.Get().RefreshFriendList(accountA.AccountId);
-            ClientNotifier.Get().RefreshFriendList(accountB.AccountId);
+        // change: returns whether it changed anything
+        public static bool TryUpdate(long accountId, Func<SocialComponent, bool> change)
+        {
+            return DB.Get().AccountDao.TryUpdate(
+                accountId, AccountParts.Social, account => change(account.SocialComponent), out _);
         }
 
         public static bool SetFriendNote(long accountId, long friendAccountId, string note)
@@ -333,8 +337,8 @@ namespace CentralServer.LobbyServer.Friend
                 return false;
             }
             
-            account.SocialComponent.UpdateNote(friendAccountId, note);
-            DB.Get().AccountDao.UpdateSocialComponent(account);
+            DB.Get().AccountDao.Update(
+                accountId, AccountParts.Social, acc => acc.SocialComponent.UpdateNote(friendAccountId, note));
 
             return true;
         }

@@ -30,7 +30,7 @@ public record MatchPlayerData(
             Math.Max(confidenceLevel, 0),
             subTypeIndex,
             selectedCharacters,
-            account.SocialComponent.BlockedAccounts);
+            account.SocialComponent.GetBlockedAccounts());
     }
 
     public int NumControlledCharacters => SelectedCharacters.Count;

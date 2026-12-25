@@ -197,9 +197,8 @@ namespace CentralServer.LobbyServer.Session
 
                 long accountId = sessionInfo.AccountId;
 
-                PersistedAccountData account = _accounts.GetAccount(accountId);
-
                 _penaltyExpiry.Refresh(accountId);
+                PersistedAccountData account = _accounts.GetAccount(accountId);
                 if (account.AdminComponent.Locked)
                 {
                     throw new RegisterGameException("This account is temporarily banned. Please, try again later.");
@@ -253,10 +252,11 @@ namespace CentralServer.LobbyServer.Session
                         //client.Broadcast(new ChatNotification() { Text = $"{client.UserName} disconnected", ConsoleMessageType = ConsoleMessageType.SystemMessage });
                     }
 
-                    PersistedAccountData account = _accounts.GetAccount(client.AccountId);
-                    account.AdminComponent.LastLogout = _time.GetUtcNow().UtcDateTime;
-                    account.AdminComponent.LastLogoutSessionToken = $"{sessionInfo.session.SessionToken}";
-                    _accounts.UpdateAdminComponent(account);
+                    _accounts.Update(client.AccountId, AccountParts.Admin, account =>
+                    {
+                        account.AdminComponent.LastLogout = _time.GetUtcNow().UtcDateTime;
+                        account.AdminComponent.LastLogoutSessionToken = $"{sessionInfo.session.SessionToken}";
+                    });
                 }
             }
         }
@@ -345,8 +345,8 @@ namespace CentralServer.LobbyServer.Session
                 ConnectingSessions[accountId] = new ConnectingSessionInfo(sessionInfo, _time.GetUtcNow());
             }
 
-            account.AdminComponent.RecordLogin(ipAddress, _time.GetUtcNow().UtcDateTime);
-            _accounts.UpdateAdminComponent(account);
+            _accounts.Update(accountId, AccountParts.Admin, acc =>
+                acc.AdminComponent.RecordLogin(ipAddress, _time.GetUtcNow().UtcDateTime));
             return sessionInfo;
         }
 
