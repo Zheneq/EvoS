@@ -2,11 +2,11 @@ using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
 using CentralServer.LobbyServer;
-using CentralServer.LobbyServer.Group;
 using CentralServer.LobbyServer.Matchmaking;
 using CentralServer.LobbyServer.Session;
 using CentralServer.LobbyServer.Utils;
 using EvoS.Framework.Constants.Enums;
+using EvoS.Framework.DataAccess.Daos;
 using EvoS.Framework.Misc;
 using EvoS.Framework.Network.NetworkMessages;
 using EvoS.Framework.Network.Static;
@@ -14,23 +14,33 @@ using log4net;
 
 namespace CentralServer.BridgeServer;
 
-// A game for a single human that is launched right away, without a queue or character select
-public abstract class SoloGame : Game
+// A game for a single human that is launched right away, without a queue or character select: practice or the tutorial
+// (SoloGameLauncher)
+public class SoloGame : Game
 {
     private static readonly ILog log = LogManager.GetLogger(typeof(SoloGame));
 
-    protected readonly long Owner;
+    private readonly long _owner;
 
-    protected SoloGame(
+    public SoloGame(
         long owner,
         BridgeServerProtocol server,
         GameType gameType,
         string map,
         List<GameSubType> subTypes,
-        List<LobbyServerPlayerInfo> players)
-        : base(FinalizationPolicy.Solo)
+        List<LobbyServerPlayerInfo> players,
+        ISessionRegistry sessions,
+        IClientNotifier notifier,
+        IGameRegistry games,
+        IQueuePenaltyManager penalties,
+        IQueuePriorityManager priority,
+        AccountDao accounts,
+        MatchHistoryDao history,
+        IGameReports reports,
+        TimeProvider time)
+        : base(FinalizationPolicy.Solo, sessions, notifier, games, penalties, priority, accounts, history, reports, time)
     {
-        Owner = owner;
+        _owner = owner;
         GameSubType = subTypes[0];
         Map = map;
 
@@ -78,61 +88,25 @@ public abstract class SoloGame : Game
         AssignServer(server);
     }
 
-    // Reserves a server and launches the game. Failures are reported through error so that the caller
-    // can put them into the CreateGameResponse.
-    public static T Start<T>(
-        long accountId,
-        Func<BridgeServerProtocol, T> create,
-        LocalizationPayload noServerError,
-        out LocalizationPayload error)
-        where T : SoloGame
+    // Brings the player in and launches the game in the background
+    public void Start()
     {
-        GroupInfo group = GroupManager.GetPlayerGroup(accountId);
-        if (group is not null && !group.IsSolo())
-        {
-            log.Warn($"{LobbyServerUtils.GetHandle(accountId)} attempted to start {typeof(T).Name} "
-                     + $"while in group {group.GroupId} of {group.Members.Count}");
-            error = LocalizationPayload.Create(
-                "BadGroupSizeForQueue",
-                "Matchmaking",
-                LocalizationArg_Int32.Create(group.Members.Count));
-            return null;
-        }
-
-        BridgeServerProtocol server = ServerManager.GetServer(true);
-        if (server is null)
-        {
-            log.Warn($"No available server for {typeof(T).Name} of {LobbyServerUtils.GetHandle(accountId)}");
-            error = noServerError;
-            return null;
-        }
-
-        T game = create(server);
-        if (!GameManager.RegisterGame(game.ProcessCode, game))
-        {
-            log.Error($"Failed to register {typeof(T).Name} for {LobbyServerUtils.GetHandle(accountId)}");
-            server.Shutdown();
-            error = LocalizationPayload.Create("UnknownErrorTryAgain@Frontend");
-            return null;
-        }
-        game.Assign();
-        _ = game.StartAsync();
-        error = null;
-        return game;
+        Assign();
+        _ = StartAsync();
     }
 
     private void Assign()
     {
         GetClients().ForEach(c => c.JoinGame(this));
-        SendGameAssignmentNotification(Owner);
+        SendGameAssignmentNotification(_owner);
     }
 
-    protected sealed override void SendGameAssignmentNotification(long accountId, bool reconnection = false)
+    protected override void SendGameAssignmentNotification(long accountId, bool reconnection = false)
     {
         LobbyServerPlayerInfo playerInfo = GetPlayerInfo(accountId);
         if (playerInfo is null) return;
 
-        ClientNotifier.Get().Send(accountId, new GameAssignmentNotification
+        Notifier.Send(accountId, new GameAssignmentNotification
         {
             GameInfo = GameInfo,
             GameResult = GameInfo.GameResult,
@@ -153,7 +127,7 @@ public abstract class SoloGame : Game
     public override void Terminate()
     {
         base.Terminate();
-        IClientConnection conn = SessionManager.GetClientConnection(Owner);
+        IClientConnection conn = Sessions.GetClientConnection(_owner);
         if (conn?.CurrentGame == this)
         {
             conn.LeaveGame(this);
@@ -170,7 +144,7 @@ public abstract class SoloGame : Game
         }
         catch (Exception e)
         {
-            log.Error($"Failed to start {GameInfo.GameConfig.GameType} game for {LobbyServerUtils.GetHandle(Owner)}", e);
+            log.Error($"Failed to start {GameInfo.GameConfig.GameType} game for {LobbyServerUtils.GetHandle(_owner)}", e);
             CancelMatch();
         }
     }
@@ -192,6 +166,6 @@ public abstract class SoloGame : Game
         SetGameStatus(GameStatus.Started);
         SendGameInfoNotifications();
 
-        log.Info($"{GameInfo.GameConfig.GameType} game started for {LobbyServerUtils.GetHandle(Owner)}");
+        log.Info($"{GameInfo.GameConfig.GameType} game started for {LobbyServerUtils.GetHandle(_owner)}");
     }
 }

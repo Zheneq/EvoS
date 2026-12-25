@@ -23,9 +23,9 @@ public class TrustWarManagerTest(ITestOutputHelper output) : EvosTest(output)
     private readonly FakeSessionRegistry _sessions = new();
     private readonly RecordingClientNotifier _notifier = new();
 
-    private sealed class TestGame : PvpGame
+    private sealed class TestGame : TestPvpGame
     {
-        public TestGame() : base(null)
+        public TestGame()
         {
             GameInfo = TestGames.PvpGameInfo();
             TeamInfo = new LobbyServerTeamInfo { TeamPlayerInfo = [] };

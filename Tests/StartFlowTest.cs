@@ -31,7 +31,7 @@ public class StartFlowTest(ITestOutputHelper output) : EvosTest(output)
     private readonly Dictionary<long, RecordingClientConnection> _connections = [];
 
     // A PvP game with no server: its game info gets an address and a process code of its own
-    private sealed class StartingGame() : PvpGame(null)
+    private sealed class StartingGame : TestPvpGame
     {
         private readonly string _processCode = $"test-{Guid.NewGuid()}";
 
@@ -88,7 +88,7 @@ public class StartFlowTest(ITestOutputHelper output) : EvosTest(output)
         long owner = MakePlayer().AccountId;
         long other = MakePlayer().AccountId;
         Lobby.Groups.CreateGroup(owner);
-        CustomGame game = new(new FakeCustomGameHost(), owner, [owner], new LobbyGameConfig
+        CustomGame game = Lobby.GameFactory.CreateCustomGame(new FakeCustomGameHost(), owner, [owner], new LobbyGameConfig
         {
             TeamAPlayers = 1,
             TeamBPlayers = 1,

@@ -15,6 +15,7 @@ using CentralServer.LobbyServer.Gamemode;
 using CentralServer.LobbyServer.Group;
 using CentralServer.LobbyServer.Matchmaking;
 using CentralServer.LobbyServer.Session;
+using CentralServer.LobbyServer.SoloGames;
 using CentralServer.LobbyServer.Account;
 using CentralServer.LobbyServer.Admin;
 using CentralServer.LobbyServer.Login;
@@ -198,6 +199,7 @@ namespace CentralServer.LobbyServer
             IGameRegistry gameRegistry,
             IServerPool servers,
             CustomGameManager customGames,
+            SoloGameLauncher soloGames,
             IMatchmakingManager matchmakingManager,
             IQueuePenaltyManager queuePenalties,
             IClientNotifier notifier,
@@ -228,7 +230,7 @@ namespace CentralServer.LobbyServer
                 availability,
                 subTypes,
                 accounts);
-            _gameLifecycle = new GameLifecycleModule(this, _gameRegistry, _customGames, customGameModule, availability);
+            _gameLifecycle = new GameLifecycleModule(this, _gameRegistry, _customGames, customGameModule, availability, soloGames, accounts);
 
             ILobbyModule[] modules = [
                 new LoginModule(this, _sessionRegistry, _groupRegistry, availability, trustWar, _friends, adminMessages),

@@ -43,9 +43,9 @@ public class QueuePenaltyClockTest : EvosTest
     }
 
     // A PvP match the leaver has left. The stayer keeps it from counting as abandoned by everyone.
-    private sealed class LeftMatch : PvpGame
+    private sealed class LeftMatch : TestPvpGame
     {
-        public LeftMatch() : base(null)
+        public LeftMatch()
         {
             GameInfo = TestGames.PvpGameInfo(GameStatus.Launched);
             TeamInfo = new LobbyServerTeamInfo

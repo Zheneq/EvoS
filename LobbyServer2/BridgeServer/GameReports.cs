@@ -16,10 +16,6 @@ public class GameReports(TrustWarManager trustWar, StatsApi stats) : IGameReport
     public event Action<LobbyGameInfo, string, string, LobbyGameSummary> OnGameReport = delegate { };
     public event Action<string> OnDodge = delegate { };
 
-    // For Game until the game factory passes it the reports (3d). The container's, once LobbyServices has bound it; a
-    // game made without a container, in a test, sends no reports.
-    public static IGameReports Instance { get; internal set; } = new NoReports();
-
     public async Task SendAsync(IFinalizationHost game, LobbyGameSummary summary, bool sendStats)
     {
         // Off the bridge receive loop, which starts the end of the game: Trust War reads and writes accounts
@@ -51,12 +47,4 @@ public class GameReports(TrustWarManager trustWar, StatsApi stats) : IGameReport
 
     public void ReportDodge(string message) => OnDodge(message);
 
-    private sealed class NoReports : IGameReports
-    {
-        public Task SendAsync(IFinalizationHost game, LobbyGameSummary summary, bool sendStats) => Task.CompletedTask;
-
-        public void ReportDodge(string message)
-        {
-        }
-    }
 }

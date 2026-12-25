@@ -13,7 +13,7 @@ using ILog = log4net.ILog;
 namespace CentralServer.LobbyServer.CustomGames
 {
     // The custom games in their lobby, before they start, which the custom game browser lists, and the invites to them
-    public class CustomGameManager(IGameRegistry gameRegistry) : ICustomGameHost
+    public class CustomGameManager(IGameRegistry gameRegistry, IGameFactory factory) : ICustomGameHost
     {
         private static readonly ILog log = LogManager.GetLogger(typeof(CustomGameManager));
 
@@ -45,7 +45,7 @@ namespace CentralServer.LobbyServer.CustomGames
                 }
                 try
                 {
-                    game = new CustomGame(this, accountId, members, gameConfig, subTypes);
+                    game = factory.CreateCustomGame(this, accountId, members, gameConfig, subTypes);
                     _games.Add(accountId, game);
                     _gamesByCode.Add(game.ProcessCode, game);
                     if (!gameRegistry.RegisterGame(game.ProcessCode, game))

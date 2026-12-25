@@ -24,9 +24,9 @@ public class GameSubTypeSnapshotTest(ITestOutputHelper output) : EvosTest(output
     private static readonly TestLobby Lobby = new();
 
     // As the queue or a match event starts it
-    private sealed class StartedGame : PvpGame
+    private sealed class StartedGame : TestPvpGame
     {
-        public StartedGame(SubTypeSnapshot subTypes, string subType) : base(null)
+        public StartedGame(SubTypeSnapshot subTypes, string subType)
         {
             SubTypeSnapshot = subTypes;
             GameSubType = subTypes.SubTypes.Single(st => st.LocalizedName == subType).Clone();
@@ -50,7 +50,7 @@ public class GameSubTypeSnapshotTest(ITestOutputHelper output) : EvosTest(output
     {
         long owner = MakeAccount();
         Lobby.Groups.CreateGroup(owner);
-        return new CustomGame(new FakeCustomGameHost(), owner, [owner], new LobbyGameConfig
+        return Lobby.GameFactory.CreateCustomGame(new FakeCustomGameHost(), owner, [owner], new LobbyGameConfig
         {
             TeamAPlayers = 1,
             TeamBPlayers = 1,

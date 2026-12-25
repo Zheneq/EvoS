@@ -36,7 +36,7 @@ public class LobbyShutdownTest : EvosTest
         _games.Setup(games => games.GetGames()).Returns(() => _listedGames.ToList());
         _games.Setup(games => games.StopAllGames()).Callback(() => _stops.Add("games"));
         _matchmaking.SetupProperty(matchmaking => matchmaking.Enabled, true);
-        _customGames = new CustomGameManager(_games.Object);
+        _customGames = new CustomGameManager(_games.Object, Mock.Of<IGameFactory>());
         _shutdown = new LobbyShutdown(_sessions, _games.Object, _matchmaking.Object, _customGames);
         _shutdown.SetHost(
             () => _stops.Add("directory server"),
@@ -280,9 +280,9 @@ public class LobbyShutdownTest : EvosTest
 
     private static Game GameIn(GameStatus status) => new StatusGame(status);
 
-    private sealed class StatusGame : PvpGame
+    private sealed class StatusGame : TestPvpGame
     {
-        public StatusGame(GameStatus status) : base(null)
+        public StatusGame(GameStatus status)
         {
             GameInfo = TestGames.PvpGameInfo(status);
         }

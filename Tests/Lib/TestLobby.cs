@@ -13,6 +13,7 @@ using CentralServer.LobbyServer.Group;
 using CentralServer.LobbyServer.Login;
 using CentralServer.LobbyServer.Matchmaking;
 using CentralServer.LobbyServer.Session;
+using CentralServer.LobbyServer.SoloGames;
 using CentralServer.LobbyServer.Store;
 using CentralServer.LobbyServer.TrustWar;
 using CentralServer.LobbyServer.Utils;
@@ -40,6 +41,11 @@ public sealed class TestLobby
     public IGameRegistry Games { get; } = GameManager.Instance;
     public IMatchmakingManager Matchmaking { get; } = MatchmakingManager.Instance;
     public IQueuePenaltyManager Penalties { get; } = QueuePenaltyManager.Instance;
+
+    /// <summary>Creates games over this lobby's services, which send no reports.</summary>
+    public IGameFactory GameFactory { get; }
+
+    public SoloGameLauncher SoloGames { get; }
 
     /// <summary>
     /// Forwards to the process-wide notifier, so that a <c>ClientNotifierScope</c> records what the modules send.
@@ -86,7 +92,11 @@ public sealed class TestLobby
     public TestLobby()
     {
         Availability = new GameTypeAvailabilityManager(ClientNotifier.Ambient, SubTypes);
-        CustomGames = new CustomGameManager(Games);
+        GameFactory = new GameFactory(
+            Servers, Sessions, Notifier, Games, Penalties, QueuePriorityManager.Instance, Accounts,
+            DB.Get().MatchHistoryDao, new StubGameReports(), TimeProvider.System);
+        SoloGames = new SoloGameLauncher(GameFactory, Servers, Games, Groups, Accounts);
+        CustomGames = new CustomGameManager(Games, GameFactory);
         TrustWar = new TrustWarManager(Accounts, DB.Get().MiscDao, Sessions, Notifier);
         Friends = new FriendManager(Accounts, Sessions, Notifier);
         CrashReports = CrashReportsOver(Sessions, Notifier, DB.Get());
@@ -145,7 +155,7 @@ public sealed class TestLobby
 
     /// <summary>Builds the module's custom game module unless the test passes its own.</summary>
     public GameLifecycleModule GameLifecycleModule(IClientConnection conn, CustomGameModule? customGameModule = null) =>
-        new(conn, Games, CustomGames, customGameModule ?? CustomGameModule(conn), Availability);
+        new(conn, Games, CustomGames, customGameModule ?? CustomGameModule(conn), Availability, SoloGames, Accounts);
 
     public DraftModule DraftModule(IClientConnection conn) => new(conn);
     public AdminModule AdminModule(IClientConnection conn) => new(conn, Games);
@@ -169,7 +179,7 @@ public sealed class TestLobby
     }
 
     public LobbyServerProtocol Protocol() =>
-        new(Sessions, Groups, Games, Servers, CustomGames, Matchmaking, Penalties, Notifier, Availability, SubTypes, TrustWar, Chat, Friends, CrashReports, AdminMessages, Accounts);
+        new(Sessions, Groups, Games, Servers, CustomGames, SoloGames, Matchmaking, Penalties, Notifier, Availability, SubTypes, TrustWar, Chat, Friends, CrashReports, AdminMessages, Accounts);
 
     /// <summary>
     /// A protocol over a test's own registries, with custom games, blocks and accounts (empty) that only it sees.
@@ -190,7 +200,9 @@ public sealed class TestLobby
             groups,
             Mock.Of<IGameRegistry>(),
             Mock.Of<IServerPool>(),
-            customGames ?? new CustomGameManager(Mock.Of<IGameRegistry>()),
+            customGames ?? new CustomGameManager(Mock.Of<IGameRegistry>(), Mock.Of<IGameFactory>()),
+            new SoloGameLauncher(
+                Mock.Of<IGameFactory>(), Mock.Of<IServerPool>(), Mock.Of<IGameRegistry>(), groups, db.AccountDao),
             matchmaking ?? Mock.Of<IMatchmakingManager>(),
             Mock.Of<IQueuePenaltyManager>(),
             notifier,

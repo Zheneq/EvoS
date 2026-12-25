@@ -14,6 +14,7 @@ using CentralServer.LobbyServer.Utils;
 using EvoS.Framework;
 using EvoS.Framework.Constants.Enums;
 using EvoS.Framework.DataAccess;
+using EvoS.Framework.DataAccess.Daos;
 using EvoS.Framework.GameData;
 using EvoS.Framework.Misc;
 using EvoS.Framework.Network.NetworkMessages;
@@ -29,15 +30,35 @@ public abstract class Game : IDraftHost, IFinalizationHost
     public static readonly object characterSelectionLock = new object();
     private readonly Lock ggPackLock = new();
 
+    protected readonly ISessionRegistry Sessions;
+    protected readonly IClientNotifier Notifier;
+    protected readonly IGameRegistry Games;
+    protected readonly AccountDao Accounts;
+    private readonly IQueuePenaltyManager _penalties;
+    private readonly IQueuePriorityManager _priority;
+    private readonly IGameReports _reports;
+
     // finalizationPolicy: how this kind of game ends
-    protected Game(FinalizationPolicy finalizationPolicy)
+    protected Game(
+        FinalizationPolicy finalizationPolicy,
+        ISessionRegistry sessions,
+        IClientNotifier notifier,
+        IGameRegistry games,
+        IQueuePenaltyManager penalties,
+        IQueuePriorityManager priority,
+        AccountDao accounts,
+        MatchHistoryDao history,
+        IGameReports reports,
+        TimeProvider time)
     {
-        Finalizer = new MatchFinalizer(
-            this,
-            finalizationPolicy,
-            DB.Get().MatchHistoryDao,
-            GameReports.Instance,
-            TimeProvider.System);
+        Sessions = sessions;
+        Notifier = notifier;
+        Games = games;
+        Accounts = accounts;
+        _penalties = penalties;
+        _priority = priority;
+        _reports = reports;
+        Finalizer = new MatchFinalizer(this, finalizationPolicy, history, reports, time);
     }
 
     // The end of the game. A test's game can set one of its own, with fakes, in its constructor.
@@ -262,7 +283,7 @@ public abstract class Game : IDraftHost, IFinalizationHost
             lobbyPlayerInfo.ReplacedWithBots = true;
         }
 
-        QueuePenaltyManager.IssueQueuePenalties(playerInfo.AccountId, this);
+        _penalties.IssueQueuePenalties(playerInfo.AccountId, this);
     }
 
     protected async void OnServerDisconnect(BridgeServerProtocol server)
@@ -291,7 +312,7 @@ public abstract class Game : IDraftHost, IFinalizationHost
         Dictionary<int, LobbySessionInfo> sessionInfos = TeamInfo.TeamPlayerInfo
             .ToDictionary(
                 playerInfo => playerInfo.PlayerId,
-                playerInfo => SessionManager.GetSessionInfo(playerInfo.AccountId) ?? new LobbySessionInfo());  // fallback for bots TODO something smarter
+                playerInfo => Sessions.GetSessionInfo(playerInfo.AccountId) ?? new LobbySessionInfo());  // fallback for bots TODO something smarter
 
         Server.SendJoinGameRequests(TeamInfo, sessionInfos, GameInfo.GameServerProcessCode);
         Server.LaunchGame(GameInfo, TeamInfo, sessionInfos);
@@ -395,7 +416,7 @@ public abstract class Game : IDraftHost, IFinalizationHost
             {
                 continue;
             }
-            IClientConnection client = SessionManager.GetClientConnection(player.AccountId);
+            IClientConnection client = Sessions.GetClientConnection(player.AccountId);
             if (client != null)
             {
                 accountIds.Add(client.AccountId);
@@ -419,7 +440,7 @@ public abstract class Game : IDraftHost, IFinalizationHost
     public virtual void OnAccountVisualsUpdated(long accountId)
     {
         LobbyServerPlayerInfo serverPlayerInfo = GetPlayerInfo(accountId);
-        PersistedAccountData account = DB.Get().AccountDao.GetAccount(accountId);
+        PersistedAccountData account = Accounts.GetAccount(accountId);
         if (account != null)
         {
             serverPlayerInfo.TitleID = account.AccountComponent.SelectedTitleID;
@@ -455,7 +476,7 @@ public abstract class Game : IDraftHost, IFinalizationHost
             GameplayOverrides = GameConfig.GetGameplayOverrides()
         };
 
-        ClientNotifier.Get().Send(data.AccountId, notification);
+        Notifier.Send(data.AccountId, notification);
     }
 
     public void SendGameInfoNotifications()
@@ -470,7 +491,7 @@ public abstract class Game : IDraftHost, IFinalizationHost
         GameInfo.UpdateTimestamp = DateTime.UtcNow.Ticks;
         foreach (long player in GetPlayersDistinct())
         {
-            IClientConnection playerConnection = SessionManager.GetClientConnection(player);
+            IClientConnection playerConnection = Sessions.GetClientConnection(player);
             if (playerConnection != null && playerConnection.CurrentGame == this)
             {
                 SendGameInfo(playerConnection);
@@ -565,7 +586,7 @@ public abstract class Game : IDraftHost, IFinalizationHost
             {
                 continue;
             }
-            IClientConnection playerConnection = SessionManager.GetClientConnection(playerInfo.AccountId);
+            IClientConnection playerConnection = Sessions.GetClientConnection(playerInfo.AccountId);
             if (playerConnection == null || !playerConnection.IsConnected || playerConnection.CurrentGame != this)
             {
                 log.Info($"Player {playerInfo.Handle}/{playerInfo.AccountId} who was to participate in game {GameInfo.Name} has disconnected");
@@ -626,11 +647,11 @@ public abstract class Game : IDraftHost, IFinalizationHost
         // Fallback for callers that only know the handle; the dodger has usually already dropped
         // their session by now, so an online lookup alone would come back null.
         dodgerAccountId ??= dodgerHandle != null
-            ? SessionManager.GetOnlinePlayerByHandleOrUsername(dodgerHandle)
+            ? Sessions.GetOnlinePlayerByHandleOrUsername(dodgerHandle)
             : null;
         if (dodgerAccountId.HasValue)
         {
-            QueuePenaltyManager.IssueQueuePenalties(dodgerAccountId.Value, this);
+            _penalties.IssueQueuePenalties(dodgerAccountId.Value, this);
         }
         GrantQueuePriorityToInnocents(dodgerAccountId);
 
@@ -669,7 +690,7 @@ public abstract class Game : IDraftHost, IFinalizationHost
             {
                 continue;
             }
-            QueuePriorityManager.GrantCredit(accountId, entry.Value);
+            _priority.GrantCredit(accountId, entry.Value);
         }
     }
 
@@ -683,14 +704,14 @@ public abstract class Game : IDraftHost, IFinalizationHost
         DodgeReported = true;
         
         string statusString = "unknown";
-        long? accountId = SessionManager.GetOnlinePlayerByHandleOrUsername(dodgerHandle);
+        long? accountId = Sessions.GetOnlinePlayerByHandleOrUsername(dodgerHandle);
         if (accountId.HasValue)
         {
-            IClientConnection conn = SessionManager.GetClientConnection(accountId.Value);
+            IClientConnection conn = Sessions.GetClientConnection(accountId.Value);
             statusString = FriendManager.GetStatusString(conn);
         }
 
-        GameReports.Instance.ReportDodge($"Game {ProcessCode} was cancelled because of {dodgerHandle
+        _reports.ReportDodge($"Game {ProcessCode} was cancelled because of {dodgerHandle
         } (status: {statusString})");
     }
 
@@ -698,7 +719,7 @@ public abstract class Game : IDraftHost, IFinalizationHost
     {
         log.Info($"Terminating {ProcessCode}");
         Server?.Shutdown();
-        GameManager.UnregisterGame(ProcessCode);
+        Games.UnregisterGame(ProcessCode);
     }
 
     // The lobby shuts down (IGameRegistry.StopAllGames)
@@ -764,8 +785,8 @@ public abstract class Game : IDraftHost, IFinalizationHost
         foreach (MatchPlayerData playerData in players)
         {
             long accountId = playerData.AccountId;
-            IClientConnection client = SessionManager.GetClientConnection(accountId);
-            PersistedAccountData account = DB.Get().AccountDao.GetAccount(accountId);
+            IClientConnection client = Sessions.GetClientConnection(accountId);
+            PersistedAccountData account = Accounts.GetAccount(accountId);
             if (client == null)
             {
                 log.Error($"Tried to add {account.Handle} to a game but they are not connected!");
@@ -824,7 +845,7 @@ public abstract class Game : IDraftHost, IFinalizationHost
 
         if (controllingPlayer != null)
         {
-            PersistedAccountData account = DB.Get().AccountDao.GetAccount(controllingPlayer.AccountId);
+            PersistedAccountData account = Accounts.GetAccount(controllingPlayer.AccountId);
             if (account != null)
             {
                 if (characterOverride == CharacterType.None
@@ -1062,7 +1083,7 @@ public abstract class Game : IDraftHost, IFinalizationHost
 
                 foreach (LobbyServerPlayerInfo playerInfo in playersRequiredToSwitch)
                 {
-                    IClientConnection playerConnection = SessionManager.GetClientConnection(playerInfo.AccountId);
+                    IClientConnection playerConnection = Sessions.GetClientConnection(playerInfo.AccountId);
                     if (playerConnection == null)
                     {
                         log.Error($"Player {playerInfo.Handle}/{playerInfo.AccountId} is in game but has no connection.");
@@ -1090,11 +1111,11 @@ public abstract class Game : IDraftHost, IFinalizationHost
                 log.Info("We have duplicates/fills, going into DUPLICATE_FREELANCER subphase");
                 foreach (long player in GetPlayers())
                 {
-                    ClientNotifier.Get().Send(player, new EnterFreelancerResolutionPhaseNotification()
+                    Notifier.Send(player, new EnterFreelancerResolutionPhaseNotification()
                     {
                         SubPhase = FreelancerResolutionPhaseSubType.DUPLICATE_FREELANCER
                     });
-                    IClientConnection playerConnection = SessionManager.GetClientConnection(player);
+                    IClientConnection playerConnection = Sessions.GetClientConnection(player);
                     if (playerConnection != null)
                     {
                         SendGameInfo(playerConnection);
@@ -1161,7 +1182,7 @@ public abstract class Game : IDraftHost, IFinalizationHost
 
                     usedFillCharacters.Add(randomType);
 
-                    IClientConnection playerConnection = SessionManager.GetClientConnection(player);
+                    IClientConnection playerConnection = Sessions.GetClientConnection(player);
                     if (playerConnection != null)
                     {
                         NotifyCharacterChange(playerConnection, playerInfo, randomType);
@@ -1214,7 +1235,7 @@ public abstract class Game : IDraftHost, IFinalizationHost
 
     private void NotifyCharacterChange(IClientConnection playerConnection, LobbyServerPlayerInfo playerInfo, CharacterType randomType)
     {
-        PersistedAccountData account = DB.Get().AccountDao.GetAccount(playerInfo.AccountId);
+        PersistedAccountData account = Accounts.GetAccount(playerInfo.AccountId);
 
         playerConnection.Send(new ForcedCharacterChangeFromServerNotification()
         {
@@ -1231,7 +1252,7 @@ public abstract class Game : IDraftHost, IFinalizationHost
 
     private void SetPlayerReady(IClientConnection playerConnection, LobbyServerPlayerInfo playerInfo, CharacterType randomType)
     {
-        PersistedAccountData account = DB.Get().AccountDao.GetAccount(playerInfo.AccountId);
+        PersistedAccountData account = Accounts.GetAccount(playerInfo.AccountId);
 
         playerInfo.CharacterInfo = LobbyCharacterInfo.Of(account.CharacterData[randomType]);
         playerInfo.ReadyState = ReadyState.Ready;
@@ -1349,7 +1370,7 @@ public abstract class Game : IDraftHost, IFinalizationHost
     {
         if (!slot.IsAIControlled)
         {
-            PersistedAccountData account = DB.Get().AccountDao.GetAccount(slot.AccountId);
+            PersistedAccountData account = Accounts.GetAccount(slot.AccountId);
             return LobbyCharacterInfo.Of(account.CharacterData[characterType]);
         }
 
@@ -1378,7 +1399,7 @@ public abstract class Game : IDraftHost, IFinalizationHost
 
     void IFinalizationHost.GrantQueuePriorityToInnocents() => GrantQueuePriorityToInnocents(null);
 
-    void IFinalizationHost.PardonQueuePenalties() => QueuePenaltyManager.OnGameEnded(this);
+    void IFinalizationHost.PardonQueuePenalties() => _penalties.OnGameEnded(this);
 
     protected void UpdateFriendStatuses()
     {

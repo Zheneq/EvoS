@@ -14,6 +14,7 @@ using CentralServer.LobbyServer.Gamemode;
 using CentralServer.LobbyServer.Group;
 using CentralServer.LobbyServer.Matchmaking;
 using CentralServer.LobbyServer.Session;
+using CentralServer.LobbyServer.SoloGames;
 using CentralServer.LobbyServer.Stats;
 using CentralServer.LobbyServer.TrustWar;
 using CentralServer.LobbyServer.Utils;
@@ -40,7 +41,9 @@ public static class LobbyServices
         services.AddSingleton<IQueuePriorityManager, QueuePriorityManager>();
         services.AddSingleton<IServerPool, ServerManager>();
         services.AddSingleton<IGameRegistry, GameManager>();
+        services.AddSingleton<IGameFactory, GameFactory>();
         services.AddSingleton<CustomGameManager>();
+        services.AddSingleton<SoloGameLauncher>();
         services.AddSingleton<IMatchmakingManager, MatchmakingManager>();
         services.AddSingleton<IClientNotifier, SessionManagerClientNotifier>();
         services.AddSingleton<FriendManager>();
@@ -178,7 +181,6 @@ public static class LobbyServices
         ServerManager.Instance = (ServerManager)services.GetRequiredService<IServerPool>();
         GameManager.Instance = (GameManager)services.GetRequiredService<IGameRegistry>();
         MatchmakingManager.Instance = (MatchmakingManager)services.GetRequiredService<IMatchmakingManager>();
-        GameReports.Instance = services.GetRequiredService<IGameReports>();
         // Not constructed here: the container's notifier uses the container's session registry
         ClientNotifier.Set(services.GetRequiredService<IClientNotifier>());
     }

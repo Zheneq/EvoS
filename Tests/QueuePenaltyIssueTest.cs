@@ -30,14 +30,14 @@ public class QueuePenaltyIssueTest : EvosTest
     {
     }
 
-    private sealed class TestGame : PvpGame
+    private sealed class TestGame : TestPvpGame
     {
         // The clock of the game's end, set to the wall clock when the game ends (End): the shared penalty manager
         // compares the stop time with the system clock. What follows the end waits on it, and nothing advances it.
         private readonly FakeTimeProvider _endClock = new(DateTimeOffset.UtcNow);
 
         // Statuses from Launched on come from the game server, earlier ones are set by the lobby.
-        public TestGame(bool draft, GameStatus status, IEnumerable<long> accountIds) : base(null)
+        public TestGame(bool draft, GameStatus status, IEnumerable<long> accountIds)
         {
             // The real end of the game, with nothing recorded or reported
             Finalizer = new MatchFinalizer(

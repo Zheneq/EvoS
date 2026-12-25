@@ -35,7 +35,7 @@ public class GroupManagerConnectionTest : EvosTest, IAsyncLifetime
     private readonly IClientNotifier _notifier;
     private readonly IGroupRegistry _groups;
     // The connections' custom games and invites, which no other class sees
-    private readonly CustomGameManager _customGames = new(Mock.Of<IGameRegistry>());
+    private readonly CustomGameManager _customGames = new(Mock.Of<IGameRegistry>(), Mock.Of<IGameFactory>());
     private readonly List<(RecordingWebSocket Socket, Task Running)> _openSockets = new();
 
     public GroupManagerConnectionTest(ITestOutputHelper output) : base(output)
@@ -300,11 +300,11 @@ public class GroupManagerConnectionTest : EvosTest, IAsyncLifetime
         Assert.Null(_customGames.Invites.Take(invite.InviteId, B));
     }
 
-    private sealed class LobbyLeaveRecordingGame : PvpGame
+    private sealed class LobbyLeaveRecordingGame : TestPvpGame
     {
         public readonly List<long> LeftLobby = [];
 
-        public LobbyLeaveRecordingGame() : base(null)
+        public LobbyLeaveRecordingGame()
         {
             GameInfo = TestGames.PvpGameInfo();
         }

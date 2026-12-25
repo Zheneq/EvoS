@@ -28,7 +28,7 @@ public class AdminManagerTest : EvosTest
     private readonly Mock<IMatchmakingManager> _matchmaking = new();
     private readonly Mock<IQueuePenaltyManager> _penalties = new();
     private readonly Mock<ILobbyShutdown> _shutdown = new();
-    private readonly CustomGameManager _customGames = new(Mock.Of<IGameRegistry>());
+    private readonly CustomGameManager _customGames = new(Mock.Of<IGameRegistry>(), Mock.Of<IGameFactory>());
     private readonly AdminMessageManager _messages;
     private readonly AdminManager _admin;
     private readonly List<string> _raised = [];

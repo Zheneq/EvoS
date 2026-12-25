@@ -21,9 +21,9 @@ public class FillTeamTest(ITestOutputHelper output) : EvosTest(output)
 {
     private static readonly TestLobby Lobby = new();
 
-    private sealed class FillingGame : PvpGame
+    private sealed class FillingGame : TestPvpGame
     {
-        public FillingGame(int teamSize) : base(null)
+        public FillingGame(int teamSize)
         {
             GameSubType = new GameSubType
             {

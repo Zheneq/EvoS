@@ -11,6 +11,7 @@ using CentralServer.LobbyServer.Session;
 using CentralServer.LobbyServer.Utils;
 using EvoS.Framework.Constants.Enums;
 using EvoS.Framework.DataAccess;
+using EvoS.Framework.DataAccess.Daos;
 using EvoS.Framework.GameData;
 using EvoS.Framework.Misc;
 using EvoS.Framework.Network.NetworkMessages;
@@ -32,6 +33,7 @@ public class CustomGame : Game
     private readonly Lock _rosterLock = new();
 
     private readonly ICustomGameHost _host;
+    private readonly IServerPool _servers;
 
     // host: the manager that lists the game
     // teamA: the owner's group
@@ -42,10 +44,21 @@ public class CustomGame : Game
         long accountId,
         IReadOnlyList<long> teamA,
         LobbyGameConfig gameConfig,
-        SubTypeSnapshot subTypes)
-        : base(FinalizationPolicy.Custom)
+        SubTypeSnapshot subTypes,
+        IServerPool servers,
+        ISessionRegistry sessions,
+        IClientNotifier notifier,
+        IGameRegistry games,
+        IQueuePenaltyManager penalties,
+        IQueuePriorityManager priority,
+        AccountDao accounts,
+        MatchHistoryDao history,
+        IGameReports reports,
+        TimeProvider time)
+        : base(FinalizationPolicy.Custom, sessions, notifier, games, penalties, priority, accounts, history, reports, time)
     {
         _host = host;
+        _servers = servers;
         Owner = accountId;
         SubTypeSnapshot = subTypes;
         // Name = $"CG-{LobbyServerUtils.GetHandle(accountId)}";
@@ -80,7 +93,7 @@ public class CustomGame : Game
         int playerId = 1;
         foreach (long groupAccountId in teamA)
         {
-            PersistedAccountData playerAccount = DB.Get().AccountDao.GetAccount(groupAccountId);
+            PersistedAccountData playerAccount = Accounts.GetAccount(groupAccountId);
             LobbyServerPlayerInfo teamPlayerInfo = LobbyServerPlayerInfo.Of(playerAccount);
             teamPlayerInfo.ReadyState = ReadyState.Unknown;
             teamPlayerInfo.TeamId = Team.TeamA;
@@ -95,7 +108,7 @@ public class CustomGame : Game
 
         foreach (long groupAccountId in teamA)
         {
-            if (ClientNotifier.Get().IsOnline(groupAccountId))
+            if (Notifier.IsOnline(groupAccountId))
             {
                 SendGameAssignmentNotification(groupAccountId);
             }
@@ -123,7 +136,7 @@ public class CustomGame : Game
         {
             if (playerCheck.AccountId == 0) continue;
             
-            IClientConnection playerConnection = SessionManager.GetClientConnection(playerCheck.AccountId);
+            IClientConnection playerConnection = Sessions.GetClientConnection(playerCheck.AccountId);
             if (playerConnection?.CurrentGame == this)
             {
                 playerConnection.LeaveGame(this);
@@ -145,7 +158,7 @@ public class CustomGame : Game
             GameplayOverrides = GameConfig.GetGameplayOverrides()
         };
 
-        ClientNotifier.Get().Send(accountId, notification);
+        Notifier.Send(accountId, notification);
     }
 
     // TODO HACK - BuildGameInfo currently doesn't work for custom
@@ -162,7 +175,7 @@ public class CustomGame : Game
             GameplayOverrides = GameConfig.GetGameplayOverrides()
         };
 
-        ClientNotifier.Get().Send(data.AccountId, notification);
+        Notifier.Send(data.AccountId, notification);
     }
 
     // TODO merge with MatchOrchestrator
@@ -263,7 +276,7 @@ public class CustomGame : Game
         {
             if (player.AccountId != 0 && player.ControllingPlayerId == 0)
             {
-                PersistedAccountData account = DB.Get().AccountDao.GetAccount(player.AccountId);
+                PersistedAccountData account = Accounts.GetAccount(player.AccountId);
                 LobbyServerPlayerInfo playerInfo = LobbyServerPlayerInfo.Of(account);
 
                 playerInfo.TeamId = player.TeamId == Team.Spectator ? player.TeamId : counter % 2 == 0 ? Team.TeamA : Team.TeamB;
@@ -292,7 +305,7 @@ public class CustomGame : Game
         {
             if (player.AccountId != 0 && player.ControllingPlayerId == 0)
             {
-                PersistedAccountData account = DB.Get().AccountDao.GetAccount(player.AccountId);
+                PersistedAccountData account = Accounts.GetAccount(player.AccountId);
                 LobbyServerPlayerInfo playerInfo = LobbyServerPlayerInfo.Of(account);
                 playerInfo.TeamId = player.TeamId;
                 playerInfo.IsNPCBot = false;
@@ -340,7 +353,7 @@ public class CustomGame : Game
                     log.Error($"Failed to find controlling player for {player.PlayerId} ({player.CharacterType}) (isProxy={isProxy})");
                     continue;
                 }
-                PersistedAccountData account = DB.Get().AccountDao.GetAccount(controllingPlayer.AccountId);
+                PersistedAccountData account = Accounts.GetAccount(controllingPlayer.AccountId);
 
                 LobbyServerPlayerInfo playerInfo = LobbyServerPlayerInfo.Of(account);
                 playerInfo.ReadyState = controllingPlayer.ReadyState;
@@ -426,7 +439,7 @@ public class CustomGame : Game
     // Returns false if there is no free slot
     public bool Join(long accountId, bool asSpectator, bool spectateIfFull = false)
     {
-        PersistedAccountData newAccount = DB.Get().AccountDao.GetAccount(accountId);
+        PersistedAccountData newAccount = Accounts.GetAccount(accountId);
         LobbyServerPlayerInfo newPlayerInfo = LobbyServerPlayerInfo.Of(newAccount);
         newPlayerInfo.IsNPCBot = false;
         newPlayerInfo.IsGameOwner = false;
@@ -482,13 +495,13 @@ public class CustomGame : Game
             if (player.AccountId != 0 && teamInfo.TeamPlayerInfo.All(u => u.AccountId != player.AccountId))
             {
                 log.Info($"Player {player.AccountId} was kicked from the game {ProcessCode}");
-                ClientNotifier.Get().Send(player.AccountId, new GameAssignmentNotification
+                Notifier.Send(player.AccountId, new GameAssignmentNotification
                 {
                     GameInfo = null,
                     GameResult = GameResult.ClientKicked,
                     Reconnection = false
                 });
-                SessionManager.GetClientConnection(player.AccountId)?.LeaveGame(this);
+                Sessions.GetClientConnection(player.AccountId)?.LeaveGame(this);
             }
         }
         
@@ -574,7 +587,7 @@ public class CustomGame : Game
     {
         foreach (LobbyServerPlayerInfo playerCheck in TeamInfo.TeamPlayerInfo)
         {
-            IClientConnection playerConnection = SessionManager.GetClientConnection(playerCheck.AccountId);
+            IClientConnection playerConnection = Sessions.GetClientConnection(playerCheck.AccountId);
 
             if (playerConnection is null)
             {
@@ -630,7 +643,7 @@ public class CustomGame : Game
         log.Info($"Starting Custom game...");
 
         // Get a server
-        BridgeServerProtocol server = ServerManager.GetServer(true);
+        BridgeServerProtocol server = _servers.GetServer(true);
         if (server == null)
         {
             log.Info($"No available server for Custom game mode");
@@ -643,7 +656,7 @@ public class CustomGame : Game
 
         AssignServer(server);
         BuildGameInfoCustomGame(GameInfo);
-        if (!GameManager.RegisterGame(ProcessCode, this))
+        if (!Games.RegisterGame(ProcessCode, this))
         {
             log.Info($"Failed to register custom game");
             CancelMatch();
@@ -749,7 +762,7 @@ public class CustomGame : Game
 
                     usedFillCharacters.Add(randomType);
                         
-                    // IClientConnection playerConnection = SessionManager.GetClientConnection(player);
+                    // IClientConnection playerConnection = Sessions.GetClientConnection(player);
                     // if (playerConnection != null)
                     // {
                     //     NotifyCharacterChange(playerConnection, playerInfo, randomType);

@@ -23,7 +23,7 @@ public class DraftModuleTest(ITestOutputHelper output) : EvosTest(output)
     private const CharacterType Free = CharacterType.Blaster;
 
     // TeamA: slot 1 is the player's and on deck, slot 2 is a bot that has picked Taken
-    private sealed class TestGame : PvpGame
+    private sealed class TestGame : TestPvpGame
     {
         public readonly long AccountId = TestIds.Next();
 
@@ -31,7 +31,6 @@ public class DraftModuleTest(ITestOutputHelper output) : EvosTest(output)
             FreelancerResolutionPhaseSubType phase,
             GameStatus status = GameStatus.FreelancerSelecting,
             bool playerHasPicked = false)
-            : base(null)
         {
             GameSubType = new GameSubType { Mods = [GameSubType.SubTypeMods.RankedFreelancerSelection] };
             GameInfo = new LobbyGameInfo { GameStatus = status };

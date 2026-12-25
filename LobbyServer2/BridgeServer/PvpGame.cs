@@ -8,6 +8,7 @@ using CentralServer.LobbyServer.Matchmaking;
 using CentralServer.LobbyServer.Session;
 using CentralServer.LobbyServer.Utils;
 using EvoS.Framework.Constants.Enums;
+using EvoS.Framework.DataAccess.Daos;
 using EvoS.Framework.Network.Static;
 using log4net;
 using MoreLinq.Extensions;
@@ -18,7 +19,18 @@ public class PvpGame: Game
 {
     private static readonly ILog log = LogManager.GetLogger(typeof(PvpGame));
 
-    public PvpGame(BridgeServerProtocol server) : base(FinalizationPolicy.Pvp)
+    public PvpGame(
+        BridgeServerProtocol server,
+        ISessionRegistry sessions,
+        IClientNotifier notifier,
+        IGameRegistry games,
+        IQueuePenaltyManager penalties,
+        IQueuePriorityManager priority,
+        AccountDao accounts,
+        MatchHistoryDao history,
+        IGameReports reports,
+        TimeProvider time)
+        : base(FinalizationPolicy.Pvp, sessions, notifier, games, penalties, priority, accounts, history, reports, time)
     {
         AssignServer(server);
     }

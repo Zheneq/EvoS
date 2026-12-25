@@ -2,12 +2,11 @@ using System.Collections.Generic;
 using CentralServer.BridgeServer;
 using CentralServer.LobbyServer.CustomGames;
 using CentralServer.LobbyServer.Gamemode;
-using CentralServer.LobbyServer.Practice;
 using CentralServer.LobbyServer.Session;
-using CentralServer.LobbyServer.Tutorial;
+using CentralServer.LobbyServer.SoloGames;
 using CentralServer.LobbyServer.Utils;
 using EvoS.Framework.Constants.Enums;
-using EvoS.Framework.DataAccess;
+using EvoS.Framework.DataAccess.Daos;
 using EvoS.Framework.Network.NetworkMessages;
 using EvoS.Framework.Network.Static;
 using log4net;
@@ -22,6 +21,8 @@ public class GameLifecycleModule : ILobbyModule
     private readonly CustomGameManager _customGames;
     private readonly CustomGameModule _customGameModule;
     private readonly GameTypeAvailabilityManager _availability;
+    private readonly SoloGameLauncher _soloGames;
+    private readonly AccountDao _accounts;
 
     private Game _currentGame;
 
@@ -50,13 +51,17 @@ public class GameLifecycleModule : ILobbyModule
         IGameRegistry gameRegistry,
         CustomGameManager customGames,
         CustomGameModule customGameModule,
-        GameTypeAvailabilityManager availability)
+        GameTypeAvailabilityManager availability,
+        SoloGameLauncher soloGames,
+        AccountDao accounts)
     {
         _conn = conn;
         _gameRegistry = gameRegistry;
         _customGames = customGames;
         _customGameModule = customGameModule;
         _availability = availability;
+        _soloGames = soloGames;
+        _accounts = accounts;
     }
 
     public void Register(IHandlerRegistry registry)
@@ -105,7 +110,7 @@ public class GameLifecycleModule : ILobbyModule
         // forcing catalyst panel update -- otherwise it would show catas for the character from the last game
         _conn.Send(new ForcedCharacterChangeFromServerNotification
         {
-            ChararacterInfo = DB.Get().AccountDao.GetAccount(_conn.AccountId).GetCharacterInfo(),
+            ChararacterInfo = _accounts.GetAccount(_conn.AccountId).GetCharacterInfo(),
         });
 
         return true;
@@ -147,7 +152,7 @@ public class GameLifecycleModule : ILobbyModule
 
     private void HandleCreateTutorialGameRequest(CreateGameRequest request)
     {
-        TutorialGame game = TutorialManager.StartTutorial(_conn.AccountId, out LocalizationPayload error);
+        SoloGame game = _soloGames.StartTutorial(_conn.AccountId, out LocalizationPayload error);
         if (game is null)
         {
             // The client keeps the loading screen up and re-requests in 5 seconds. Without AllowRetry it crashes:
@@ -171,7 +176,7 @@ public class GameLifecycleModule : ILobbyModule
     // The client requests a practice game once the lobby has acknowledged its ready state
     private void HandleCreatePracticeGameRequest(CreateGameRequest request)
     {
-        PracticeGame game = PracticeManager.StartPractice(_conn.AccountId, out LocalizationPayload error, out bool allowRetry);
+        SoloGame game = _soloGames.StartPractice(_conn.AccountId, out LocalizationPayload error, out bool allowRetry);
         _conn.Send(new CreateGameResponse
         {
             ResponseId = request.RequestId,
@@ -284,7 +289,7 @@ public class GameLifecycleModule : ILobbyModule
 
     private void HandleUseGGPackRequest(UseGGPackRequest request)
     {
-        PersistedAccountData account = DB.Get().AccountDao.GetAccount(_conn.AccountId);
+        PersistedAccountData account = _accounts.GetAccount(_conn.AccountId);
         UseGGPackResponse response = new UseGGPackResponse()
         {
             GGPackUserName = account.Handle,

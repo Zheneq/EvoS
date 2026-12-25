@@ -6,6 +6,8 @@ using CentralServer.BridgeServer;
 using CentralServer.LobbyServer.Gamemode;
 using CentralServer.LobbyServer.Group;
 using CentralServer.LobbyServer.Session;
+using CentralServer.LobbyServer.Stats;
+using CentralServer.LobbyServer.TrustWar;
 using CentralServer.LobbyServer.Utils;
 using EvoS.Framework.DataAccess;
 using EvoS.Framework.DataAccess.Daos;
@@ -29,7 +31,7 @@ namespace CentralServer.LobbyServer.Matchmaking
         private readonly IGroupRegistry _groups;
         private readonly IQueuePenaltyManager _penalties;
         private readonly GameTypeAvailabilityManager _availability;
-        private readonly IGameRegistry _games;
+        private readonly IGameFactory _gameFactory;
         private readonly IClientNotifier _notifier;
         private readonly AccountDao _accounts;
 
@@ -40,7 +42,7 @@ namespace CentralServer.LobbyServer.Matchmaking
             GameTypeAvailabilityManager availability,
             SubTypeCatalog subTypes,
             IQueuePriorityManager priority,
-            IGameRegistry games,
+            IGameFactory gameFactory,
             IServerPool servers,
             IClientNotifier notifier,
             AccountDao accounts,
@@ -51,7 +53,7 @@ namespace CentralServer.LobbyServer.Matchmaking
             _groups = groups;
             _penalties = penalties;
             _availability = availability;
-            _games = games;
+            _gameFactory = gameFactory;
             _notifier = notifier;
             _accounts = accounts;
             _queues = new Dictionary<GameType, MatchmakingQueue>
@@ -75,12 +77,18 @@ namespace CentralServer.LobbyServer.Matchmaking
         // The block manager is its own, with no blocks; the server binds Instance to the container's manager, which
         // shares the container's (LobbyServices.BindStaticInstances).
         public static MatchmakingManager Instance { get; internal set; } =
-            CreateInstance(DB.Get().AccountDao, DB.Get().MatchHistoryDao);
+            CreateInstance(DB.Get().AccountDao, DB.Get().MatchHistoryDao, DB.Get().MiscDao);
 
         // One sub type catalog for the queues and the block manager
-        private static MatchmakingManager CreateInstance(AccountDao accounts, MatchHistoryDao matchHistory)
+        private static MatchmakingManager CreateInstance(
+            AccountDao accounts,
+            MatchHistoryDao matchHistory,
+            MiscDao misc)
         {
             SubTypeCatalog subTypes = new(new ConfigFiles(), watch: false);
+            GameReports reports = new(
+                new TrustWarManager(accounts, misc, SessionManager.Instance, ClientNotifier.Ambient),
+                new StatsApi(accounts, TimeProvider.System));
             return new MatchmakingManager(
                 SessionManager.Instance,
                 GroupManager.Instance,
@@ -88,7 +96,17 @@ namespace CentralServer.LobbyServer.Matchmaking
                 new GameTypeAvailabilityManager(ClientNotifier.Ambient, subTypes),
                 subTypes,
                 QueuePriorityManager.Instance,
-                GameManager.Instance,
+                new GameFactory(
+                    ServerManager.Instance,
+                    SessionManager.Instance,
+                    ClientNotifier.Ambient,
+                    GameManager.Instance,
+                    QueuePenaltyManager.Instance,
+                    QueuePriorityManager.Instance,
+                    accounts,
+                    matchHistory,
+                    reports,
+                    TimeProvider.System),
                 ServerManager.Instance,
                 ClientNotifier.Ambient,
                 accounts,
@@ -357,7 +375,7 @@ namespace CentralServer.LobbyServer.Matchmaking
 
         private PvpGame CreateGame()
         {
-            PvpGame game = _games.CreatePvpGame();
+            PvpGame game = _gameFactory.CreatePvpGame();
             if (game is not null)
             {
                 // Before anyone else gets the game, so that Elo is updated when their handlers run

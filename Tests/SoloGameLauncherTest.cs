@@ -1,4 +1,4 @@
-using CentralServer.LobbyServer.Practice;
+using CentralServer.BridgeServer;
 using EvoS.Framework.DataAccess;
 using EvoS.Framework.Network.NetworkMessages;
 using EvoS.Framework.Network.Static;
@@ -7,8 +7,10 @@ using Xunit.Abstractions;
 
 namespace Tests;
 
-public class PracticeManagerTest(ITestOutputHelper output) : EvosTest(output)
+public class SoloGameLauncherTest(ITestOutputHelper output) : EvosTest(output)
 {
+    private static readonly TestLobby Lobby = new();
+
     private static long MakeAccount(CharacterType character)
     {
         long accountId = TestIds.Next();
@@ -33,7 +35,7 @@ public class PracticeManagerTest(ITestOutputHelper output) : EvosTest(output)
     {
         long accountId = MakeAccount(CharacterType.PendingWillFill);
 
-        PracticeGame game = PracticeManager.StartPractice(accountId, out LocalizationPayload error, out bool allowRetry);
+        SoloGame game = Lobby.SoloGames.StartPractice(accountId, out LocalizationPayload error, out bool allowRetry);
 
         Assert.Null(game);
         Assert.Equal("QueueDoesNotAllowWillFill", error.Term);
@@ -51,7 +53,7 @@ public class PracticeManagerTest(ITestOutputHelper output) : EvosTest(output)
     {
         long accountId = MakeAccount(character);
 
-        PracticeGame game = PracticeManager.StartPractice(accountId, out LocalizationPayload error, out bool allowRetry);
+        SoloGame game = Lobby.SoloGames.StartPractice(accountId, out LocalizationPayload error, out bool allowRetry);
 
         Assert.Null(game);
         Assert.Equal("CannotReady", error.Term);
@@ -65,7 +67,7 @@ public class PracticeManagerTest(ITestOutputHelper output) : EvosTest(output)
         long accountId = MakeAccount(CharacterType.Archer);
 
         // No game servers are registered in tests, so a playable character gets as far as picking a server
-        PracticeGame game = PracticeManager.StartPractice(accountId, out LocalizationPayload error, out _);
+        SoloGame game = Lobby.SoloGames.StartPractice(accountId, out LocalizationPayload error, out _);
 
         Assert.Null(game);
         Assert.Equal("FailedStartGameServer", error.Term);

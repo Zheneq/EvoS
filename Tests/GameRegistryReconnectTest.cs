@@ -27,7 +27,7 @@ public class GameRegistryReconnectTest : EvosTest
 
     private PvpGame RegisterGame(string processCode)
     {
-        PvpGame game = new(null);
+        PvpGame game = new TestPvpGame();
         Assert.True(_games.RegisterGame(processCode, game));
         return game;
     }

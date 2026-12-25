@@ -37,9 +37,9 @@ public class GameEndedTest(ITestOutputHelper output) : EvosTest(output)
 
     private static readonly TestLobby Lobby = new();
 
-    private sealed class EndingGame : PvpGame
+    private sealed class EndingGame : TestPvpGame
     {
-        public EndingGame() : base(null)
+        public EndingGame()
         {
             // The real Elo update, penalty manager and match history. No accolades: a test's summary has none of what
             // they are made of.
@@ -128,7 +128,7 @@ public class GameEndedTest(ITestOutputHelper output) : EvosTest(output)
     {
         long owner = MakePlayer().AccountId;
         Lobby.Groups.CreateGroup(owner);
-        CustomGame game = new(new FakeCustomGameHost(), owner, [owner], new LobbyGameConfig
+        CustomGame game = Lobby.GameFactory.CreateCustomGame(new FakeCustomGameHost(), owner, [owner], new LobbyGameConfig
         {
             TeamAPlayers = 1,
             TeamBPlayers = 1,

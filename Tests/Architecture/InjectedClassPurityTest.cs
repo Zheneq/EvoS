@@ -23,7 +23,6 @@ public class InjectedClassPurityTest
         "CentralServer.BridgeServer.ServerManager -> Task.Delay",
         "CentralServer.LobbyServer.Account.AccountModule -> DB.Get()",
         "CentralServer.LobbyServer.Admin.AdminModule -> DB.Get()",
-        "CentralServer.LobbyServer.GameLifecycle.GameLifecycleModule -> DB.Get()",
         "CentralServer.LobbyServer.Group.GroupModule -> DB.Get()",
         "CentralServer.LobbyServer.Login.LoginModule -> DB.Get()",
         "CentralServer.LobbyServer.Login.LoginModule -> DateTime.UtcNow",

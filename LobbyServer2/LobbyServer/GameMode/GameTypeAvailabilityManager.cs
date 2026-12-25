@@ -3,9 +3,8 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
-using CentralServer.LobbyServer.Practice;
+using CentralServer.LobbyServer.SoloGames;
 using CentralServer.LobbyServer.Session;
-using CentralServer.LobbyServer.Tutorial;
 using EvoS.Framework;
 using EvoS.Framework.Network.NetworkMessages;
 using EvoS.Framework.Network.Static;
@@ -285,7 +284,7 @@ public class GameTypeAvailabilityManager(IClientNotifier notifier, SubTypeCatalo
         type.IsActive = LobbyConfiguration.GetGameTypePracticeAvailable();
         type.QueueableGroupSizes = new Dictionary<int, RequirementCollection> { { 1, null! } };
         type.TeamAPlayers = 1;
-        type.SubTypes = PracticeGame.SubTypes;
+        type.SubTypes = SoloSubTypes.Practice;
         return type;
     }
 
@@ -295,7 +294,7 @@ public class GameTypeAvailabilityManager(IClientNotifier notifier, SubTypeCatalo
         {
             IsActive = true,
             MaxWillFillPerTeam = MaxWillFillPerTeam(GameType.Tutorial),
-            SubTypes = TutorialGame.SubTypes
+            SubTypes = SoloSubTypes.Tutorial
         };
     }
 

@@ -66,26 +66,6 @@ public class GameManager : IGameRegistry
 
     // --- Core instance methods ---
 
-    public PvpGame CreatePvpGame()
-    {
-        // Get a server
-        BridgeServerProtocol server = _serverPool.GetServer();
-        if (server == null)
-        {
-            log.Info($"No available server for pvp game");
-            return null;
-        }
-
-        PvpGame game = new PvpGame(server);
-        if (!RegisterGameCore(server.ProcessCode, game))
-        {
-            log.Info($"Failed to register game {server.ProcessCode}");
-            server.Shutdown();
-            return null;
-        }
-        return game;
-    }
-
     private bool RegisterGameCore(string processCode, Game game)
     {
         if (processCode is null)

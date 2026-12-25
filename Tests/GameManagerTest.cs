@@ -28,9 +28,9 @@ public class GameManagerTest(ITestOutputHelper output) : EvosTest(output)
         Assert.Equal(1, GameManager.GameNum.WithLabels("Total", "").Value);
     }
 
-    private sealed class RunningGame : PvpGame
+    private sealed class RunningGame : TestPvpGame
     {
-        public RunningGame(string subType) : base(null)
+        public RunningGame(string subType)
         {
             GameInfo = TestGames.PvpGameInfo(GameStatus.Started);
             GameInfo.GameConfig.SubTypes = [new GameSubType { LocalizedName = subType }];

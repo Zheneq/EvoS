@@ -10,11 +10,11 @@ namespace Tests;
 
 public class CharacterSelectionTest(ITestOutputHelper output) : EvosTest(output)
 {
-    private sealed class TestGame : PvpGame
+    private sealed class TestGame : TestPvpGame
     {
         public readonly long AccountId = TestIds.Next();
 
-        public TestGame(GameStatus status) : base(null)
+        public TestGame(GameStatus status)
         {
             GameInfo = TestGames.PvpGameInfo(status);
             TeamInfo = new LobbyServerTeamInfo

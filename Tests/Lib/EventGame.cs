@@ -8,11 +8,11 @@ namespace Tests.Lib;
 /// A PvP game with no server that runs nothing, as a fake <c>IMatchmakingManager.StartGame</c> returns it to a match
 /// event. A test plays its part: what its start does, what its server reports.
 /// </summary>
-public sealed class EventGame : PvpGame
+public sealed class EventGame : TestPvpGame
 {
     public const string TestMap = "TestMap";
 
-    public EventGame() : base(null)
+    public EventGame()
     {
         // As the start leaves it: it waits for the players to pick
         GameInfo = TestGames.PvpGameInfo(GameStatus.FreelancerSelecting);
