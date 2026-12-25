@@ -76,7 +76,7 @@ namespace CentralServer.LobbyServer.Matchmaking;
   subtypes (Game.BuildGameInfo).
 
   ---
-  Team Filling — Proxy Assignment (Game.FillTeam, Game.AddBot)
+  Team Filling — Proxy Assignment (PvpRosterBuilder.FillTeam, AddBot)
 
   Right after each player controlling N characters, FillTeam adds N−1 proxies, and expects that many fewer human
   players in the team. AddBot, given the player as the controlling player, creates a proxy LobbyServerPlayerInfo:

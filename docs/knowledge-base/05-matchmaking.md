@@ -392,7 +392,7 @@ given none plays the character they have selected when a match starts. The reque
 than a group can be, an unknown account, a player in the event twice, a character that is not
 playable in PvP (`CharacterRules`; placeholders such as `PendingWillFill` included), a character
 twice in a team (the other team may have it), or a team whose characters do not fill the sub
-type's team (`TeamAHumanPlayers`, counted as `Game.FillTeam` counts them: one per player, or as
+type's team (`TeamAHumanPlayers`, counted as `PvpRosterBuilder` counts them: one per player, or as
 many as they are given). A player in another event that has not finished is a
 `PlayerInAnotherEvent`.
 

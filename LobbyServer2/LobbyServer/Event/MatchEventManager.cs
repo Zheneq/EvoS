@@ -661,7 +661,7 @@ public sealed class MatchEventManager
         return false;
     }
 
-    // characterSlots: how many characters the sub type has a team's players control in all, as Game.FillTeam counts
+    // characterSlots: how many characters the sub type has a team's players control in all, as PvpRosterBuilder counts
     // them: a player controlling several characters takes the place of a bot for each one besides their own
     private bool TryMakeTeam(
         string teamName,

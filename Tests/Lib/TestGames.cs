@@ -6,7 +6,7 @@ namespace Tests.Lib;
 
 /// <summary>
 /// State the <c>PvpGame</c> test subclasses set up by hand. The subclasses stay (they reach protected
-/// setters; doc 12, 4d) and build their games with these.
+/// setters; doc 12, Stage 5) and build their games with these.
 /// </summary>
 public static class TestGames
 {
@@ -26,7 +26,7 @@ public static class TestGames
     }
 
     /// <summary>
-    /// Mirrors <c>Game.AddBot</c>: characters a player controls besides their own (<c>ControlAllBots</c>, asymmetric
+    /// Mirrors <c>PvpRosterBuilder</c>: characters a player controls besides their own (<c>ControlAllBots</c>, asymmetric
     /// games), on the player's team.
     /// </summary>
     public static void AddProxies(LobbyServerTeamInfo teamInfo, LobbyServerPlayerInfo controllingPlayer, int count)
