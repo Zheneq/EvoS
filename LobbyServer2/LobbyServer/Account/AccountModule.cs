@@ -59,7 +59,9 @@ public class AccountModule : ILobbyModule
 
     private void HandleCustomKeyBindNotification(CustomKeyBindNotification notification)
     {
-        _accounts.GetAccount(_conn.AccountId).AccountComponent.KeyCodeMapping = notification.CustomKeyBinds;
+        PersistedAccountData account = _accounts.GetAccount(_conn.AccountId);
+        account.AccountComponent.KeyCodeMapping = notification.CustomKeyBinds;
+        _accounts.UpdateAccountComponent(account);
     }
 
     private void HandleSetDevTagRequest(SetDevTagRequest request)
@@ -72,6 +74,7 @@ public class AccountModule : ILobbyModule
         if (account.AccountComponent.IsDev())
         {
             account.AccountComponent.DisplayDevTag = request.active;
+            _accounts.UpdateAccountComponent(account);
             _conn.Send(new SetDevTagResponse()
             {
                 Success = true,

@@ -130,6 +130,27 @@ public class CharacterModuleTest : EvosTest
         Assert.DoesNotContain(CharacterType.PendingWillFill, updated.AccountComponent.LastRemoteCharacters);
     }
 
+    [Fact]
+    public void PlayerInfoUpdateRequest_CharacterInRemoteSlot_SlotClearedAndSaved()
+    {
+        long accountId = TestIds.Next();
+        PersistedAccountData account = MakeAccount(accountId);
+        account.AccountComponent.LastRemoteCharacters = [CharacterType.BattleMonk, CharacterType.Archer];
+        var accounts = new ComponentSavesDao(account);
+        _lobby.Groups.CreateGroup(accountId);
+        var registry = new CapturingRegistry();
+        _lobby.CharacterModule(_lobby.Connect(accountId), accounts: accounts).Register(registry);
+
+        registry.Dispatch(new PlayerInfoUpdateRequest
+        {
+            PlayerInfoUpdate = new LobbyPlayerInfoUpdate { CharacterType = CharacterType.Archer }
+        });
+
+        Assert.Equal(
+            [CharacterType.BattleMonk, CharacterType.None],
+            accounts.SavedAccountComponent.LastRemoteCharacters);
+    }
+
     // Case 4: HandlePlayerInfoUpdateRequest selecting a character (update with CharacterType
     // only, no game): AccountComponent.LastCharacter persisted,
     // PlayerAccountDataUpdateNotification + PlayerInfoUpdateResponse sent, one group

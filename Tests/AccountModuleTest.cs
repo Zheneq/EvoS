@@ -5,6 +5,7 @@ using CentralServer.LobbyServer.Account;
 using CentralServer.LobbyServer.Session;
 using EvoS.DirectoryServer.Inventory;
 using EvoS.Framework.DataAccess;
+using EvoS.Framework.DataAccess.Daos;
 using EvoS.Framework.Network.NetworkMessages;
 using EvoS.Framework.Network.Static;
 using EvoS.Framework.Network.WebSocket;
@@ -29,6 +30,14 @@ public class AccountModuleTest : EvosTest
         var registry = new CapturingRegistry();
         module.Register(registry);
         return (module, conn, registry);
+    }
+
+    private CapturingRegistry MakeRegistry(AccountDao accounts, long accountId, out RecordingClientConnection conn)
+    {
+        conn = _lobby.Connect(accountId);
+        var registry = new CapturingRegistry();
+        _lobby.AccountModule(conn, accounts).Register(registry);
+        return registry;
     }
 
     private static PersistedAccountData MakeAccount(long accountId)
@@ -197,6 +206,35 @@ public class AccountModuleTest : EvosTest
         Assert.Single(conn.Sent);
         var response = Assert.IsType<SetDevTagResponse>(conn.Sent[0]);
         Assert.False(response.Success);
+    }
+
+    [Fact]
+    public void SetDevTag_DevAccount_Saved()
+    {
+        PersistedAccountData account = MakeAccount(TestIds.Next());
+        account.AccountComponent.SetIsDev(true);
+        var accounts = new ComponentSavesDao(account);
+
+        CapturingRegistry registry = MakeRegistry(accounts, account.AccountId, out RecordingClientConnection conn);
+        registry.Dispatch(new SetDevTagRequest { active = true, RequestId = 6 });
+
+        Assert.True(Assert.IsType<SetDevTagResponse>(Assert.Single(conn.Sent)).Success);
+        Assert.True(accounts.SavedAccountComponent.DisplayDevTag);
+    }
+
+    [Fact]
+    public void CustomKeyBinds_Saved()
+    {
+        PersistedAccountData account = MakeAccount(TestIds.Next());
+        var accounts = new ComponentSavesDao(account);
+
+        CapturingRegistry registry = MakeRegistry(accounts, account.AccountId, out _);
+        registry.Dispatch(new CustomKeyBindNotification
+        {
+            CustomKeyBinds = new Dictionary<int, KeyCodeData> { { 3, new KeyCodeData { m_primary = 42 } } }
+        });
+
+        Assert.Equal(42, accounts.SavedAccountComponent.KeyCodeMapping[3].m_primary);
     }
 
     // --- 6. LoadingScreenToggleRequest ---

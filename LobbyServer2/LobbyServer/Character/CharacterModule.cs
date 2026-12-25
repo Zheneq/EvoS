@@ -146,6 +146,7 @@ public class CharacterModule : ILobbyModule
             if (index != -1)
             {
                 account.AccountComponent.LastRemoteCharacters[index] = CharacterType.None;
+                _accounts.UpdateAccountComponent(account);
             }
 
             // without this client instantly resets character type back to what it was
