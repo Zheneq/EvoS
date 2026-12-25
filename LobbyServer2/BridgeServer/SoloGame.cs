@@ -122,8 +122,6 @@ public class SoloGame : Game
         SendGameAssignmentNotification(data.AccountId, reconnection);
     }
 
-    protected override void LogDodge(string dodgerHandle) { }
-
     public override void Terminate()
     {
         base.Terminate();

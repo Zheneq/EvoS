@@ -6,7 +6,6 @@ using System.Threading;
 using System.Threading.Tasks;
 using CentralServer.LobbyServer;
 using CentralServer.LobbyServer.Character;
-using CentralServer.LobbyServer.Friend;
 using CentralServer.LobbyServer.Gamemode;
 using CentralServer.LobbyServer.Matchmaking;
 using CentralServer.LobbyServer.Session;
@@ -23,7 +22,7 @@ using MoreLinq;
 
 namespace CentralServer.BridgeServer;
 
-public abstract class Game : IDraftHost, IFinalizationHost
+public abstract class Game : IDraftHost, IFinalizationHost, ICancellationHost
 {
     private static readonly ILog log = LogManager.GetLogger(typeof(Game));
     public static readonly object characterSelectionLock = new object();
@@ -35,8 +34,7 @@ public abstract class Game : IDraftHost, IFinalizationHost
     protected readonly AccountDao Accounts;
     protected readonly TimeProvider Time;
     private readonly IQueuePenaltyManager _penalties;
-    private readonly QueuePriorityCompensation _priorityCompensation;
-    private readonly IGameReports _reports;
+    private readonly MatchCancellation _cancellation;
 
     // finalizationPolicy: how this kind of game ends
     protected Game(
@@ -57,10 +55,11 @@ public abstract class Game : IDraftHost, IFinalizationHost
         Accounts = accounts;
         Time = time;
         _penalties = penalties;
-        _reports = reports;
-        _priorityCompensation = new QueuePriorityCompensation(this, priority, time);
+        QueuePriorityCompensation priorityCompensation = new(this, priority, time);
+        _cancellation = new MatchCancellation(
+            this, finalizationPolicy, sessions, penalties, priorityCompensation, reports);
         Finalizer = new MatchFinalizer(
-            this, finalizationPolicy, history, penalties, _priorityCompensation, reports, time);
+            this, finalizationPolicy, history, penalties, priorityCompensation, reports, time);
     }
 
     protected DateTime UtcNow => Time.GetUtcNow().UtcDateTime;
@@ -122,10 +121,7 @@ public abstract class Game : IDraftHost, IFinalizationHost
     
     public BridgeServerProtocol Server { private set; get; } // TODO check it is set when needed
 
-    public bool IsCancelled { private set; get; }
-
-    // Canceled together with IsCancelled being set
-    private readonly CancellationTokenSource _cancellation = new();
+    public bool IsCancelled => _cancellation.IsCancelled;
 
     public GameSubType GameSubType { protected set; get; } // can be null
 
@@ -139,8 +135,6 @@ public abstract class Game : IDraftHost, IFinalizationHost
     public string ProcessCode => GameInfo?.GameServerProcessCode;
     public GameStatus GameStatus => GameInfo?.GameStatus ?? GameStatus.None;
 
-    private bool DodgeReported;
-
     // Draft
     public DraftController Draft { get; private set; }
     public FreelancerResolutionPhaseSubType PhaseSubType => Draft?.PhaseSubType ?? FreelancerResolutionPhaseSubType.UNDEFINED;
@@ -153,7 +147,7 @@ public abstract class Game : IDraftHost, IFinalizationHost
     public bool SkipEloUpdate { get; protected set; }
 
     // Leaving the game is not held against anyone (MatchParameters.SkipQueuePenalties): no queue penalty
-    // (QueuePenaltyManager.IssueQueuePenalties), and no dodge reported to the admin log (LogDodge).
+    // (QueuePenaltyManager.IssueQueuePenalties), and no dodge reported to the admin log (MatchCancellation).
     public bool SkipQueuePenalties { get; protected set; }
 
     public void AssignServer(BridgeServerProtocol server)
@@ -553,134 +547,11 @@ public abstract class Game : IDraftHost, IFinalizationHost
         GetPlayerInfo(accountId).ReadyState = ReadyState.Unknown;
     }
 
-    protected bool CheckIfAllParticipantsAreConnected()
-    {
-        return CheckIfServerIsConnected() && CheckIfPlayersAreConnected();
-    }
+    // Cancels the match if the game server or a player is gone
+    protected bool CheckIfAllParticipantsAreConnected() => _cancellation.CheckParticipantsConnected();
 
-    private bool CheckIfServerIsConnected()
-    {
-        bool res = true;
-        if (Server is null)
-        {
-            log.Error($"Failed to find server reserved for game {GameInfo.Name}");
-            res = false;
-        }
-        else if (!Server.IsConnected)
-        {
-            log.Error($"Server {Server.URI} reserved for game {GameInfo.Name} has disconnected");
-            res = false;
-        }
-
-        if (!res)
-        {
-            CancelMatch();
-        }
-
-        return res;
-    }
-
-    private bool CheckIfPlayersAreConnected()
-    {
-        foreach (LobbyServerPlayerInfo playerInfo in TeamInfo.TeamPlayerInfo)
-        {
-            if (playerInfo.IsAIControlled || playerInfo.TeamId != Team.TeamA && playerInfo.TeamId != Team.TeamB)
-            {
-                continue;
-            }
-            IClientConnection playerConnection = Sessions.GetClientConnection(playerInfo.AccountId);
-            if (playerConnection == null || !playerConnection.IsConnected || playerConnection.CurrentGame != this)
-            {
-                log.Info($"Player {playerInfo.Handle}/{playerInfo.AccountId} who was to participate in game {GameInfo.Name} has disconnected");
-                CancelMatch(playerInfo.Handle, playerInfo.AccountId);
-                return false;
-            }
-        }
-
-        return true;
-    }
-
-    protected void CancelMatch(string dodgerHandle = null, long? dodgerAccountId = null)
-    {
-        // Once canceled, every player has left the game, so any later connectivity check would cancel it again,
-        // blaming whoever it happens to check first
-        lock (this)
-        {
-            if (IsCancelled)
-            {
-                return;
-            }
-            IsCancelled = true;
-        }
-
-        // Whatever waits on the match, e.g. a draft sub-phase, stops waiting.
-        // Asynchronously, so that it does not carry on on this thread before the match is cleaned up.
-        _ = _cancellation.CancelAsync();
-
-        foreach (IClientConnection client in GetClients())
-        {
-            if (dodgerHandle != null)
-            {
-                client.SendSystemMessage(LocalizationPayload.Create(
-                    "PlayerDisconnected", "Disconnect", LocalizationArg_Handle.Create(dodgerHandle)));
-            }
-            else
-            {
-                client.SendSystemMessage(LocalizationPayload.Create("FailedStartGameServer", "Frontend"));
-            }
-
-            if (client.LeaveGame(this))
-            {
-                // Players who have already left (and maybe joined another game) must not be unassigned again
-                client.Send(new GameAssignmentNotification 
-                {
-                    GameInfo = null,
-                    GameResult = GameResult.NoResult,
-                    Reconnection = false
-                });
-            }
-        }
-
-        if (dodgerHandle != null && !SkipQueuePenalties)
-        {
-            LogDodge(dodgerHandle);
-        }
-
-        // Fallback for callers that only know the handle; the dodger has usually already dropped
-        // their session by now, so an online lookup alone would come back null.
-        dodgerAccountId ??= dodgerHandle != null
-            ? Sessions.GetOnlinePlayerByHandleOrUsername(dodgerHandle)
-            : null;
-        if (dodgerAccountId.HasValue)
-        {
-            _penalties.IssueQueuePenalties(dodgerAccountId.Value, this);
-        }
-        _priorityCompensation.Grant(dodgerAccountId);
-
-        UpdateFriendStatuses();
-        Finalizer.EndCancelled();
-    }
-
-    protected virtual void LogDodge(string dodgerHandle)
-    {
-        if (DodgeReported)
-        {
-            return;
-        }
-
-        DodgeReported = true;
-        
-        string statusString = "unknown";
-        long? accountId = Sessions.GetOnlinePlayerByHandleOrUsername(dodgerHandle);
-        if (accountId.HasValue)
-        {
-            IClientConnection conn = Sessions.GetClientConnection(accountId.Value);
-            statusString = FriendManager.GetStatusString(conn);
-        }
-
-        _reports.ReportDodge($"Game {ProcessCode} was cancelled because of {dodgerHandle
-        } (status: {statusString})");
-    }
+    protected void CancelMatch(string dodgerHandle = null, long? dodgerAccountId = null) =>
+        _cancellation.Cancel(dodgerHandle, dodgerAccountId);
 
     public virtual void Terminate()
     {
@@ -1343,6 +1214,29 @@ public abstract class Game : IDraftHost, IFinalizationHost
 
         return InitializeDefaultCharacterInfo(characterType);
     }
+
+    bool ICancellationHost.IsServerConnected()
+    {
+        if (Server is null)
+        {
+            log.Error($"Failed to find server reserved for game {GameInfo.Name}");
+            return false;
+        }
+        if (!Server.IsConnected)
+        {
+            log.Error($"Server {Server.URI} reserved for game {GameInfo.Name} has disconnected");
+            return false;
+        }
+        return true;
+    }
+
+    bool ICancellationHost.IsPlaying(IClientConnection client) => client.CurrentGame == this;
+
+    bool ICancellationHost.TakeOut(IClientConnection client) => client.LeaveGame(this);
+
+    void ICancellationHost.UpdateFriendStatuses() => UpdateFriendStatuses();
+
+    void ICancellationHost.EndCancelled() => Finalizer.EndCancelled();
 
     string IFinalizationHost.ServerName => Server?.Name;
 

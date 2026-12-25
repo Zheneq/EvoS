@@ -90,11 +90,6 @@ public class QueuePenaltyIssueTest : EvosTest
 
         // Mirrors MatchParameters.SkipQueuePenalties, which PvpGame.StartGameAsync copies
         public void SetSkipQueuePenalties(bool skip) => SkipQueuePenalties = skip;
-
-        // The dodges reported, instead of the admin log on Discord
-        public List<string> LoggedDodges { get; } = [];
-
-        protected override void LogDodge(string dodgerHandle) => LoggedDodges.Add(dodgerHandle);
     }
 
     private static long[] MakeAccounts(int count)
@@ -297,7 +292,7 @@ public class QueuePenaltyIssueTest : EvosTest
 
         Assert.True(game.IsCancelled);
         Assert.Null(Penalties(game.Player(0).AccountId));
-        Assert.Empty(game.LoggedDodges);
+        Assert.Empty(game.Reports.Dodges);
     }
 
     [Fact]
@@ -308,7 +303,7 @@ public class QueuePenaltyIssueTest : EvosTest
 
         game.CancelBecauseOf(0);
 
-        Assert.Equal([game.Player(0).Handle], game.LoggedDodges);
+        Assert.Contains(game.Player(0).Handle, Assert.Single(game.Reports.Dodges));
     }
 
     // --- Leaving a running game ---

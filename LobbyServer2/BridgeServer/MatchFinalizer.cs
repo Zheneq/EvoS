@@ -123,7 +123,7 @@ public class MatchFinalizer(
         _ = FinalizeGame(summary, matchResultsSent);
     }
 
-    // The match is cancelled (Game.CancelMatch), which has told the players and blamed the dodger: there is no result to
+    // The match is cancelled (MatchCancellation), which has told the players and blamed the dodger: there is no result to
     // record
     public void EndCancelled()
     {

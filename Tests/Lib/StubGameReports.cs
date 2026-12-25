@@ -11,6 +11,9 @@ namespace Tests.Lib;
 public sealed class StubGameReports : IGameReports
 {
     private readonly ConcurrentQueue<bool> _sendStats = new();
+    private readonly ConcurrentQueue<string> _dodges = new();
+
+    public List<string> Dodges => [.. _dodges];
 
     // Called for what SendAsync returns; a completed task unless a test sets another, or throws
     public Func<Task> Result { get; set; } = () => Task.CompletedTask;
@@ -28,7 +31,5 @@ public sealed class StubGameReports : IGameReports
         return Result();
     }
 
-    public void ReportDodge(string message)
-    {
-    }
+    public void ReportDodge(string message) => _dodges.Enqueue(message);
 }
