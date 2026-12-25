@@ -42,19 +42,16 @@ public class QueuePenaltyManager(AccountDao accounts, IGroupRegistry groups, ICl
     public event Action<PardonReport> OnPardon = delegate { };
     public event Action<long> QueueBlockApplied = delegate { };
 
-    // ---- Static forwarders, for callers that are not converted yet: Game, AdminController ----
+    // ---- Static forwarders, for Game until it is converted ----
 
     public static void IssueQueuePenalties(long accountId, Game game) => Instance.IssueQueuePenaltiesCore(accountId, game);
 
     public static void OnGameEnded(Game game) => Instance.OnGameEndedCore(game);
 
-    public static bool ClearQueuePenalties(long accountId) => Instance.ClearQueuePenaltiesCore(accountId);
-
     // ---- Explicit IQueuePenaltyManager implementation of the forwarded methods ----
 
     void IQueuePenaltyManager.IssueQueuePenalties(long accountId, Game game) => IssueQueuePenaltiesCore(accountId, game);
     void IQueuePenaltyManager.OnGameEnded(Game game) => OnGameEndedCore(game);
-    bool IQueuePenaltyManager.ClearQueuePenalties(long accountId) => ClearQueuePenaltiesCore(accountId);
 
     private DateTime UtcNow => time.GetUtcNow().UtcDateTime;
 
@@ -202,7 +199,7 @@ public class QueuePenaltyManager(AccountDao accounts, IGroupRegistry groups, ICl
         }
     }
 
-    private bool ClearQueuePenaltiesCore(long accountId)
+    public bool ClearQueuePenalties(long accountId)
     {
         bool cleared = accounts.TryUpdate(
             accountId,

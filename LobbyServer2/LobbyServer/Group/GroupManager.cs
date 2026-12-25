@@ -55,21 +55,13 @@ namespace CentralServer.LobbyServer.Group
 
         // ---- Static forwarders (preserve all existing call sites unchanged) ----
 
-        public static List<long> GetGroupMembers(long groupId) => Instance.GetGroupMembersCore(groupId);
-
-
         public static GroupInfo GetPlayerGroup(long accountId) => Instance.GetPlayerGroupCore(accountId);
-
-
-        public static LobbyPlayerGroupInfo GetGroupInfo(long accountId) => Instance.GetGroupInfoCore(accountId);
 
         // ---- Explicit IGroupRegistry implementation ----
 
         object IGroupRegistry.Lock => _lock;
-        List<long> IGroupRegistry.GetGroupMembers(long groupId) => GetGroupMembersCore(groupId);
         GroupInfo IGroupRegistry.GetPlayerGroup(long accountId) => GetPlayerGroupCore(accountId);
         bool IGroupRegistry.KickMember(long groupId, long accountId) => KickMemberCore(groupId, accountId);
-        LobbyPlayerGroupInfo IGroupRegistry.GetGroupInfo(long accountId) => GetGroupInfoCore(accountId);
 
         // ---- Queue selection and ready state (instance only, nothing calls them statically) ----
 
@@ -155,7 +147,7 @@ namespace CentralServer.LobbyServer.Group
             return ActiveGroups.GetValueOrDefault(groupId);
         }
 
-        private List<long> GetGroupMembersCore(long groupId)
+        public List<long> GetGroupMembers(long groupId)
         {
             GroupInfo groupInfo = GetGroup(groupId);
             return groupInfo is null ? new List<long>() : groupInfo.Members.ToList();
@@ -532,7 +524,7 @@ namespace CentralServer.LobbyServer.Group
             };
         }
 
-        private LobbyPlayerGroupInfo GetGroupInfoCore(long accountId)
+        public LobbyPlayerGroupInfo GetGroupInfo(long accountId)
         {
             GroupInfo groupInfo = null;
             // A player in no group is offline (or about to get a group from the fallback in GetPlayerGroup)

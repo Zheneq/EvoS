@@ -1,4 +1,3 @@
-using System.Net;
 using CentralServer.BridgeServer;
 using CentralServer.LobbyServer.Gamemode;
 using CentralServer.LobbyServer.Group;
@@ -564,7 +563,7 @@ public class GroupModuleTest : EvosTest
         return registry;
     }
 
-    // Online in the global session manager, where InviteRules looks invitees up; returns the handle that finds them
+    // Online, with a login that the handle returned finds them by
     private string LogInInvitee(long accountId)
     {
         DB.Get().LoginDao.Save(new LoginDao.LoginEntry
@@ -574,11 +573,7 @@ public class GroupModuleTest : EvosTest
             Salt = "",
             Hash = "",
         });
-        LobbySessionInfo session = _lobby.Sessions.CreateSession(accountId, null, IPAddress.Loopback, hasLiveGame: false);
-        _lobby.Sessions.OnPlayerConnect(_lobby.Connect(accountId), new RegisterGameClientRequest
-        {
-            SessionInfo = new LobbySessionInfo { AccountId = accountId, SessionToken = session.SessionToken }
-        });
+        _sessions.Setup(sessions => sessions.GetClientConnection(accountId)).Returns(_lobby.Connect(accountId));
         return $"player{accountId}#{accountId}";
     }
 

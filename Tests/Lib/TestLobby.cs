@@ -169,7 +169,7 @@ public sealed class TestLobby
     }
 
     public LobbyServerProtocol Protocol() =>
-        new(Sessions, Groups, Games, CustomGames, Matchmaking, Penalties, Notifier, Availability, SubTypes, TrustWar, Chat, Friends, CrashReports, AdminMessages, Accounts);
+        new(Sessions, Groups, Games, Servers, CustomGames, Matchmaking, Penalties, Notifier, Availability, SubTypes, TrustWar, Chat, Friends, CrashReports, AdminMessages, Accounts);
 
     /// <summary>
     /// A protocol over a test's own registries, with custom games, blocks and accounts (empty) that only it sees.
@@ -189,6 +189,7 @@ public sealed class TestLobby
             sessions,
             groups,
             Mock.Of<IGameRegistry>(),
+            Mock.Of<IServerPool>(),
             customGames ?? new CustomGameManager(Mock.Of<IGameRegistry>()),
             matchmaking ?? Mock.Of<IMatchmakingManager>(),
             Mock.Of<IQueuePenaltyManager>(),

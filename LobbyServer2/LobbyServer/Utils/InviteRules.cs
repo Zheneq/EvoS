@@ -46,6 +46,7 @@ public static class InviteRules
     // If the invitee blocked the inviter, the inviter must be told that the invite was sent (shadow ban).
     // Blocks are checked before the online status so that a blocked player can't tell if the other one is online.
     public static LocalizationPayload CheckInvitee(
+        ISessionRegistry sessions,
         PersistedAccountData inviter,
         PersistedAccountData invitee,
         string inviteeHandle,
@@ -69,7 +70,7 @@ public static class InviteRules
             return null;
         }
 
-        inviteeConnection = SessionManager.GetClientConnection(invitee.AccountId);
+        inviteeConnection = sessions.GetClientConnection(invitee.AccountId);
         if (inviteeConnection is null) // offline
         {
             log.Info($"{inviter.Handle} attempted to invite {inviteeHandle} who is offline to {target}");

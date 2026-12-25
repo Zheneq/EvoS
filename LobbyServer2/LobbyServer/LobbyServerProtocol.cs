@@ -55,6 +55,7 @@ namespace CentralServer.LobbyServer
         private readonly ISessionRegistry _sessionRegistry;
         private readonly IGroupRegistry _groupRegistry;
         private readonly IGameRegistry _gameRegistry;
+        private readonly IServerPool _servers;
         private readonly CustomGameManager _customGames;
         private readonly IMatchmakingManager _matchmakingManager;
         private readonly IClientNotifier _notifier;
@@ -104,7 +105,7 @@ namespace CentralServer.LobbyServer
 
             if (Proxy is not null && ProxyPatcher.Mapping.TryGetValue(message.GetType(), out var patcher))
             {
-                message = patcher(message, Proxy);
+                message = patcher(message, Proxy, _servers);
             }
 
             if (ProtocolPatcher.Mapping.TryGetValue(message.GetType(), out var protocolPatcher))
@@ -195,6 +196,7 @@ namespace CentralServer.LobbyServer
             ISessionRegistry sessionRegistry,
             IGroupRegistry groupRegistry,
             IGameRegistry gameRegistry,
+            IServerPool servers,
             CustomGameManager customGames,
             IMatchmakingManager matchmakingManager,
             IQueuePenaltyManager queuePenalties,
@@ -211,6 +213,7 @@ namespace CentralServer.LobbyServer
             _sessionRegistry = sessionRegistry;
             _groupRegistry = groupRegistry;
             _gameRegistry = gameRegistry;
+            _servers = servers;
             _customGames = customGames;
             _matchmakingManager = matchmakingManager;
             _notifier = notifier;

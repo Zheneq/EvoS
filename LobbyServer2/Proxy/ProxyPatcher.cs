@@ -11,14 +11,17 @@ public class ProxyPatcher
 {
     private static readonly ILog log = LogManager.GetLogger(typeof(ProxyPatcher));
 
-    public static Dictionary<Type, Func<WebSocketMessage, ProxyConfiguration.Proxy, WebSocketMessage>> Mapping = new()
+    public static Dictionary<Type, Func<WebSocketMessage, ProxyConfiguration.Proxy, IServerPool, WebSocketMessage>> Mapping = new()
     {
         { typeof(GameInfoNotification), PatchGameInfoNotification },
         { typeof(GameAssignmentNotification), PatchGameAssignmentNotification },
         { typeof(PreviousGameInfoResponse), PatchPreviousGameInfoResponse },
     };
 
-    public static WebSocketMessage PatchGameInfoNotification(WebSocketMessage message, ProxyConfiguration.Proxy proxy)
+    public static WebSocketMessage PatchGameInfoNotification(
+        WebSocketMessage message,
+        ProxyConfiguration.Proxy proxy,
+        IServerPool servers)
     {
         if (message is not GameInfoNotification notify)
         {
@@ -32,7 +35,7 @@ public class ProxyPatcher
         }
 
         var gameServerAddress = notify.GameInfo.GameServerAddress;
-        var addressOverride = GetProxyAddressOverride(gameServerAddress, proxy);
+        var addressOverride = GetProxyAddressOverride(gameServerAddress, proxy, servers);
 
         if (addressOverride is null)
         {
@@ -49,7 +52,8 @@ public class ProxyPatcher
 
     public static WebSocketMessage PatchGameAssignmentNotification(
         WebSocketMessage message,
-        ProxyConfiguration.Proxy proxy)
+        ProxyConfiguration.Proxy proxy,
+        IServerPool servers)
     {
         if (message is not GameAssignmentNotification notify)
         {
@@ -63,7 +67,7 @@ public class ProxyPatcher
         }
 
         var gameServerAddress = notify.GameInfo.GameServerAddress;
-        var addressOverride = GetProxyAddressOverride(gameServerAddress, proxy);
+        var addressOverride = GetProxyAddressOverride(gameServerAddress, proxy, servers);
 
         if (addressOverride is null)
         {
@@ -80,7 +84,8 @@ public class ProxyPatcher
 
     public static WebSocketMessage PatchPreviousGameInfoResponse(
         WebSocketMessage message,
-        ProxyConfiguration.Proxy proxy)
+        ProxyConfiguration.Proxy proxy,
+        IServerPool servers)
     {
         if (message is not PreviousGameInfoResponse notify)
         {
@@ -94,7 +99,7 @@ public class ProxyPatcher
         }
 
         var gameServerAddress = notify.PreviousGameInfo.GameServerAddress;
-        var addressOverride = GetProxyAddressOverride(gameServerAddress, proxy);
+        var addressOverride = GetProxyAddressOverride(gameServerAddress, proxy, servers);
 
         if (addressOverride is null)
         {
@@ -109,7 +114,10 @@ public class ProxyPatcher
         return newNotify;
     }
 
-    private static string GetProxyAddressOverride(string originalAddress, ProxyConfiguration.Proxy proxy)
+    private static string GetProxyAddressOverride(
+        string originalAddress,
+        ProxyConfiguration.Proxy proxy,
+        IServerPool servers)
     {
         if (originalAddress is null)
         {
@@ -119,7 +127,7 @@ public class ProxyPatcher
         proxy.AddressMapping.TryGetValue(originalAddress, out var addressOverride);
         if (addressOverride is null)
         {
-            var server = ServerManager.FindServerByAddress(originalAddress);
+            var server = servers.FindServerByAddress(originalAddress);
             if (server is not null)
             {
                 var serverName = server.Name;

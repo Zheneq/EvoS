@@ -93,7 +93,7 @@ namespace CentralServer.LobbyServer.Session
         // Called before each scrape, see LobbyMetrics
         internal void CollectMetrics()
         {
-            LobbySize.Set(GetOnlinePlayersCore().Count());
+            LobbySize.Set(GetOnlinePlayers().Count());
 
             Dictionary<string, int> branches = SessionInfos
                 .Values
@@ -141,12 +141,6 @@ namespace CentralServer.LobbyServer.Session
         public static long? GetOnlinePlayerByHandleOrUsername(string handleOrUsername)
             => Instance.GetOnlinePlayerByHandleOrUsernameCore(handleOrUsername);
 
-        public static HashSet<long> GetOnlinePlayers()
-            => new HashSet<long>(Instance.GetOnlinePlayersCore());
-
-        public static void Broadcast(WebSocketMessage message)
-            => Instance.BroadcastCore(message);
-
         // -----------------------------------------------------------------------
         // ISessionRegistry explicit implementation
         // -----------------------------------------------------------------------
@@ -156,9 +150,6 @@ namespace CentralServer.LobbyServer.Session
 
         LobbySessionInfo? ISessionRegistry.GetSessionInfo(long accountId)
             => GetSessionInfoCore(accountId);
-
-        IEnumerable<long> ISessionRegistry.GetOnlinePlayers()
-            => GetOnlinePlayersCore();
 
         long? ISessionRegistry.GetOnlinePlayerByHandleOrUsername(string handleOrUsername)
             => GetOnlinePlayerByHandleOrUsernameCore(handleOrUsername);
@@ -171,9 +162,6 @@ namespace CentralServer.LobbyServer.Session
 
         void ISessionRegistry.OnPlayerDisconnect(IClientConnection client)
             => OnPlayerDisconnectCore(client);
-
-        void ISessionRegistry.Broadcast(WebSocketMessage message)
-            => BroadcastCore(message);
 
         // -----------------------------------------------------------------------
         // Private core methods — contain the original logic
@@ -290,7 +278,7 @@ namespace CentralServer.LobbyServer.Session
                 || si.session?.UserName == handleOrUsername)?.session?.AccountId;
         }
 
-        private IEnumerable<long> GetOnlinePlayersCore()
+        public IEnumerable<long> GetOnlinePlayers()
         {
             return SessionInfos.Keys;
         }
@@ -415,7 +403,7 @@ namespace CentralServer.LobbyServer.Session
             return num;
         }
 
-        private void BroadcastCore(WebSocketMessage message)
+        public void Broadcast(WebSocketMessage message)
         {
             SessionInfos.Values.FirstOrDefault()?.conn?.Broadcast(message);
         }

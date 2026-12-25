@@ -115,7 +115,7 @@ public class InviteRulesTest : EvosTest
         PersistedAccountData invitee = MakeAccount(inviteeAccountId);
 
         LocalizationPayload failure = InviteRules.CheckInvitee(
-            inviter, invitee, invitee.Handle, Target, out bool shadowBanned, out IClientConnection connection);
+            new FakeSessionRegistry(), inviter, invitee, invitee.Handle, Target, out bool shadowBanned, out IClientConnection connection);
 
         AssertLocalization(failure, "YouAreBlocking", "Invite");
         Assert.False(shadowBanned);
@@ -130,7 +130,7 @@ public class InviteRulesTest : EvosTest
         PersistedAccountData invitee = MakeAccount(TestIds.Next(), inviterAccountId);
 
         LocalizationPayload failure = InviteRules.CheckInvitee(
-            inviter, invitee, invitee.Handle, Target, out bool shadowBanned, out IClientConnection connection);
+            new FakeSessionRegistry(), inviter, invitee, invitee.Handle, Target, out bool shadowBanned, out IClientConnection connection);
 
         Assert.Null(failure);
         Assert.True(shadowBanned);
@@ -144,10 +144,26 @@ public class InviteRulesTest : EvosTest
         PersistedAccountData invitee = MakeAccount(TestIds.Next());
 
         LocalizationPayload failure = InviteRules.CheckInvitee(
-            inviter, invitee, invitee.Handle, Target, out bool shadowBanned, out IClientConnection connection);
+            new FakeSessionRegistry(), inviter, invitee, invitee.Handle, Target, out bool shadowBanned, out IClientConnection connection);
 
         AssertLocalization(failure, "PlayerNotFound", "Invite");
         Assert.False(shadowBanned);
         Assert.Null(connection);
+    }
+
+    [Fact]
+    public void CheckInvitee_InviteeOnline_GivesTheirConnection()
+    {
+        PersistedAccountData inviter = MakeAccount(TestIds.Next());
+        PersistedAccountData invitee = MakeAccount(TestIds.Next());
+        FakeSessionRegistry sessions = new();
+        RecordingClientConnection online = sessions.StartSession(invitee.AccountId);
+
+        LocalizationPayload failure = InviteRules.CheckInvitee(
+            sessions, inviter, invitee, invitee.Handle, Target, out bool shadowBanned, out IClientConnection connection);
+
+        Assert.Null(failure);
+        Assert.False(shadowBanned);
+        Assert.Same(online, connection);
     }
 }

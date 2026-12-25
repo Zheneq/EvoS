@@ -96,25 +96,8 @@ namespace CentralServer.LobbyServer.Matchmaking
                 TimeProvider.System);
         }
 
-        // --- Static forwarders, for callers that are not converted yet: DiscordBotWrapper, AdminController ---
-
-        public static bool Enabled
-        {
-            get => Instance._enabled;
-            set
-            {
-                if (Instance._enabled != value)
-                {
-                    log.Info($"Matchmaking queue is {(value ? "enabled" : "disabled")}");
-                }
-                Instance._enabled = value;
-            }
-        }
-
-        // --- Explicit implementations of the forwarded members ---
-
         MatchmakingQueue IMatchmakingManager.GetQueue(GameType gameType) => GetQueueCore(gameType);
-        bool IMatchmakingManager.Enabled
+        public bool Enabled
         {
             get => _enabled;
             set
@@ -126,7 +109,6 @@ namespace CentralServer.LobbyServer.Matchmaking
                 _enabled = value;
             }
         }
-        bool IQueueHost.Enabled => _enabled;
         bool IQueueHost.IsBlockedFromMatch(long accountId, GameType gameType) => IsBlockedFromMatch(accountId, gameType);
 
         // Blocked from games, or a queue block for the game type; tells no one

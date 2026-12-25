@@ -191,7 +191,13 @@ public class GroupModule : ILobbyModule
         }
 
         failure = InviteRules.CheckInvitee(
-            account, friendAccount, request.FriendHandle, InviteTarget, out bool shadowBanned, out IClientConnection friend);
+            _sessionRegistry,
+            account,
+            friendAccount,
+            request.FriendHandle,
+            InviteTarget,
+            out bool shadowBanned,
+            out IClientConnection friend);
         if (shadowBanned)
         {
             response.Success = true;

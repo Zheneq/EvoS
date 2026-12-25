@@ -186,9 +186,7 @@ namespace CentralServer.LobbyServer.Utils
                         {
                             players = $"[{string.Join(
                                 ", ",
-                                GroupManager
-                                    .GetGroupMembers(group.GroupID)
-                                    .Select(GetHandle)
+                                group.Members.Select(member => GetHandle(member.AccountId))
                             )}]";
                         }
                         

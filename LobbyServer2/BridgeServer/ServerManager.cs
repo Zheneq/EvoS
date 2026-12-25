@@ -22,12 +22,10 @@ namespace CentralServer.BridgeServer
         // --- Static forwarders (keep existing call sites compiling) ---
 
         public static BridgeServerProtocol GetServer(bool custom = false) => Instance.GetServerCore(custom);
-        public static BridgeServerProtocol FindServerByAddress(string address) => Instance.FindServerByAddressCore(address);
 
         // --- IServerPool explicit implementation ---
 
         BridgeServerProtocol IServerPool.GetServer(bool custom) => GetServerCore(custom);
-        BridgeServerProtocol IServerPool.FindServerByAddress(string address) => FindServerByAddressCore(address);
 
         // --- Core instance methods ---
 
@@ -145,7 +143,7 @@ namespace CentralServer.BridgeServer
             return _serverPool.Values.ToList();
         }
 
-        private BridgeServerProtocol FindServerByAddressCore(string address)
+        public BridgeServerProtocol FindServerByAddress(string address)
         {
             return _serverPool.Values.FirstOrDefault(server => address.Equals(server.URI));
         }
