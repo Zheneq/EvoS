@@ -8,6 +8,7 @@ using CentralServer.LobbyServer.Admin;
 using CentralServer.LobbyServer.Chat;
 using CentralServer.LobbyServer.CustomGames;
 using CentralServer.LobbyServer.Event;
+using CentralServer.LobbyServer.Friend;
 using CentralServer.LobbyServer.Gamemode;
 using CentralServer.LobbyServer.Group;
 using CentralServer.LobbyServer.Matchmaking;
@@ -41,6 +42,7 @@ public static class LobbyServices
         services.AddSingleton<CustomGameManager>();
         services.AddSingleton<IMatchmakingManager, MatchmakingManager>();
         services.AddSingleton<IClientNotifier, SessionManagerClientNotifier>();
+        services.AddSingleton<FriendManager>();
         services.AddSingleton<TrustWarManager>();
         services.AddSingleton<StatsApi>();
         services.AddSingleton<IGameReports, GameReports>();
@@ -105,6 +107,7 @@ public static class LobbyServices
     public static IServiceCollection AddLobbyBackgroundServices(this IServiceCollection services)
     {
         services.AddHostedService<GroupRequestExpiryService>();
+        services.AddHostedService<FriendListRefreshService>();
         services.AddHostedService<MatchmakingService>();
         services.AddHostedService<ServerStatisticsService>();
         services.AddHostedService<WebhookDeliveryService>();

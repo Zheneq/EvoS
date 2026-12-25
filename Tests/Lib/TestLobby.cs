@@ -67,6 +67,11 @@ public sealed class TestLobby
 
     public TrustWarManager TrustWar { get; }
 
+    /// <summary>
+    /// Friendships are in <see cref="Accounts"/>; the updates waiting to be sent are of this lobby only.
+    /// </summary>
+    public FriendManager Friends { get; }
+
     /// <summary>The chat and its bots, of this lobby only.</summary>
     public ChatManager Chat { get; }
 
@@ -78,6 +83,7 @@ public sealed class TestLobby
         Availability = new GameTypeAvailabilityManager(ClientNotifier.Ambient, SubTypes);
         CustomGames = new CustomGameManager(Games);
         TrustWar = new TrustWarManager(Accounts, DB.Get().MiscDao, Sessions, Notifier);
+        Friends = new FriendManager(Accounts, Sessions, Notifier);
         Chat = new ChatManager(Sessions, Groups, Notifier, Accounts, DB.Get().ChatHistoryDao, TimeProvider.System);
     }
 
@@ -117,7 +123,7 @@ public sealed class TestLobby
         return conn;
     }
 
-    public LoginModule LoginModule(IClientConnection conn) => new(conn, Sessions, Groups, Availability, TrustWar);
+    public LoginModule LoginModule(IClientConnection conn) => new(conn, Sessions, Groups, Availability, TrustWar, Friends);
     public ChatModule ChatModule(IClientConnection conn) => new(conn, Chat);
     /// <summary>Over the global DB's accounts unless the test passes its own.</summary>
     public StoreModule StoreModule(IClientConnection conn, AccountDao? accounts = null) => new(conn, accounts ?? Accounts);
@@ -125,7 +131,7 @@ public sealed class TestLobby
     /// <summary>Over the global DB's accounts unless the test passes its own.</summary>
     public AccountModule AccountModule(IClientConnection conn, AccountDao? accounts = null) => new(conn, accounts ?? Accounts);
     public GroupModule GroupModule(IClientConnection conn) => new(conn, Sessions, Groups, Games, Availability);
-    public FriendModule FriendModule(IClientConnection conn) => new(conn);
+    public FriendModule FriendModule(IClientConnection conn) => new(conn, Friends, Sessions, Accounts);
     public MatchmakingModule MatchmakingModule(IClientConnection conn) => new(conn, Sessions, Groups, Matchmaking, Penalties, Availability);
     /// <summary>Over the lobby's group registry unless the test passes another.</summary>
     public CustomGameModule CustomGameModule(IClientConnection conn, IGroupRegistry? groups = null) =>
@@ -157,7 +163,7 @@ public sealed class TestLobby
     }
 
     public LobbyServerProtocol Protocol() =>
-        new(Sessions, Groups, Games, CustomGames, Matchmaking, Penalties, Notifier, Availability, SubTypes, TrustWar, Chat, Accounts);
+        new(Sessions, Groups, Games, CustomGames, Matchmaking, Penalties, Notifier, Availability, SubTypes, TrustWar, Chat, Friends, Accounts);
 
     /// <summary>
     /// A protocol over a test's own registries, with custom games, blocks and accounts (empty) that only it sees.
@@ -185,6 +191,7 @@ public sealed class TestLobby
             subTypes,
             new TrustWarManager(db.AccountDao, db.MiscDao, sessions, notifier),
             new ChatManager(sessions, groups, notifier, db.AccountDao, db.ChatHistoryDao, TimeProvider.System),
+            new FriendManager(db.AccountDao, sessions, notifier),
             db.AccountDao);
     }
 }

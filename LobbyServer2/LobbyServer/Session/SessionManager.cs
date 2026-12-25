@@ -273,6 +273,11 @@ namespace CentralServer.LobbyServer.Session
             return sessionInfo?.session;
         }
 
+        public bool IsVanilla(long accountId)
+        {
+            return GetSessionInfoCore(accountId)?.ProtocolVersion == ProtocolVersion.VANILLA;
+        }
+
         public long? GetOnlinePlayerByHandle(string handle)
         {
             return SessionInfos.Values.FirstOrDefault(si => si.session?.Handle == handle)?.session?.AccountId;

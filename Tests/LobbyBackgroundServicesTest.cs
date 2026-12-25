@@ -1,6 +1,7 @@
 using CentralServer;
 using CentralServer.ApiServer;
 using CentralServer.LobbyServer.Chat;
+using CentralServer.LobbyServer.Friend;
 using CentralServer.LobbyServer.Group;
 using CentralServer.LobbyServer.Matchmaking;
 using EvoS.Framework.DataAccess;
@@ -29,6 +30,34 @@ public class LobbyBackgroundServicesTest(ITestOutputHelper output) : EvosTest(ou
         await new MatchmakingService(matchmaking.Object, _time).RunOnceAsync();
 
         matchmaking.Verify(manager => manager.Update(), Times.Once);
+    }
+
+    [Fact]
+    public async Task FriendListRefreshService_TellsOnlineFriendsOnce()
+    {
+        AccountDao accounts = DB.CreateInMemory().AccountDao;
+        FakeSessionRegistry sessions = new();
+        RecordingClientNotifier notifier = new();
+        long[] players = TestIds.Next(3);
+        foreach (long accountId in players)
+        {
+            PersistedAccountData account = TestAccountHelper.MakeAccount(accountId, $"friend{accountId}", 1500, 0, "elo");
+            account.SocialComponent = new SocialComponent();
+            accounts.CreateAccount(account);
+        }
+        FriendManager friends = new(accounts, sessions, notifier);
+        friends.AddFriend(players[0], players[1]);
+        friends.AddFriend(players[0], players[2]);
+        sessions.StartSession(players[0]);
+        sessions.StartSession(players[1]);
+        notifier.ClearRecorded();
+        FriendListRefreshService service = new(friends, sessions, notifier, _time);
+
+        friends.MarkForUpdate(players[0]);
+        await service.RunOnceAsync();
+        await service.RunOnceAsync();
+
+        Assert.Equal([players[1]], notifier.FriendListRefreshes);
     }
 
     [Fact]

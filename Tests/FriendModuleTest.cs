@@ -17,7 +17,7 @@ namespace Tests;
 /// <summary>
 /// Tests for <see cref="FriendModule"/> handlers.
 /// Joined to [Collection("ClientNotifierSeam")] because <see cref="FriendManager"/> triggers
-/// friend-list updates via the global <see cref="IClientNotifier"/>; serializing them avoids cross-talk.
+/// friend-list updates via the lobby's <see cref="IClientNotifier"/>, the global one; serializing them avoids cross-talk.
 /// </summary>
 [Collection("ClientNotifierSeam")]
 public class FriendModuleTest : EvosTest

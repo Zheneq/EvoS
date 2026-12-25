@@ -167,11 +167,6 @@ namespace CentralServer.LobbyServer.Utils
             return proxy;
         }
 
-        public static bool IsVanilla(long accountId)
-        {
-            return SessionManager.GetSessionInfo(accountId)?.ProtocolVersion == ProtocolVersion.VANILLA;
-        }
-
         public static string FormatMatchmakingGroups(
             IEnumerable<Matchmaker.MatchmakingGroup> queuedGroups,
             bool listHandles,

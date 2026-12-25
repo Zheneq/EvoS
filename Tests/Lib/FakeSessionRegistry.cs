@@ -76,6 +76,11 @@ public class FakeSessionRegistry : ISessionRegistry
             }
             : null;
 
+    /// <summary>The players <see cref="IsVanilla"/> is true for.</summary>
+    public HashSet<long> VanillaPlayers { get; } = [];
+
+    public bool IsVanilla(long accountId) => VanillaPlayers.Contains(accountId);
+
     public long? GetOnlinePlayerByHandle(string handle) => throw new NotSupportedException();
 
     // By the connection's handle and user name, where the session manager reads the session's

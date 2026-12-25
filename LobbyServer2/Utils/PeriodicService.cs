@@ -8,8 +8,7 @@ namespace CentralServer.Utils;
 
 /// <summary>
 /// Background work the host runs once when it starts and then once per period, until it stops. A run that throws is
-/// logged and the next one happens on time, as with <see cref="PeriodicRunner"/> (which <c>FriendsTask</c> still
-/// uses). Registered by <see cref="LobbyServices.AddLobbyBackgroundServices"/>.
+/// logged and the next one happens on time. Registered by <see cref="LobbyServices.AddLobbyBackgroundServices"/>.
 /// </summary>
 /// <param name="logRuns">Whether to log each run at debug level: not for one that runs every second</param>
 public abstract class PeriodicService(TimeSpan period, TimeProvider time, bool logRuns = true) : BackgroundService

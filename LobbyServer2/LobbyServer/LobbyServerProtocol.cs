@@ -58,6 +58,7 @@ namespace CentralServer.LobbyServer
         private readonly CustomGameManager _customGames;
         private readonly IMatchmakingManager _matchmakingManager;
         private readonly IClientNotifier _notifier;
+        private readonly FriendManager _friends;
         private readonly MatchmakingModule _matchmaking;
         private readonly GameLifecycleModule _gameLifecycle;
 
@@ -202,6 +203,7 @@ namespace CentralServer.LobbyServer
             SubTypeCatalog subTypes,
             TrustWarManager trustWar,
             ChatManager chat,
+            FriendManager friends,
             AccountDao accounts)
         {
             _sessionRegistry = sessionRegistry;
@@ -210,6 +212,7 @@ namespace CentralServer.LobbyServer
             _customGames = customGames;
             _matchmakingManager = matchmakingManager;
             _notifier = notifier;
+            _friends = friends;
             _matchmaking = new MatchmakingModule(this, _sessionRegistry, _groupRegistry, _matchmakingManager, queuePenalties, availability);
             CustomGameModule customGameModule = new CustomGameModule(
                 this,
@@ -223,13 +226,13 @@ namespace CentralServer.LobbyServer
             _gameLifecycle = new GameLifecycleModule(this, _gameRegistry, _customGames, customGameModule, availability);
 
             ILobbyModule[] modules = [
-                new LoginModule(this, _sessionRegistry, _groupRegistry, availability, trustWar),
+                new LoginModule(this, _sessionRegistry, _groupRegistry, availability, trustWar, _friends),
                 new ChatModule(this, chat),
                 new StoreModule(this, accounts),
                 new TelemetryModule(this, _sessionRegistry),
                 new AccountModule(this, accounts),
                 new GroupModule(this, _sessionRegistry, _groupRegistry, _gameRegistry, availability),
-                new FriendModule(this),
+                new FriendModule(this, _friends, _sessionRegistry, accounts),
                 _matchmaking,
                 _gameLifecycle,
                 customGameModule,
@@ -265,12 +268,12 @@ namespace CentralServer.LobbyServer
 
         public void BroadcastRefreshFriendList()
         {
-            FriendManager.MarkForUpdate(AccountId);
+            _friends.MarkForUpdate(AccountId);
         }
 
         public void RefreshFriendList()
         {
-            Send(FriendManager.GetFriendStatusNotification(AccountId));
+            Send(_friends.GetFriendStatusNotification(AccountId));
         }
 
         public void BroadcastRefreshGroup(bool resetReadyState = false)

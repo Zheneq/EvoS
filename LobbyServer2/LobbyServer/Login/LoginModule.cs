@@ -37,6 +37,7 @@ public class LoginModule : ILobbyModule
     private readonly IGroupRegistry _groupRegistry;
     private readonly GameTypeAvailabilityManager _availability;
     private readonly TrustWarManager _trustWar;
+    private readonly FriendManager _friends;
     
     public const string LoginFailed = "Login failed";
 
@@ -45,13 +46,15 @@ public class LoginModule : ILobbyModule
         ISessionRegistry sessionRegistry,
         IGroupRegistry groupRegistry,
         GameTypeAvailabilityManager availability,
-        TrustWarManager trustWar)
+        TrustWarManager trustWar,
+        FriendManager friends)
     {
         _conn = conn;
         _sessionRegistry = sessionRegistry;
         _groupRegistry = groupRegistry;
         _availability = availability;
         _trustWar = trustWar;
+        _friends = friends;
     }
 
     public void Register(IHandlerRegistry registry)
@@ -155,7 +158,7 @@ public class LoginModule : ILobbyModule
             CommerceURL = "http://127.0.0.1/AtlasCommerce",
             EnvironmentType = EnvironmentType.External,
             FactionCompetitionStatus = factionCompetitionNotification,
-            FriendStatus = FriendManager.GetFriendStatusNotification(_conn.AccountId),
+            FriendStatus = _friends.GetFriendStatusNotification(_conn.AccountId),
             GroupInfo = _groupRegistry.GetGroupInfo(_conn.AccountId),
             SeasonChapterQuests = QuestManager.GetSeasonQuestDataNotification(),
             ServerQueueConfiguration = _availability.GetQueueStatus(_conn.AccountId),

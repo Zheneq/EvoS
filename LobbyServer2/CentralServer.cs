@@ -1,6 +1,5 @@
 ﻿using System;
 using System.Net.WebSockets;
-using System.Threading;
 using System.Threading.Tasks;
 using CentralServer.ApiServer;
 using CentralServer.BridgeServer;
@@ -9,7 +8,6 @@ using CentralServer.LobbyServer.Admin;
 using CentralServer.LobbyServer.Chat;
 using CentralServer.LobbyServer.CustomGames;
 using CentralServer.LobbyServer.Discord;
-using CentralServer.LobbyServer.Friend;
 using CentralServer.LobbyServer.Group;
 using CentralServer.LobbyServer.Matchmaking;
 using CentralServer.LobbyServer.Session;
@@ -79,9 +77,6 @@ namespace CentralServer
                 _app.Services.GetRequiredService<GameServerKeyManager>(),
                 _app.Services.GetRequiredService<ChatManager>());
             AdminManager.Get().Start(_app.Services.GetRequiredService<AccountPenaltyExpiry>());
-
-            FriendsTask friendsTask = new FriendsTask(CancellationToken.None);
-            _ = Task.Run(friendsTask.Run, CancellationToken.None);
 
             _appRunTask = _app.RunAsync($"http://0.0.0.0:{port}");
             log.Info($"Started lobby server on port {port}");

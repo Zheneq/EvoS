@@ -3,6 +3,7 @@ using EvoS.Framework;
 using CentralServer.LobbyServer.Utils;
 using EvoS.Framework.Constants.Enums;
 using EvoS.Framework.DataAccess;
+using EvoS.Framework.DataAccess.Daos;
 using EvoS.Framework.Network.NetworkMessages;
 using EvoS.Framework.Network.Static;
 using log4net;
@@ -13,10 +14,20 @@ public class FriendModule : ILobbyModule
 {
     private static readonly ILog log = LogManager.GetLogger(typeof(FriendModule));
     private readonly IClientConnection _conn;
+    private readonly FriendManager _friends;
+    private readonly ISessionRegistry _sessionRegistry;
+    private readonly AccountDao _accounts;
 
-    public FriendModule(IClientConnection conn)
+    public FriendModule(
+        IClientConnection conn,
+        FriendManager friends,
+        ISessionRegistry sessionRegistry,
+        AccountDao accounts)
     {
         _conn = conn;
+        _friends = friends;
+        _sessionRegistry = sessionRegistry;
+        _accounts = accounts;
     }
 
     public void Register(IHandlerRegistry registry)
@@ -28,7 +39,7 @@ public class FriendModule : ILobbyModule
     private void HandlePlayerUpdateStatusRequest(PlayerUpdateStatusRequest request)
     {
         log.Info($"{_conn.UserName} is now {request.StatusString}");
-        PlayerUpdateStatusResponse response = FriendManager.OnPlayerUpdateStatusRequest(_conn, request);
+        PlayerUpdateStatusResponse response = _friends.OnPlayerUpdateStatusRequest(_conn, request);
         _conn.Send(response);
     }
 
@@ -51,7 +62,7 @@ public class FriendModule : ILobbyModule
             return;
         }
 
-        PersistedAccountData account = DB.Get().AccountDao.GetAccount(_conn.AccountId);
+        PersistedAccountData account = _accounts.GetAccount(_conn.AccountId);
         if (friendAccountId == _conn.AccountId)
         {
             log.Info($"{account.Handle} attempted to {request.FriendOperation} themselves");
@@ -64,7 +75,7 @@ public class FriendModule : ILobbyModule
             return;
         }
 
-        PersistedAccountData friendAccount = DB.Get().AccountDao.GetAccount(friendAccountId);
+        PersistedAccountData friendAccount = _accounts.GetAccount(friendAccountId);
 
         if (account == null || friendAccount == null)
         {
@@ -78,12 +89,12 @@ public class FriendModule : ILobbyModule
         {
             case FriendOperation.Block:
             {
-                bool updated = FriendManager.TryUpdate(_conn.AccountId, social => social.Block(friendAccountId));
+                bool updated = _friends.TryUpdate(_conn.AccountId, social => social.Block(friendAccountId));
                 log.Info($"{account.Handle} blocked {friendAccount.Handle}{(updated ? "" : ", but they were already blocked")}");
                 if (updated)
                 {
                     _conn.Send(FriendUpdateResponse.of(request));
-                    _conn.Send(FriendManager.GetFriendStatusNotification(_conn.AccountId));
+                    _conn.Send(_friends.GetFriendStatusNotification(_conn.AccountId));
                 }
                 else
                 {
@@ -121,7 +132,7 @@ public class FriendModule : ILobbyModule
                 {
                     log.Info($"{account.Handle} requested to add {friendAccount.Handle} to friend list while having an incoming friend request from them");
                     _conn.Send(
-                        FriendManager.AddFriend(_conn.AccountId, friendAccountId)
+                        _friends.AddFriend(_conn.AccountId, friendAccountId)
                             ? FriendUpdateResponse.of(request)
                             : FriendUpdateResponse.of(request, LocalizationPayload.Create("ServerError@Global")));
                     return;
@@ -135,7 +146,7 @@ public class FriendModule : ILobbyModule
                 }
 
                 log.Info($"{account.Handle} requested to add {friendAccount.Handle} to friend list");
-                if (!FriendManager.AddFriendRequest(_conn.AccountId, friendAccountId))
+                if (!_friends.AddFriendRequest(_conn.AccountId, friendAccountId))
                 {
                     _conn.Send(FriendUpdateResponse.of(request, LocalizationPayload.Create("ServerError@Global")));
                     return;
@@ -160,7 +171,7 @@ public class FriendModule : ILobbyModule
                 if (socialComponent.FriendInfo.ContainsKey(friendAccountId))
                 {
                     log.Info($"{account.Handle} removed {friendAccount.Handle} from friend list");
-                    if (!FriendManager.RemoveFriend(_conn.AccountId, friendAccountId))
+                    if (!_friends.RemoveFriend(_conn.AccountId, friendAccountId))
                     {
                         _conn.Send(FriendUpdateResponse.of(request, LocalizationPayload.Create("ServerError@Global")));
                         return;
@@ -172,7 +183,7 @@ public class FriendModule : ILobbyModule
 
                 if (socialComponent.GetOutgoingFriendRequests().Contains(friendAccountId))
                 {
-                    if (!FriendManager.RemoveFriendRequest(_conn.AccountId, friendAccountId))
+                    if (!_friends.RemoveFriendRequest(_conn.AccountId, friendAccountId))
                     {
                         log.Info($"{account.Handle} attempted to cancel their friend request to {friendAccount.Handle} but the request was not found");
                         _conn.Send(FriendUpdateResponse.of(request, LocalizationPayload.Create("ServerError@Global")));
@@ -186,7 +197,7 @@ public class FriendModule : ILobbyModule
 
                 if (socialComponent.GetIncomingFriendRequests().Contains(friendAccountId))
                 {
-                    if (!FriendManager.RemoveFriendRequest(friendAccountId, _conn.AccountId))
+                    if (!_friends.RemoveFriendRequest(friendAccountId, _conn.AccountId))
                     {
                         log.Info($"{account.Handle} attempted to cancel friend request from {friendAccount.Handle} but the request was not found");
                         _conn.Send(FriendUpdateResponse.of(request, LocalizationPayload.Create("ServerError@Global")));
@@ -199,7 +210,7 @@ public class FriendModule : ILobbyModule
                 }
 
                 log.Info($"{account.Handle} attempted to remove {friendAccount.Handle} from friend list but they aren't friends");
-                if (LobbyConfiguration.AreAllOnlineFriends() && LobbyServerUtils.IsVanilla(_conn.AccountId))
+                if (LobbyConfiguration.AreAllOnlineFriends() && _sessionRegistry.IsVanilla(_conn.AccountId))
                 {
                     _conn.Send(new ChatNotification
                     {
@@ -220,14 +231,14 @@ public class FriendModule : ILobbyModule
             }
             case FriendOperation.Accept:
             {
-                if (!FriendManager.RemoveFriendRequest(friendAccountId, _conn.AccountId))
+                if (!_friends.RemoveFriendRequest(friendAccountId, _conn.AccountId))
                 {
                     log.Info($"{account.Handle} attempted to accept friend request from {friendAccount.Handle} but the request was not found");
                     _conn.Send(FriendUpdateResponse.of(request, LocalizationPayload.Create("ServerError@Global")));
                     return;
                 }
 
-                if (!FriendManager.AddFriend(friendAccountId, _conn.AccountId))
+                if (!_friends.AddFriend(friendAccountId, _conn.AccountId))
                 {
                     log.Info($"{account.Handle} failed to accept friend request from {friendAccount.Handle}");
                     _conn.Send(FriendUpdateResponse.of(request, LocalizationPayload.Create("ServerError@Global")));
@@ -240,7 +251,7 @@ public class FriendModule : ILobbyModule
             }
             case FriendOperation.Reject:
             {
-                if (!FriendManager.RemoveFriendRequest(friendAccountId, _conn.AccountId))
+                if (!_friends.RemoveFriendRequest(friendAccountId, _conn.AccountId))
                 {
                     log.Info($"{account.Handle} attempted to reject friend request from {friendAccount.Handle} but the request was not found");
                     _conn.Send(FriendUpdateResponse.of(request, LocalizationPayload.Create("ServerError@Global")));
@@ -253,7 +264,7 @@ public class FriendModule : ILobbyModule
             }
             case FriendOperation.Note:
             {
-                if (!FriendManager.AreFriends(_conn.AccountId, friendAccountId))
+                if (!_friends.AreFriends(_conn.AccountId, friendAccountId))
                 {
                     log.Error($"Failed to save {account.Handle}'s note for {friendAccount.Handle}: not a friend");
                     _conn.Send(
@@ -266,7 +277,7 @@ public class FriendModule : ILobbyModule
                     return;
                 }
 
-                if (!FriendManager.SetFriendNote(_conn.AccountId, friendAccountId, request.StringData))
+                if (!_friends.SetFriendNote(_conn.AccountId, friendAccountId, request.StringData))
                 {
                     log.Info($"Failed to save {account.Handle}'s note for {friendAccount.Handle}");
                     _conn.Send(FriendUpdateResponse.of(request, LocalizationPayload.Create("ServerError@Global")));
@@ -274,7 +285,7 @@ public class FriendModule : ILobbyModule
                 }
 
                 log.Info($"{account.Handle} note for {friendAccount.Handle}: {
-                    FriendManager.GetFriendNote(_conn.AccountId, friendAccountId)}");
+                    _friends.GetFriendNote(_conn.AccountId, friendAccountId)}");
                 _conn.Send(FriendUpdateResponse.of(request));
                 return;
             }
@@ -290,11 +301,11 @@ public class FriendModule : ILobbyModule
 
     private bool Unblock(FriendUpdateRequest request, PersistedAccountData account, PersistedAccountData friendAccount)
     {
-        bool updated = FriendManager.TryUpdate(account.AccountId, social => social.Unblock(friendAccount.AccountId));
+        bool updated = _friends.TryUpdate(account.AccountId, social => social.Unblock(friendAccount.AccountId));
         log.Info($"{account.Handle} unblocked {friendAccount.Handle}{(updated ? "" : ", but they weren't blocked")}");
 
         _conn.Send(FriendUpdateResponse.of(request));
-        _conn.Send(FriendManager.GetFriendStatusNotification(_conn.AccountId));
+        _conn.Send(_friends.GetFriendStatusNotification(_conn.AccountId));
         return updated;
     }
 }

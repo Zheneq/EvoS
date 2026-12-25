@@ -43,6 +43,10 @@ public interface ISessionRegistry
 
     IClientConnection? GetClientConnection(long accountId);
     LobbySessionInfo? GetSessionInfo(long accountId);
+
+    /// <summary>Whether the player is online with a client that has no EvoS changes.</summary>
+    bool IsVanilla(long accountId);
+
     IEnumerable<long> GetOnlinePlayers();
     long? GetOnlinePlayerByHandle(string handle);
     long? GetOnlinePlayerByHandleOrUsername(string handleOrUsername);

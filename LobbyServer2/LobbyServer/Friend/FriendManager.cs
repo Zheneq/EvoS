@@ -3,10 +3,10 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
 using CentralServer.LobbyServer.Session;
-using CentralServer.LobbyServer.Utils;
 using EvoS.Framework;
 using EvoS.Framework.Constants.Enums;
 using EvoS.Framework.DataAccess;
+using EvoS.Framework.DataAccess.Daos;
 using EvoS.Framework.Network.NetworkMessages;
 using EvoS.Framework.Network.Static;
 using log4net;
@@ -20,7 +20,7 @@ namespace CentralServer.LobbyServer.Friend
         Busy
     }
     
-    class FriendManager
+    public class FriendManager(AccountDao accounts, ISessionRegistry sessions, IClientNotifier notifier)
     {
         private static readonly ILog log = LogManager.GetLogger(typeof(FriendManager));
         
@@ -28,11 +28,11 @@ namespace CentralServer.LobbyServer.Friend
             .GetValues<PlayerOnlineStatus>()
             .ToDictionary((PlayerOnlineStatus e) => e.ToString());
         
-        private static readonly ConcurrentDictionary<long, byte> PendingUpdate = new ConcurrentDictionary<long, byte>();
+        private readonly ConcurrentDictionary<long, byte> _pendingUpdate = new();
 
         public const string Status_InGame = "In Game";
 
-        public static FriendStatusNotification GetFriendStatusNotification(long accountId)
+        public FriendStatusNotification GetFriendStatusNotification(long accountId)
         {
             FriendStatusNotification notification = new FriendStatusNotification()
             {
@@ -42,18 +42,18 @@ namespace CentralServer.LobbyServer.Friend
             return notification;
         }
 
-        public static FriendList GetFriendList(long accountId)
+        public FriendList GetFriendList(long accountId)
         {
-            SocialComponent socialComponent = DB.Get().AccountDao.GetAccount(accountId)?.SocialComponent;
-            bool isVanilla = LobbyServerUtils.IsVanilla(accountId);
+            SocialComponent socialComponent = accounts.GetAccount(accountId)?.SocialComponent;
+            bool isVanilla = sessions.IsVanilla(accountId);
             FriendList friendList = new FriendList
             {
                 Friends = GetFriends(accountId)
-                    .Select(id => DB.Get().AccountDao.GetAccount(id))
+                    .Select(id => accounts.GetAccount(id))
                     .ToDictionary(acc => acc.AccountId,
                         acc =>
                         {
-                            IClientConnection conn = SessionManager.GetClientConnection(acc.AccountId);
+                            IClientConnection conn = sessions.GetClientConnection(acc.AccountId);
                             SocialComponent.FriendData data = null;
                             socialComponent?.FriendInfo.TryGetValue(acc.AccountId, out data);
                             return new FriendInfo
@@ -107,9 +107,9 @@ namespace CentralServer.LobbyServer.Friend
             return FriendStatus.OnlineNonFriend;
         }
 
-        public static HashSet<long> GetFriends(long accountId)
+        public HashSet<long> GetFriends(long accountId)
         {
-            SocialComponent socialComponent = DB.Get().AccountDao.GetAccount(accountId)?.SocialComponent;
+            SocialComponent socialComponent = accounts.GetAccount(accountId)?.SocialComponent;
             HashSet<long> result = socialComponent?.FriendInfo.Keys.ToHashSet() ?? new();
 
             if (socialComponent is not null)
@@ -121,7 +121,7 @@ namespace CentralServer.LobbyServer.Friend
             
             if (LobbyConfiguration.AreAllOnlineFriends())
             {
-                result.UnionWith(SessionManager.GetOnlinePlayers().Where(id => id != accountId));
+                result.UnionWith(sessions.GetOnlinePlayers().Where(id => id != accountId));
             }
 
             return result;
@@ -148,7 +148,7 @@ namespace CentralServer.LobbyServer.Friend
             return client.Status.ToString();
         }
 
-        public static PlayerUpdateStatusResponse OnPlayerUpdateStatusRequest(IClientConnection client, PlayerUpdateStatusRequest request)
+        public PlayerUpdateStatusResponse OnPlayerUpdateStatusRequest(IClientConnection client, PlayerUpdateStatusRequest request)
         {
             bool success = StatusMap.TryGetValue(request.StatusString, out PlayerOnlineStatus status);
             PlayerUpdateStatusResponse response = new PlayerUpdateStatusResponse()
@@ -187,28 +187,28 @@ namespace CentralServer.LobbyServer.Friend
             }
         }
 
-        public static void MarkForUpdate(long accountId)
+        public void MarkForUpdate(long accountId)
         {
-            lock (PendingUpdate)
+            lock (_pendingUpdate)
             {
-                PendingUpdate.TryAdd(accountId, 0);
+                _pendingUpdate.TryAdd(accountId, 0);
             }
         }
 
-        public static HashSet<long> GetAndResetPendingUpdate()
+        public HashSet<long> GetAndResetPendingUpdate()
         {
-            lock (PendingUpdate)
+            lock (_pendingUpdate)
             {
-                HashSet<long> result = PendingUpdate.Keys.ToHashSet();
-                PendingUpdate.Clear();
+                HashSet<long> result = _pendingUpdate.Keys.ToHashSet();
+                _pendingUpdate.Clear();
                 return result;
             }
         }
 
-        public static bool AddFriendRequest(long requester, long requestee)
+        public bool AddFriendRequest(long requester, long requestee)
         {
-            PersistedAccountData requesterAccount = DB.Get().AccountDao.GetAccount(requester);
-            PersistedAccountData requesteeAccount = DB.Get().AccountDao.GetAccount(requestee);
+            PersistedAccountData requesterAccount = accounts.GetAccount(requester);
+            PersistedAccountData requesteeAccount = accounts.GetAccount(requestee);
 
             if (requesterAccount is null || requesteeAccount is null)
             {
@@ -228,10 +228,10 @@ namespace CentralServer.LobbyServer.Friend
             return true;
         }
     
-        public static bool RemoveFriendRequest(long requester, long requestee)
+        public bool RemoveFriendRequest(long requester, long requestee)
         {
-            PersistedAccountData requesterAccount = DB.Get().AccountDao.GetAccount(requester);
-            PersistedAccountData requesteeAccount = DB.Get().AccountDao.GetAccount(requestee);
+            PersistedAccountData requesterAccount = accounts.GetAccount(requester);
+            PersistedAccountData requesteeAccount = accounts.GetAccount(requestee);
 
             if (requesterAccount is null || requesteeAccount is null)
             {
@@ -251,10 +251,10 @@ namespace CentralServer.LobbyServer.Friend
             return true;
         }
 
-        public static bool AddFriend(long accountIdA, long accountIdB)
+        public bool AddFriend(long accountIdA, long accountIdB)
         {
-            PersistedAccountData accountA = DB.Get().AccountDao.GetAccount(accountIdA);
-            PersistedAccountData accountB = DB.Get().AccountDao.GetAccount(accountIdB);
+            PersistedAccountData accountA = accounts.GetAccount(accountIdA);
+            PersistedAccountData accountB = accounts.GetAccount(accountIdB);
 
             if (accountA is null || accountB is null)
             {
@@ -274,10 +274,10 @@ namespace CentralServer.LobbyServer.Friend
             return true;
         }
     
-        public static bool RemoveFriend(long accountIdA, long accountIdB)
+        public bool RemoveFriend(long accountIdA, long accountIdB)
         {
-            PersistedAccountData accountA = DB.Get().AccountDao.GetAccount(accountIdA);
-            PersistedAccountData accountB = DB.Get().AccountDao.GetAccount(accountIdB);
+            PersistedAccountData accountA = accounts.GetAccount(accountIdA);
+            PersistedAccountData accountB = accounts.GetAccount(accountIdB);
 
             if (accountA is null || accountB is null)
             {
@@ -299,7 +299,7 @@ namespace CentralServer.LobbyServer.Friend
 
         // The accounts are changed one after the other, so that their locks are never held together. Returns whether
         // either changed.
-        private static bool TryUpdateBoth(
+        private bool TryUpdateBoth(
             long accountIdA,
             Func<SocialComponent, bool> changeA,
             long accountIdB,
@@ -309,22 +309,22 @@ namespace CentralServer.LobbyServer.Friend
             updated |= TryUpdate(accountIdB, changeB);
             if (updated)
             {
-                ClientNotifier.Get().RefreshFriendList(accountIdA);
-                ClientNotifier.Get().RefreshFriendList(accountIdB);
+                notifier.RefreshFriendList(accountIdA);
+                notifier.RefreshFriendList(accountIdB);
             }
             return updated;
         }
 
         // change: returns whether it changed anything
-        public static bool TryUpdate(long accountId, Func<SocialComponent, bool> change)
+        public bool TryUpdate(long accountId, Func<SocialComponent, bool> change)
         {
-            return DB.Get().AccountDao.TryUpdate(
+            return accounts.TryUpdate(
                 accountId, AccountParts.Social, account => change(account.SocialComponent), out _);
         }
 
-        public static bool SetFriendNote(long accountId, long friendAccountId, string note)
+        public bool SetFriendNote(long accountId, long friendAccountId, string note)
         {
-            PersistedAccountData account = DB.Get().AccountDao.GetAccount(accountId);
+            PersistedAccountData account = accounts.GetAccount(accountId);
             if (account is null)
             {
                 log.Error($"Set Friend Note failed: {accountId} not found");
@@ -337,15 +337,15 @@ namespace CentralServer.LobbyServer.Friend
                 return false;
             }
             
-            DB.Get().AccountDao.Update(
+            accounts.Update(
                 accountId, AccountParts.Social, acc => acc.SocialComponent.UpdateNote(friendAccountId, note));
 
             return true;
         }
 
-        public static string GetFriendNote(long accountId, long friendAccountId)
+        public string GetFriendNote(long accountId, long friendAccountId)
         {
-            PersistedAccountData account = DB.Get().AccountDao.GetAccount(accountId);
+            PersistedAccountData account = accounts.GetAccount(accountId);
             if (account is null)
             {
                 log.Error($"Get Friend Note failed: {accountId} not found");
@@ -355,10 +355,10 @@ namespace CentralServer.LobbyServer.Friend
             return account.SocialComponent.GetFriendInfoOrNull(friendAccountId)?.LastSeenNote;
         }
 
-        public static bool AreFriends(long accountIdA, long accountIdB)
+        public bool AreFriends(long accountIdA, long accountIdB)
         {
-            PersistedAccountData accountA = DB.Get().AccountDao.GetAccount(accountIdA);
-            PersistedAccountData accountB = DB.Get().AccountDao.GetAccount(accountIdB);
+            PersistedAccountData accountA = accounts.GetAccount(accountIdA);
+            PersistedAccountData accountB = accounts.GetAccount(accountIdB);
 
             if (accountA is null || accountB is null)
             {

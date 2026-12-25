@@ -51,7 +51,6 @@ public class StaticStateRatchetTest
         "CentralServer.LobbyServer.Discord.DiscordManager.Get()",
         "CentralServer.LobbyServer.Discord.DiscordManager.NO_STATUS",
         "CentralServer.LobbyServer.Discord.DiscordManager._instance",
-        "CentralServer.LobbyServer.Friend.FriendManager.PendingUpdate",
         "CentralServer.LobbyServer.Friend.FriendManager.StatusMap",
 "CentralServer.LobbyServer.Group.GroupManager.Instance",
         "CentralServer.LobbyServer.Group.GroupMessages.AlreadyTheLeader",
