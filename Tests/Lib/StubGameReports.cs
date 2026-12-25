@@ -27,4 +27,8 @@ public sealed class StubGameReports : IGameReports
         OnSend?.Invoke();
         return Result();
     }
+
+    public void ReportDodge(string message)
+    {
+    }
 }

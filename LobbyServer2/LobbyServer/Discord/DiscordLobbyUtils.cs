@@ -5,6 +5,7 @@ using CentralServer.LobbyServer.Session;
 using Discord;
 using EvoS.Framework.Constants.Enums;
 using EvoS.Framework.DataAccess;
+using EvoS.Framework.DataAccess.Daos;
 using EvoS.Framework.Misc;
 using EvoS.Framework.Network.NetworkMessages;
 using EvoS.Framework.Network.Static;
@@ -13,7 +14,12 @@ namespace CentralServer.LobbyServer.Discord
 {
     public static class DiscordLobbyUtils
     {
-        public static List<long> GetMessageRecipients(ChatNotification notification, out string fallback, out string context)
+        public static List<long> GetMessageRecipients(
+            ChatNotification notification,
+            ISessionRegistry sessions,
+            IGroupRegistry groups,
+            out string fallback,
+            out string context)
         {
             fallback = null;
             context = null;
@@ -23,12 +29,12 @@ namespace CentralServer.LobbyServer.Discord
                     return null;
                 case ConsoleMessageType.WhisperChat:
                     fallback = notification.RecipientHandle;
-                    long? accountId = SessionManager.GetOnlinePlayerByHandleOrUsername(notification.RecipientHandle);
+                    long? accountId = sessions.GetOnlinePlayerByHandleOrUsername(notification.RecipientHandle);
                     return accountId.HasValue ? new List<long> { accountId.Value } : null;
                 case ConsoleMessageType.GameChat:
                 case ConsoleMessageType.TeamChat:
                 {
-                    IClientConnection conn = SessionManager.GetClientConnection(notification.SenderAccountId);
+                    IClientConnection conn = sessions.GetClientConnection(notification.SenderAccountId);
                     LobbyServerPlayerInfo playerInfo = null;
                     string serverInfo = "";
                     if (conn.CurrentGame != null)
@@ -70,7 +76,7 @@ namespace CentralServer.LobbyServer.Discord
                 case ConsoleMessageType.GroupChat:
                 {
                     fallback = "<group>";
-                    LobbyPlayerGroupInfo group = GroupManager.GetGroupInfo(notification.SenderAccountId);
+                    LobbyPlayerGroupInfo group = groups.GetGroupInfo(notification.SenderAccountId);
                     return group != null
                         ? group.Members
                                 .Select(member => member.AccountID)
@@ -84,12 +90,12 @@ namespace CentralServer.LobbyServer.Discord
             }
         }
 
-        public static string FormatMessageRecipients(long sender, List<long> recipients)
+        public static string FormatMessageRecipients(long sender, List<long> recipients, AccountDao accounts)
         {
             List<string> recipientsStrs = new List<string>();
             foreach (long recipient in recipients)
             {
-                PersistedAccountData acc = DB.Get().AccountDao.GetAccount(recipient);
+                PersistedAccountData acc = accounts.GetAccount(recipient);
                 if (acc == null) continue;
                 bool blocked = acc.SocialComponent.IsBlocked(sender);
                 recipientsStrs.Add(blocked ? $"~~{acc.Handle}~~" : acc.Handle);
@@ -123,14 +129,14 @@ namespace CentralServer.LobbyServer.Discord
                    $"{status.inQueue} in queue, {status.inGame} in game";
         }
 
-        public static Status GetStatus()
+        public static Status GetStatus(ISessionRegistry sessions)
         {
             int inGame = 0;
             int inQueue = 0;
             int online = 0;
-            foreach (long accountId in SessionManager.GetOnlinePlayers())
+            foreach (long accountId in sessions.GetOnlinePlayers())
             {
-                IClientConnection conn = SessionManager.GetClientConnection(accountId);
+                IClientConnection conn = sessions.GetClientConnection(accountId);
                 if (conn == null) continue;
                 online++;
                 if (conn.IsInQueue()) inQueue++;

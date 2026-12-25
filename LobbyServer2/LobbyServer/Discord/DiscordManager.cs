@@ -6,6 +6,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using CentralServer.BridgeServer;
 using CentralServer.LobbyServer.Chat;
+using CentralServer.LobbyServer.Group;
 using CentralServer.LobbyServer.Matchmaking;
 using CentralServer.LobbyServer.Session;
 using CentralServer.LobbyServer.Utils;
@@ -26,7 +27,6 @@ namespace CentralServer.LobbyServer.Discord
 {
     public class DiscordManager
     {
-        private static DiscordManager _instance;
         private static readonly ILog log = LogManager.GetLogger(typeof(DiscordManager));
 
 
@@ -45,13 +45,22 @@ namespace CentralServer.LobbyServer.Discord
         private readonly DiscordClientWrapper adminClientErrorChannel;
         private readonly DiscordClientWrapper adminChatLogChannel;
         private readonly DiscordClientWrapper adminActionLogChannel;
-        private readonly DiscordClientWrapper adminErrorLogChannel;
         private DiscordBotWrapper discordBot;
-        // The one whose penalties and pardons are audited, set in Start
-        private IQueuePenaltyManager queuePenalties;
-        private ChatManager chat;
-        private CrashReportManager crashReports;
-        private AdminManager admin;
+
+        private readonly ChatManager chat;
+        private readonly AdminManager admin;
+        private readonly CrashReportManager crashReports;
+        private readonly UsernameRequestManager usernameRequests;
+        private readonly GameReports gameReports;
+        private readonly GameServerKeyManager gameServerKeys;
+        private readonly IQueuePenaltyManager queuePenalties;
+        private readonly IMatchmakingManager matchmaking;
+        private readonly ISessionRegistry sessions;
+        private readonly IGroupRegistry groups;
+        private readonly AccountDao accounts;
+        private readonly LoginDao logins;
+        private readonly RegistrationCodeDao registrationCodes;
+        private readonly TimeProvider time;
 
         private readonly CancellationTokenSource cancelTokenSource = new();
 
@@ -59,11 +68,37 @@ namespace CentralServer.LobbyServer.Discord
             { totalPlayers = -1, inGame = -1, inQueue = -1 };
         private DiscordLobbyUtils.Status lastStatus = NO_STATUS;
 
-        public DiscordBotWrapper Bot => discordBot;
-
-
-        public DiscordManager()
+        public DiscordManager(
+            ChatManager chat,
+            AdminManager admin,
+            CrashReportManager crashReports,
+            UsernameRequestManager usernameRequests,
+            GameReports gameReports,
+            GameServerKeyManager gameServerKeys,
+            IQueuePenaltyManager queuePenalties,
+            IMatchmakingManager matchmaking,
+            ISessionRegistry sessions,
+            IGroupRegistry groups,
+            AccountDao accounts,
+            LoginDao logins,
+            RegistrationCodeDao registrationCodes,
+            TimeProvider time)
         {
+            this.chat = chat;
+            this.admin = admin;
+            this.crashReports = crashReports;
+            this.usernameRequests = usernameRequests;
+            this.gameReports = gameReports;
+            this.gameServerKeys = gameServerKeys;
+            this.queuePenalties = queuePenalties;
+            this.matchmaking = matchmaking;
+            this.sessions = sessions;
+            this.groups = groups;
+            this.accounts = accounts;
+            this.logins = logins;
+            this.registrationCodes = registrationCodes;
+            this.time = time;
+
             conf = LobbyConfiguration.GetDiscordConfiguration();
             if (!conf.Enabled)
             {
@@ -82,7 +117,6 @@ namespace CentralServer.LobbyServer.Discord
             adminClientErrorChannel = MakeChannel("admin client error", conf.AdminClientErrorChannel);
             adminChatLogChannel = MakeChannel("admin chat log", conf.AdminChatLogChannel, adminChannel);
             adminActionLogChannel = MakeChannel("admin action log", conf.AdminActionLogChannel, adminChannel);
-            adminErrorLogChannel = MakeChannel("admin error log", conf.AdminErrorLogChannel, adminChannel);
             lobbyChannel = MakeChannel("lobby", conf.LobbyChannel);
         }
 
@@ -91,34 +125,16 @@ namespace CentralServer.LobbyServer.Discord
             DiscordChannel channel,
             DiscordClientWrapper fallback = null)
         {
-            if (channel.IsChannel())
-            {
-                log.Info($"Discord {label} channel is enabled");
-                return new DiscordClientWrapper(channel, conf.RetryCount, conf.RetryDelayMs);
-            }
-
-            return fallback;
+            return DiscordClientWrapper.Create(label, channel, conf) ?? fallback;
         }
 
-        public static DiscordManager Get()
+        public async Task Start()
         {
-            return _instance ??= new DiscordManager();
-        }
-
-        // The container's services, from CentralServer.Init
-        public async Task Start(
-            IQueuePenaltyManager penalties,
-            GameServerKeyManager gameServerKeys,
-            ChatManager chatManager,
-            CrashReportManager crashReportManager,
-            AdminManager adminManager)
-        {
-            queuePenalties = penalties;
-            chat = chatManager;
-            crashReports = crashReportManager;
-            admin = adminManager;
-            // Does nothing without an admin system report channel, as before
+            // These do nothing without their channels
             gameServerKeys.AdminAttentionNeeded += SendAdminLogMessageAsync;
+            gameReports.OnDodge += SendAdminLogMessageAsync;
+            gameReports.OnGameReport += SendGameReport;
+            gameReports.OnGameReport += SendAdminGameReport;
 
             if (lobbyChannel != null)
             {
@@ -185,12 +201,33 @@ namespace CentralServer.LobbyServer.Discord
                 return;
             }
 
-            discordBot = new DiscordBotWrapper(chat);
+            discordBot = new DiscordBotWrapper(
+                chat, usernameRequests, matchmaking, sessions, accounts, logins, registrationCodes, time);
+            usernameRequests.OnApproved += OnUsernameRequestApproved;
+            usernameRequests.OnDeclined += OnUsernameRequestDeclined;
             await discordBot.Login(botConf);
+        }
+
+        private void OnUsernameRequestApproved(RegistrationCodeDao.RegistrationCodeEntry entry)
+        {
+            _ = discordBot.GrantApprovedRole(entry.DiscordUserId);
+            _ = discordBot.PingUsernameRequestApproved(entry.DiscordUserId, entry.IssuedTo);
+        }
+
+        private void OnUsernameRequestDeclined(RegistrationCodeDao.RegistrationCodeEntry entry)
+        {
+            _ = discordBot.PingUsernameRequestDeclined(entry.DiscordUserId, entry.DeclineReason);
         }
 
         public void Shutdown()
         {
+            gameServerKeys.AdminAttentionNeeded -= SendAdminLogMessageAsync;
+            gameReports.OnDodge -= SendAdminLogMessageAsync;
+            gameReports.OnGameReport -= SendGameReport;
+            gameReports.OnGameReport -= SendAdminGameReport;
+            usernameRequests.OnApproved -= OnUsernameRequestApproved;
+            usernameRequests.OnDeclined -= OnUsernameRequestDeclined;
+
             if (lobbyChannel != null)
             {
                 chat.OnGlobalChatMessage -= SendGlobalChatMessage;
@@ -237,15 +274,14 @@ namespace CentralServer.LobbyServer.Discord
 
         private async Task SendServerStatusLoop(CancellationToken cancelToken)
         {
-            while (true)
+            using PeriodicTimer timer = new(TimeSpan.FromSeconds(conf.LobbyChannelUpdatePeriodSeconds), time);
+            do
             {
-                if (cancelToken.IsCancellationRequested) return;
                 await SendServerStatus();
-                await Task.Delay(conf.LobbyChannelUpdatePeriodSeconds * 1000, cancelToken);
-            }
+            } while (await timer.WaitForNextTickAsync(cancelToken));
         }
 
-        public async void SendGameReport(
+        private async void SendGameReport(
             LobbyGameInfo gameInfo,
             string serverName,
             string serverVersion,
@@ -288,13 +324,13 @@ namespace CentralServer.LobbyServer.Discord
 
             try
             {
-                RegistrationCodeDao.RegistrationCodeEntry entry = DB.Get().RegistrationCodeDao.Find(code);
+                RegistrationCodeDao.RegistrationCodeEntry entry = registrationCodes.Find(code);
                 if (entry is null || entry.DiscordUserId == 0)
                 {
                     return;
                 }
 
-                await (Bot?.SendWelcomeMessage(entry) ?? Task.CompletedTask);
+                await (discordBot?.SendWelcomeMessage(entry) ?? Task.CompletedTask);
             }
             catch (Exception e)
             {
@@ -309,7 +345,7 @@ namespace CentralServer.LobbyServer.Discord
                 return;
             }
 
-            DiscordLobbyUtils.Status status = DiscordLobbyUtils.GetStatus();
+            DiscordLobbyUtils.Status status = DiscordLobbyUtils.GetStatus(sessions);
             if (conf.LobbyChannelUpdateOnChangeOnly && lastStatus.Equals(status))
             {
                 return;
@@ -384,6 +420,8 @@ namespace CentralServer.LobbyServer.Discord
             {
                 List<long> recipients = DiscordLobbyUtils.GetMessageRecipients(
                     notification,
+                    sessions,
+                    groups,
                     out string fallback,
                     out string context);
                 await adminChatLogChannel.SendMessageAsync(
@@ -395,7 +433,7 @@ namespace CentralServer.LobbyServer.Discord
                             Title = notification.Text,
                             Description = description(
                                 !recipients.IsNullOrEmpty()
-                                    ? $"to {DiscordLobbyUtils.FormatMessageRecipients(notification.SenderAccountId, recipients)}"
+                                    ? $"to {DiscordLobbyUtils.FormatMessageRecipients(notification.SenderAccountId, recipients, accounts)}"
                                     : fallback),
                             Color = DiscordLobbyUtils.GetColor(notification.ConsoleMessageType),
                             Footer = footer(isMuted ? $"MUTED ({context})" : context)
@@ -418,7 +456,7 @@ namespace CentralServer.LobbyServer.Discord
 
             try
             {
-                PersistedAccountData account = DB.Get().AccountDao.GetAccount(accountId);
+                PersistedAccountData account = accounts.GetAccount(accountId);
                 await adminActionLogChannel.SendMessageAsync(
                     username: record.AdminUsername,
                     embeds:
@@ -446,7 +484,7 @@ namespace CentralServer.LobbyServer.Discord
 
             try
             {
-                PersistedAccountData account = DB.Get().AccountDao.GetAccount(accountId);
+                PersistedAccountData account = accounts.GetAccount(accountId);
                 await adminActionLogChannel.SendMessageAsync(
                     username: LobbyServerUtils.GetHandle(adminAccountId),
                     embeds:
@@ -474,7 +512,7 @@ namespace CentralServer.LobbyServer.Discord
 
             try
             {
-                PersistedAccountData account = DB.Get().AccountDao.GetAccount(adminAccountId);
+                PersistedAccountData account = accounts.GetAccount(adminAccountId);
                 await adminActionLogChannel.SendMessageAsync(
                     username: account?.Handle,
                     embeds:
@@ -651,7 +689,7 @@ namespace CentralServer.LobbyServer.Discord
             return $"{(game.IsDraft ? "Draft" : "PvP")} game {game.ProcessCode}";
         }
 
-        public async void SendAdminGameReport(
+        private async void SendAdminGameReport(
             LobbyGameInfo gameInfo,
             string serverName,
             string serverVersion,
@@ -708,7 +746,7 @@ namespace CentralServer.LobbyServer.Discord
             }
         }
 
-        public void SendAdminLogMessageAsync(string message) => _ = SendAdminLogMessage(message);
+        private void SendAdminLogMessageAsync(string message) => _ = SendAdminLogMessage(message);
 
         public async Task SendAdminLogMessage(string message)
         {
@@ -727,33 +765,6 @@ namespace CentralServer.LobbyServer.Discord
             }
         }
 
-        public async Task SendLogEvent(Level severity, string msg)
-        {
-            if (adminErrorLogChannel == null || !conf.AdminEnableLog)
-            {
-                return;
-            }
-
-            try
-            {
-                await adminErrorLogChannel.SendMessageAsync(
-                    username: "Atlas Reactor",
-                    embeds:
-                    [
-                        new EmbedBuilder
-                        {
-                            Description = description(msg),
-                            Color = DiscordUtils.GetLogColor(severity)
-                        }.Build()
-                    ],
-                    threadIdOverride: conf.AdminLogThreadId);
-            }
-            catch (Exception e)
-            {
-                Console.WriteLine($"Failed to send log to Discord: {e}");
-            }
-        }
-
         private void SendCrashReportAsync(long accountId, Stream archive) => _ = SendCrashReport(accountId, archive);
 
         public async Task SendCrashReport(long accountId, Stream archive)
@@ -766,8 +777,8 @@ namespace CentralServer.LobbyServer.Discord
             try
             {
                 string handle = LobbyServerUtils.GetHandle(accountId);
-                string fileName = $"Dump_{DateTime.UtcNow:yyyy_MM_dd__HH_mm_ss}_{handle}.zip";
-                LobbySessionInfo sessionInfo = SessionManager.GetSessionInfo(accountId);
+                string fileName = $"Dump_{time.GetUtcNow():yyyy_MM_dd__HH_mm_ss}_{handle}.zip";
+                LobbySessionInfo sessionInfo = sessions.GetSessionInfo(accountId);
                 FileAttachment attachment = new FileAttachment(archive, fileName);
 
                 await adminClientReportChannel.SendFileAsync(
@@ -800,7 +811,7 @@ namespace CentralServer.LobbyServer.Discord
             try
             {
                 string handle = LobbyServerUtils.GetHandle(accountId);
-                LobbySessionInfo sessionInfo = SessionManager.GetSessionInfo(accountId);
+                LobbySessionInfo sessionInfo = sessions.GetSessionInfo(accountId);
                 await adminClientReportChannel.SendMessageAsync(
                     username: "Atlas Reactor",
                     embeds:
@@ -922,7 +933,7 @@ namespace CentralServer.LobbyServer.Discord
             }
         }
 
-        private static Embed MakeGameReportEmbed(
+        private Embed MakeGameReportEmbed(
             LobbyGameInfo gameInfo,
             string serverName,
             string serverVersion,
@@ -983,7 +994,7 @@ namespace CentralServer.LobbyServer.Discord
 
             try
             {
-                PersistedAccountData account = DB.Get().AccountDao.GetAccount(accountId);
+                PersistedAccountData account = accounts.GetAccount(accountId);
                 EmbedBuilder eb = new EmbedBuilder
                 {
                     Title = $"User Report From: {account.Handle}",
@@ -999,7 +1010,7 @@ namespace CentralServer.LobbyServer.Discord
                         true);
                 }
 
-                Game game = SessionManager.GetClientConnection(accountId)?.CurrentGame;
+                Game game = sessions.GetClientConnection(accountId)?.CurrentGame;
                 if (game != null)
                 {
                     eb.AddField(
@@ -1021,7 +1032,7 @@ namespace CentralServer.LobbyServer.Discord
             }
         }
 
-        private static void GameReportAddPlayer(EmbedBuilder eb, PlayerGameSummary player)
+        private void GameReportAddPlayer(EmbedBuilder eb, PlayerGameSummary player)
         {
             if (player == null)
             {
@@ -1036,7 +1047,7 @@ namespace CentralServer.LobbyServer.Discord
             }
             else
             {
-                PersistedAccountData account = DB.Get().AccountDao.GetAccount(player.AccountId);
+                PersistedAccountData account = accounts.GetAccount(player.AccountId);
                 if (account is not null)
                 {
                     handle = account.Handle;
@@ -1072,7 +1083,7 @@ namespace CentralServer.LobbyServer.Discord
             return new EmbedFooterBuilder { Text = limitLength(text, FOOTER_MAX_LENGTH) };
         }
 
-        private static string description(string text)
+        internal static string description(string text)
         {
             return limitLength(text, DESCRIPTION_MAX_LENGTH);
         }

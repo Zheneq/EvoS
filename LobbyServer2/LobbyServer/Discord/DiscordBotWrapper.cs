@@ -32,6 +32,13 @@ namespace CentralServer.LobbyServer.Discord
         private const string CMD_DECLINE = "decline";
 
         private readonly ChatManager chat;
+        private readonly UsernameRequestManager usernameRequests;
+        private readonly IMatchmakingManager matchmaking;
+        private readonly ISessionRegistry sessions;
+        private readonly AccountDao accounts;
+        private readonly LoginDao logins;
+        private readonly RegistrationCodeDao registrationCodes;
+        private readonly TimeProvider time;
         private readonly DiscordSocketClient botClient;
         private static readonly DiscordSocketConfig discordConfig = new DiscordSocketConfig
         {
@@ -49,9 +56,25 @@ namespace CentralServer.LobbyServer.Discord
         // Keeps the admin notification's field within Discord's 1024 characters
         private const int MaxListedAccounts = 10;
 
-        public DiscordBotWrapper(ChatManager chat)
+        public DiscordBotWrapper(
+            ChatManager chat,
+            UsernameRequestManager usernameRequests,
+            IMatchmakingManager matchmaking,
+            ISessionRegistry sessions,
+            AccountDao accounts,
+            LoginDao logins,
+            RegistrationCodeDao registrationCodes,
+            TimeProvider time)
         {
             this.chat = chat;
+            this.usernameRequests = usernameRequests;
+            this.matchmaking = matchmaking;
+            this.sessions = sessions;
+            this.accounts = accounts;
+            this.logins = logins;
+            this.registrationCodes = registrationCodes;
+            this.time = time;
+
             log.Info("Discord bot is enabled");
             botClient = new DiscordSocketClient(discordConfig);
             botClient.Log += Log;
@@ -170,9 +193,9 @@ namespace CentralServer.LobbyServer.Discord
                 ConsoleMessageType = ConsoleMessageType.GlobalChat,
                 Text = socketMessage.Content,
             };
-            foreach (long playerAccountId in SessionManager.GetOnlinePlayers())
+            foreach (long playerAccountId in sessions.GetOnlinePlayers())
             {
-                IClientConnection player = SessionManager.GetClientConnection(playerAccountId);
+                IClientConnection player = sessions.GetClientConnection(playerAccountId);
                 if (player != null && player.CurrentGame == null)
                 {
                     player.Send(message);
@@ -190,7 +213,7 @@ namespace CentralServer.LobbyServer.Discord
                 case CMD_INFO:
                 {
                     log.Info($"CMD /{command.Data.Name} - {handle}");
-                    DiscordLobbyUtils.Status status = DiscordLobbyUtils.GetStatus();
+                    DiscordLobbyUtils.Status status = DiscordLobbyUtils.GetStatus(sessions);
                     await command.RespondAsync(embed:
                         new EmbedBuilder
                         {
@@ -213,7 +236,7 @@ namespace CentralServer.LobbyServer.Discord
                 {
                     if (!await VerifyAdmin(command, handle)) break;
                     log.Info($"CMD /{command.Data.Name} - {handle}");
-                    MatchmakingManager.Enabled = false;
+                    matchmaking.Enabled = false;
                     await command.RespondAsync("Matchmaking queue is paused", ephemeral: true);
                     break;
                 }
@@ -221,7 +244,7 @@ namespace CentralServer.LobbyServer.Discord
                 {
                     if (!await VerifyAdmin(command, handle)) break;
                     log.Info($"CMD /{command.Data.Name} - {handle}");
-                    MatchmakingManager.Enabled = true;
+                    matchmaking.Enabled = true;
                     await command.RespondAsync("Matchmaking queue is unpaused", ephemeral: true);
                     break;
                 }
@@ -301,10 +324,8 @@ namespace CentralServer.LobbyServer.Discord
             string name = command.Data.Options.First().Value.ToString()?.Trim() ?? "";
             log.Info($"CMD /{command.Data.Name} - {handle}: {name}");
 
-            RegistrationCodeDao dao = DB.Get().RegistrationCodeDao;
-
             // One active request/code per Discord user.
-            RegistrationCodeDao.RegistrationCodeEntry existing = dao.FindLatestByDiscordUser(command.User.Id);
+            RegistrationCodeDao.RegistrationCodeEntry existing = registrationCodes.FindLatestByDiscordUser(command.User.Id);
             if (existing is { State: RegistrationCodeDao.RegistrationState.Requested })
             {
                 await command.RespondAsync(
@@ -330,7 +351,7 @@ namespace CentralServer.LobbyServer.Discord
                 await command.RespondAsync(LoginManager.CannotUseThisUsername, ephemeral: true);
                 return;
             }
-            if (DB.Get().LoginDao.Find(name.ToLower()) is not null)
+            if (logins.Find(name.ToLower()) is not null)
             {
                 await command.RespondAsync(LoginManager.UsernameIsAlreadyUsed, ephemeral: true);
                 return;
@@ -342,7 +363,7 @@ namespace CentralServer.LobbyServer.Discord
                 Code = Guid.NewGuid().ToString(),
                 State = RegistrationCodeDao.RegistrationState.Requested,
                 IssuedTo = name.ToLower(),
-                RequestedAt = DateTime.UtcNow,
+                RequestedAt = time.GetUtcNow().UtcDateTime,
                 DiscordUserId = command.User.Id,
                 DiscordUserName = command.User.Username,
                 DiscordDisplayName = guildUser?.DisplayName ?? command.User.Username,
@@ -350,7 +371,7 @@ namespace CentralServer.LobbyServer.Discord
                 DiscordCreatedAt = command.User.CreatedAt.UtcDateTime,
                 DiscordJoinedAt = guildUser?.JoinedAt?.UtcDateTime
             };
-            dao.Save(entry);
+            registrationCodes.Save(entry);
 
             await SendUsernameRequestNotification(
                 command,
@@ -378,8 +399,7 @@ namespace CentralServer.LobbyServer.Discord
             }
 
             log.Info($"CMD /{command.Data.Name} - {handle}");
-            RegistrationCodeDao dao = DB.Get().RegistrationCodeDao;
-            RegistrationCodeDao.RegistrationCodeEntry entry = dao.FindLatestByDiscordUser(command.User.Id);
+            RegistrationCodeDao.RegistrationCodeEntry entry = registrationCodes.FindLatestByDiscordUser(command.User.Id);
 
             if (entry is null || entry.State == RegistrationCodeDao.RegistrationState.Requested)
             {
@@ -397,7 +417,7 @@ namespace CentralServer.LobbyServer.Discord
                 return;
             }
 
-            LoginDao.LoginEntry loginEntry = DB.Get().LoginDao.Find(entry.IssuedTo);
+            LoginDao.LoginEntry loginEntry = logins.Find(entry.IssuedTo);
             if (entry.IsUsed || loginEntry is not null)
             {
                 await command.RespondAsync(
@@ -411,8 +431,8 @@ namespace CentralServer.LobbyServer.Discord
                 // Re-queue the request so an admin can approve it again.
                 entry.State = RegistrationCodeDao.RegistrationState.Requested;
                 entry.ExpiresAt = default;
-                entry.RequestedAt = DateTime.UtcNow;
-                dao.Save(entry);
+                entry.RequestedAt = time.GetUtcNow().UtcDateTime;
+                registrationCodes.Save(entry);
 
                 await SendUsernameRequestNotification(command, entry, resent: true);
 
@@ -434,7 +454,7 @@ namespace CentralServer.LobbyServer.Discord
             string username = command.Data.Options.First(o => o.Name == "name").Value.ToString()?.Trim().ToLower() ?? "";
             log.Info($"CMD /{command.Data.Name} - {handle}: {discordUserId} `{username}`");
 
-            UsernameRequestManager.Result result = UsernameRequestManager.Approve(
+            UsernameRequestManager.Result result = usernameRequests.Approve(
                 discordUserId, username, GetAdminAccountId(command.User.Id), handle,
                 out RegistrationCodeDao.RegistrationCodeEntry entry);
 
@@ -457,7 +477,7 @@ namespace CentralServer.LobbyServer.Discord
             string reason = command.Data.Options.First(o => o.Name == "reason").Value.ToString()?.Trim() ?? "";
             log.Info($"CMD /{command.Data.Name} - {handle}: {discordUserId} `{username}` ({reason})");
 
-            UsernameRequestManager.Result result = UsernameRequestManager.Decline(
+            UsernameRequestManager.Result result = usernameRequests.Decline(
                 discordUserId, username, reason, GetAdminAccountId(command.User.Id), handle,
                 out RegistrationCodeDao.RegistrationCodeEntry entry);
 
@@ -490,7 +510,7 @@ namespace CentralServer.LobbyServer.Discord
                 {
                     (ulong discordUserId, string username) = ParseRequestId(customId[(BTN_APPROVE.Length + 1)..]);
                     log.Info($"BTN approve - {handle}: {discordUserId} `{username}`");
-                    UsernameRequestManager.Result result = UsernameRequestManager.Approve(
+                    UsernameRequestManager.Result result = usernameRequests.Approve(
                         discordUserId, username, GetAdminAccountId(component.User.Id), handle,
                         out RegistrationCodeDao.RegistrationCodeEntry entry);
 
@@ -561,7 +581,7 @@ namespace CentralServer.LobbyServer.Discord
 
             try
             {
-                UsernameRequestManager.Result result = UsernameRequestManager.Decline(
+                UsernameRequestManager.Result result = usernameRequests.Decline(
                     discordUserId, username, reason, GetAdminAccountId(modal.User.Id), handle,
                     out RegistrationCodeDao.RegistrationCodeEntry entry);
 
@@ -650,7 +670,7 @@ namespace CentralServer.LobbyServer.Discord
                     $"{earlierRequest} was approved {DiscordDate(expiredRequest.IssuedAt)} and has expired unused");
             }
 
-            List<RegistrationCodeDao.RegistrationCodeEntry> registered = DB.Get().RegistrationCodeDao
+            List<RegistrationCodeDao.RegistrationCodeEntry> registered = registrationCodes
                 .FindUsedByDiscordUser(entry.DiscordUserId, MaxListedAccounts);
             if (registered.Count > 0)
             {
@@ -658,7 +678,7 @@ namespace CentralServer.LobbyServer.Discord
                 builder.AddField(
                     "⚠️ Already registered",
                     string.Join("\n", registered.Select(code =>
-                        $"`{DB.Get().AccountDao.GetAccount(code.UsedBy)?.UserName ?? code.IssuedTo}`, " +
+                        $"`{accounts.GetAccount(code.UsedBy)?.UserName ?? code.IssuedTo}`, " +
                         $"registered {DiscordDate(code.UsedAt)}")));
             }
             // The role is granted on approval, so an expired approval is where the requester's role came from.
@@ -770,7 +790,7 @@ namespace CentralServer.LobbyServer.Discord
                 return;
             }
 
-            string username = DB.Get().AccountDao.GetAccount(entry.UsedBy)?.UserName ?? entry.IssuedTo;
+            string username = accounts.GetAccount(entry.UsedBy)?.UserName ?? entry.IssuedTo;
             string message = conf.WelcomeMessage
                 .Replace("{mention}", $"<@{entry.DiscordUserId}>")
                 .Replace("{username}", username);

@@ -6,7 +6,6 @@ using System.Threading;
 using System.Threading.Tasks;
 using CentralServer.LobbyServer;
 using CentralServer.LobbyServer.Character;
-using CentralServer.LobbyServer.Discord;
 using CentralServer.LobbyServer.Friend;
 using CentralServer.LobbyServer.Gamemode;
 using CentralServer.LobbyServer.Matchmaking;
@@ -690,7 +689,7 @@ public abstract class Game : IDraftHost, IFinalizationHost
             statusString = FriendManager.GetStatusString(conn);
         }
 
-        DiscordManager.Get().SendAdminLogMessageAsync($"Game {ProcessCode} was cancelled because of {dodgerHandle
+        GameReports.Instance.ReportDodge($"Game {ProcessCode} was cancelled because of {dodgerHandle
         } (status: {statusString})");
     }
 

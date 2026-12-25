@@ -87,13 +87,13 @@ public class UserApiServer : ApiServer
             adminMessages.FindPending(account.AccountId)));
     }
 
-    protected IResult Register(HttpContext httpContext, [FromBody] LoginModel authInfo)
+    protected IResult Register(HttpContext httpContext, [FromBody] LoginModel authInfo, DiscordManager discord)
     {
         log.Info($"Registering via api: {authInfo.UserName}");
         try
         {
             LoginManager.Register(authInfo.UserName, authInfo._Password, authInfo.Code, authInfo.LinkedAccountTickets);
-            DiscordManager.Get().SendPlayerRegistered(authInfo.Code);
+            discord.SendPlayerRegistered(authInfo.Code);
         }
         catch (ArgumentException e)
         {

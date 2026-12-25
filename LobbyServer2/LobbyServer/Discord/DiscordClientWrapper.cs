@@ -33,6 +33,18 @@ namespace CentralServer.LobbyServer.Discord
             this.retryDelayMs = retryDelayMs;
         }
 
+        // Null if the channel is not configured
+        public static DiscordClientWrapper Create(string label, DiscordChannel channel, DiscordConfiguration conf)
+        {
+            if (!channel.IsChannel())
+            {
+                return null;
+            }
+
+            log.Info($"Discord {label} channel is enabled");
+            return new DiscordClientWrapper(channel, conf.RetryCount, conf.RetryDelayMs);
+        }
+
         private static Task Log(LogMessage msg) => DiscordUtils.Log(log, msg);
 
         private async Task<T> WithRetry<T>(Func<Task<T>> action)

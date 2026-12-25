@@ -9,4 +9,7 @@ public interface IGameReports
 {
     // sendStats: whether the game goes to the stats API (FinalizationPolicy.SendStats)
     Task SendAsync(IFinalizationHost game, LobbyGameSummary summary, bool sendStats);
+
+    // For the admins: a match was cancelled because of a player
+    void ReportDodge(string message);
 }

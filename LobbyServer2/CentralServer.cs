@@ -64,12 +64,10 @@ namespace CentralServer
                 sub => sub.Run(context => AcceptConnection(context,
                     context.RequestServices.GetRequiredService<BridgeServerProtocol>())));
 
-            await DiscordManager.Get().Start(
-                _app.Services.GetRequiredService<IQueuePenaltyManager>(),
-                _app.Services.GetRequiredService<GameServerKeyManager>(),
-                _app.Services.GetRequiredService<ChatManager>(),
-                _app.Services.GetRequiredService<CrashReportManager>(),
-                _app.Services.GetRequiredService<AdminManager>());
+            DiscordManager discord = _app.Services.GetRequiredService<DiscordManager>();
+            await discord.Start();
+            // Not in MainLoop: the container is gone once the app has stopped
+            _app.Lifetime.ApplicationStopped.Register(discord.Shutdown);
 
             _appRunTask = _app.RunAsync($"http://0.0.0.0:{port}");
             log.Info($"Started lobby server on port {port}");
@@ -105,7 +103,6 @@ namespace CentralServer
                 log.Error("Lobby server host stopped with an error", e);
             }
 
-            DiscordManager.Get().Shutdown();
             ReloadableConfig.ShutdownAll();
 
             log.Info("Lobby server is not listening, exiting...");

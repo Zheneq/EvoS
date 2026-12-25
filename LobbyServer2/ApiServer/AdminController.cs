@@ -624,7 +624,7 @@ namespace CentralServer.ApiServer
             return Results.Ok(new UsernameRequestsResponseModel { entries = entries });
         }
 
-        public static IResult ConfirmUsernameRequest([FromBody] ConfirmUsernameRequestModel data, ClaimsPrincipal user)
+        public static IResult ConfirmUsernameRequest([FromBody] ConfirmUsernameRequestModel data, ClaimsPrincipal user, UsernameRequestManager usernameRequests)
         {
             if (!ValidateAdmin(user, out IResult error, out long adminAccountId, out string adminHandle))
             {
@@ -636,7 +636,7 @@ namespace CentralServer.ApiServer
                 return Results.BadRequest(new ApiServer.ErrorResponseModel { message = "Invalid Discord user id" });
             }
 
-            var result = UsernameRequestManager.Approve(
+            var result = usernameRequests.Approve(
                 discordUserId, data.RequestedUsername, adminAccountId, $"{adminHandle} ({adminAccountId})", out _);
             switch (result)
             {
@@ -652,7 +652,7 @@ namespace CentralServer.ApiServer
             }
         }
 
-        public static IResult DeclineUsernameRequest([FromBody] DeclineUsernameRequestModel data, ClaimsPrincipal user)
+        public static IResult DeclineUsernameRequest([FromBody] DeclineUsernameRequestModel data, ClaimsPrincipal user, UsernameRequestManager usernameRequests)
         {
             if (!ValidateAdmin(user, out IResult error, out long adminAccountId, out string adminHandle))
             {
@@ -664,7 +664,7 @@ namespace CentralServer.ApiServer
                 return Results.BadRequest(new ApiServer.ErrorResponseModel { message = "Invalid Discord user id" });
             }
 
-            UsernameRequestManager.Result result = UsernameRequestManager.Decline(
+            UsernameRequestManager.Result result = usernameRequests.Decline(
                 discordUserId, data.RequestedUsername, data.Reason, adminAccountId, $"{adminHandle} ({adminAccountId})", out _);
             switch (result)
             {
