@@ -151,8 +151,8 @@ with services of its own (`StatusControllerTest`, `GameTypeBlockControllerTest`,
 `MatchEventControllerTest`, `ConfirmationPromptControllerTest`, `MapPickBanControllerTest`,
 `TournamentControllerTest`, `ServiceTokenControllerTest`, `ServiceApiLobbyControllerTest`).
 `GameServerKeyController` takes the key
-manager that way but still reads one DAO through `DB.Get()`; `AdminController`,
-`MatchController` and `ModerationController` still use the statics.
+manager that way but still reads one DAO through `DB.Get()`, as `AdminController`,
+`MatchController` and `ModerationController` do with theirs.
 
 ## Service API (`ServiceApiServer`)
 

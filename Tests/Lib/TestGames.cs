@@ -5,8 +5,8 @@ using EvoS.Framework.Network.Static;
 namespace Tests.Lib;
 
 /// <summary>
-/// State the <c>PvpGame</c> test subclasses set up by hand. The subclasses stay (they reach protected setters until
-/// doc 12, 3d) and build their games with these.
+/// State the <c>PvpGame</c> test subclasses set up by hand. The subclasses stay (they reach protected
+/// setters; doc 12, 4c) and build their games with these.
 /// </summary>
 public static class TestGames
 {

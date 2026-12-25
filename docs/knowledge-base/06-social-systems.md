@@ -4,7 +4,7 @@
 
 | Class | Notes |
 |-------|-------|
-| `GroupManager` | `IGroupRegistry` singleton, constructed with `ISessionRegistry` (creates each session's solo group on `OnSessionStarting`, reads member connections), `IClientNotifier`, `AccountDao` and a `TimeProvider` (request expiry); static forwarders (`GetGroupMembers`, `GetPlayerGroup`, `GetGroupInfo`) remain for callers not converted yet. State: `ActiveGroups`, `PlayerToGroup`, `GroupRequests` (invites), guarded by a private `_lock`. Create/join/leave/kick/promote/disband, group broadcast helpers. Raises `OnMembersChanged` when a group's members or leader change and `OnGameTypeChanged` when its game type changes; calls nothing in matchmaking |
+| `GroupManager` | `IGroupRegistry` singleton, constructed with `ISessionRegistry` (creates each session's solo group on `OnSessionStarting`, reads member connections), `IClientNotifier`, `AccountDao` and a `TimeProvider` (request expiry). State: `ActiveGroups`, `PlayerToGroup`, `GroupRequests` (invites), guarded by a private `_lock`. Create/join/leave/kick/promote/disband, group broadcast helpers. Raises `OnMembersChanged` when a group's members or leader change and `OnGameTypeChanged` when its game type changes; calls nothing in matchmaking |
 | `GroupInfo` | Group state: id, leader, members, selected game type, effective sub-type mask, members' ready flags. The members and the ready set are immutable snapshots, swapped by the group manager under its lock and read without one; `SubTypeMask` is a plain property `MatchmakingManager` writes |
 | `GroupRequestInfo` | Pending invite/join request with expiry |
 | `GroupRequestExpiryService` | Hosted `PeriodicService` (5 s): `IGroupRegistry.PingGroupRequests`, which expires pending group requests |

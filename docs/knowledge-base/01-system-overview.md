@@ -48,10 +48,8 @@ The source code for both client and server is available in a sibling repo `hc`.
    - ASP.NET Core `WebApplication` with two websocket-accepting routes. Lobby services
      are registered by `LobbyServices.AddLobbyServices`. Right after the container is
      built, `LobbyServices.Activate` creates every lobby singleton (the group registry, game
-     registry and matchmaking manager subscribe to events in their constructors),
-     `LobbyMetrics.Register` registers the Prometheus callbacks that read their state, and
-     `BindStaticInstances` then points the managers' transitional static `Instance`s at the
-     container's singletons.
+     registry and matchmaking manager subscribe to events in their constructors), and
+     `LobbyMetrics.Register` registers the Prometheus callbacks that read their state.
    - Starts `DiscordManager` (doc 06), which subscribes to the events it mirrors and logs its
      bot in; it unsubscribes when the app has stopped.
    - Background work: hosted services the app starts in `RunAsync` and cancels in
