@@ -148,6 +148,56 @@ public class AccountDaoCachedTest
         Assert.Equal(0, _store.Saves);
     }
 
+#if DEBUG
+    [Fact]
+    public void Update_UndeclaredPart_Throws()
+    {
+        AssertUndeclared(nameof(PersistedAccountData.SocialComponent), () =>
+            _accounts.Update(_accountId, AccountParts.Bank, account => account.SocialComponent.Block(5)));
+    }
+
+    [Fact]
+    public void Update_UndeclaredCharacter_Throws()
+    {
+        AssertUndeclared(nameof(PersistedAccountData.CharacterData), () =>
+            _accounts.Update(
+                _accountId,
+                AccountParts.None,
+                account => account.CharacterData[CharacterType.Blaster].CharacterComponent.LastSelectedLoadout = 7,
+                CharacterType.Archer));
+    }
+
+    // No part saves it
+    [Fact]
+    public void Update_TopLevelField_Throws()
+    {
+        AssertUndeclared(nameof(PersistedAccountData.Handle), () =>
+            _accounts.Update(_accountId, AccountParts.Account, account => account.Handle = "Other#1"));
+    }
+
+    [Fact]
+    public void TryUpdate_UndeclaredPart_ThrowsEvenIfRefused()
+    {
+        AssertUndeclared(nameof(PersistedAccountData.AdminComponent), () =>
+            _accounts.TryUpdate(
+                _accountId,
+                AccountParts.Account,
+                account =>
+                {
+                    account.AdminComponent.Locked = true;
+                    return false;
+                },
+                out _));
+    }
+
+    private void AssertUndeclared(string changed, Action update)
+    {
+        InvalidOperationException e = Assert.Throws<InvalidOperationException>(update);
+        Assert.Contains($"also changed {changed}:", e.Message);
+        Assert.Equal(0, _store.Saves);
+    }
+#endif
+
     [Fact]
     public void Update_UnknownAccount_Null()
     {

@@ -127,6 +127,22 @@ public class AccountModuleTest : EvosTest
         Assert.False(response.Success);
     }
 
+    [Fact]
+    public void SelectRibbon_UnlockedId_Saved()
+    {
+        const int ribbonId = 5;
+        PersistedAccountData account = MakeAccount(TestIds.Next());
+        account.AccountComponent.UnlockedRibbonIDs.Add(ribbonId);
+        CopyingAccountStore store = new();
+        store.CreateAccount(account);
+
+        CapturingRegistry registry = MakeRegistry(new AccountDaoCached(store), account.AccountId, out RecordingClientConnection conn);
+        registry.Dispatch(new SelectRibbonRequest { RibbonID = ribbonId });
+
+        Assert.True(Assert.IsType<SelectRibbonResponse>(Assert.Single(conn.Sent)).Success);
+        Assert.Equal(ribbonId, store.GetAccount(account.AccountId)!.AccountComponent.SelectedRibbonID);
+    }
+
     // --- 4. SelectBannerRequest: foreground vs background routing ---
 
     [Fact]

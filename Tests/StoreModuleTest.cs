@@ -271,6 +271,36 @@ public class StoreModuleTest : EvosTest
         Assert.Equal(funds, updated.BankComponent.CurrentAmounts.GetCurrentAmount(CurrencyType.FreelancerCurrency));
     }
 
+    [Fact]
+    public void AbilityVfxPurchase_SufficientFunds_UnlocksAndDeducts()
+    {
+        const int vfxId = 200;
+        const int abilityId = 0;
+        PersistedAccountData account = MakeAccount(
+            TestIds.Next(), freecurrencyAmount: InventoryManager.GetVfxCost(vfxId, abilityId) + 100);
+        account.CharacterData[CharacterType.Scoundrel] = new PersistedCharacterData(CharacterType.Scoundrel);
+        CopyingAccountStore store = new();
+        store.CreateAccount(account);
+        RecordingClientConnection conn = _lobby.Connect(account.AccountId);
+        CapturingRegistry registry = new();
+        _lobby.StoreModule(conn, new AccountDaoCached(store)).Register(registry);
+
+        registry.Dispatch(new PurchaseAbilityVfxRequest
+        {
+            CharacterType = CharacterType.Scoundrel,
+            AbilityId = abilityId,
+            VfxId = vfxId,
+            CurrencyType = CurrencyType.FreelancerCurrency,
+        });
+
+        Assert.Equal(PurchaseResult.Success, Assert.IsType<PurchaseAbilityVfxResponse>(conn.Sent[0]).Result);
+        PersistedAccountData stored = store.GetAccount(account.AccountId)!;
+        PlayerAbilityVfxSwapData bought = Assert.Single(
+            stored.CharacterData[CharacterType.Scoundrel].CharacterComponent.AbilityVfxSwaps);
+        Assert.Equal((abilityId, vfxId), (bought.AbilityId, bought.AbilityVfxSwapID));
+        Assert.Equal(100, stored.BankComponent.CurrentAmounts.GetCurrentAmount(CurrencyType.FreelancerCurrency));
+    }
+
     // --- Stub purchases ---
 
     [Fact]

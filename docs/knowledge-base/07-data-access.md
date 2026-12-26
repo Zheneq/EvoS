@@ -113,7 +113,9 @@ change that is always saved:
 1. takes the account's lock, which loads of an account that is not cached take too;
 2. copies the parts named (`AccountParts`: a component, every character, the API key), and the
    data of one `character` if given. The rest is shared with the original (`AccountCopy`);
-3. runs `change` on the copy. If it returns false, nothing is saved;
+3. runs `change` on the copy. If it returns false, nothing is saved. Debug builds compare the
+   rest of the account before and after, and throw if `change` touched it
+   (`AccountCopy.CheckUndeclared`); release builds do not, as it is as slow as copying it all;
 4. saves the parts in one write. If that throws, nothing has changed, in memory either;
 5. caches the copy, which is the account from then on.
 

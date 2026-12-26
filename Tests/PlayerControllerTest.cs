@@ -11,8 +11,8 @@ using Xunit.Abstractions;
 namespace Tests;
 
 /// <summary>
-/// Tests for the admin handlers that look players up and issue registration codes, called directly over DAOs of the
-/// test's own.
+/// Tests for the admin handlers that look players up, make them VIP and issue registration codes, called directly
+/// over DAOs of the test's own.
 /// </summary>
 public class PlayerControllerTest : EvosTest
 {
@@ -74,4 +74,19 @@ public class PlayerControllerTest : EvosTest
     private IResult Issue(string name) => RegistrationController.IssueRegistrationCode(
         new RegistrationController.RegistrationCodeRequestModel { issueFor = name },
         _admin, _db.LoginDao, _db.RegistrationCodeDao, _time);
+
+    [Fact]
+    public void SetVip_GrantedAndRevoked()
+    {
+        Assert.IsType<Ok>(SetVip(_players[0], true));
+        Assert.True(_db.AccountDao.GetAccount(_players[0]).AccountComponent.IsVip());
+
+        Assert.IsType<Ok>(SetVip(_players[0], false));
+        Assert.False(_db.AccountDao.GetAccount(_players[0]).AccountComponent.IsVip());
+
+        Assert.IsType<NotFound>(SetVip(TestIds.Next(), true));
+    }
+
+    private IResult SetVip(long accountId, bool isVip) => PlayerController.SetVip(
+        new PlayerController.VipInfo { accountId = accountId, isVip = isVip }, _admin, _db.AccountDao);
 }

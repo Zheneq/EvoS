@@ -237,5 +237,55 @@ public class FriendModuleTest : EvosTest
         }
     }
 
+    [Fact]
+    public void BlockThenUnblock_NotBlocked()
+    {
+        using var scope = new ClientNotifierScope(_lobby);
+        long accountId = TestIds.Next();
+        long blocked = TestIds.Next();
+        MakeAccount(accountId);
+        MakeAccount(blocked);
+        var (_, conn, registry) = MakeModule(accountId);
+
+        Dispatch(FriendOperation.Block);
+        Assert.True(GetSocial(accountId).IsBlocked(blocked));
+
+        conn.Sent.Clear();
+        Dispatch(FriendOperation.Unblock);
+        Assert.False(GetSocial(accountId).IsBlocked(blocked));
+        Assert.Null(Assert.IsType<FriendUpdateResponse>(conn.Sent[0]).LocalizedFailure);
+
+        void Dispatch(FriendOperation operation) => registry.Dispatch(new FriendUpdateRequest
+        {
+            FriendHandle = $"TestFriend#{blocked}",
+            FriendAccountId = blocked,
+            FriendOperation = operation,
+        });
+    }
+
+    // Saved for the one who wrote it only
+    [Fact]
+    public void Note_SavedForAFriend()
+    {
+        using var scope = new ClientNotifierScope(_lobby);
+        long accountId = TestIds.Next();
+        long friend = TestIds.Next();
+        MakeAccount(accountId).SocialComponent.GetOrCreateFriendInfo(friend);
+        MakeAccount(friend).SocialComponent.GetOrCreateFriendInfo(accountId);
+        var (_, conn, registry) = MakeModule(accountId);
+
+        registry.Dispatch(new FriendUpdateRequest
+        {
+            FriendHandle = $"TestFriend#{friend}",
+            FriendAccountId = friend,
+            FriendOperation = FriendOperation.Note,
+            StringData = "plays support",
+        });
+
+        Assert.Null(Assert.IsType<FriendUpdateResponse>(Assert.Single(conn.Sent)).LocalizedFailure);
+        Assert.Equal("plays support", _lobby.Friends.GetFriendNote(accountId, friend));
+        Assert.NotEqual("plays support", _lobby.Friends.GetFriendNote(friend, accountId));
+    }
+
     private static SocialComponent GetSocial(long accountId) => DB.Get().AccountDao.GetAccount(accountId).SocialComponent;
 }

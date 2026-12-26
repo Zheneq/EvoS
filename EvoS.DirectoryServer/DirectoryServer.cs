@@ -277,11 +277,7 @@ namespace EvoS.DirectoryServer
             }
 
             // Someday we'll make a db migration tool but not today
-            _accounts.TryUpdate(
-                accountId,
-                AccountParts.Account | AccountParts.Social | AccountParts.Characters,
-                PatchAccountData,
-                out _);
+            PatchAccount(_accounts, accountId);
 
             try
             {
@@ -412,6 +408,15 @@ namespace EvoS.DirectoryServer
         }
 
         // Someday we'll make a db migration tool but not today
+        internal static void PatchAccount(AccountDao accounts, long accountId)
+        {
+            accounts.TryUpdate(
+                accountId,
+                AccountParts.Account | AccountParts.Social | AccountParts.Characters,
+                PatchAccountData,
+                out _);
+        }
+
         internal static bool PatchAccountData(PersistedAccountData account)
         {
             string before = Snapshot(account);

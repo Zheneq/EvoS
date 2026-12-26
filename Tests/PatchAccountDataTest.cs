@@ -1,5 +1,6 @@
+using EvoS.DirectoryServer;
 using EvoS.DirectoryServer.Account;
-using EvoS.Framework.Constants.Enums;
+using EvoS.Framework.DataAccess.Daos;
 using EvoS.Framework.Network.Static;
 using Tests.Lib;
 using Xunit.Abstractions;
@@ -17,7 +18,7 @@ public class PatchAccountDataTest : EvosTest
     private static PersistedAccountData MakePatchedAccount()
     {
         PersistedAccountData account = AccountManager.CreateAccount(1234, "patchtest");
-        EvoS.DirectoryServer.DirectoryServer.PatchAccountData(account);
+        DirectoryServer.PatchAccountData(account);
         return account;
     }
 
@@ -25,7 +26,7 @@ public class PatchAccountDataTest : EvosTest
     public void PatchingIsIdempotent()
     {
         PersistedAccountData account = MakePatchedAccount();
-        Assert.False(EvoS.DirectoryServer.DirectoryServer.PatchAccountData(account));
+        Assert.False(DirectoryServer.PatchAccountData(account));
     }
 
     [Fact]
@@ -35,7 +36,7 @@ public class PatchAccountDataTest : EvosTest
 
         account.CharacterData.Remove(CharacterType.PendingWillFill);
 
-        Assert.True(EvoS.DirectoryServer.DirectoryServer.PatchAccountData(account));
+        Assert.True(DirectoryServer.PatchAccountData(account));
         Assert.True(account.CharacterData.ContainsKey(CharacterType.PendingWillFill));
         Assert.NotEmpty(account.CharacterData[CharacterType.PendingWillFill].CharacterComponent.CharacterLoadouts);
     }
@@ -56,7 +57,7 @@ public class PatchAccountDataTest : EvosTest
 
         account.CharacterData.Remove(CharacterType.None);
 
-        Assert.True(EvoS.DirectoryServer.DirectoryServer.PatchAccountData(account));
+        Assert.True(DirectoryServer.PatchAccountData(account));
         Assert.True(account.CharacterData.ContainsKey(CharacterType.None));
         Assert.Empty(account.CharacterData[CharacterType.None].CharacterComponent.CharacterLoadouts);
     }
@@ -68,7 +69,7 @@ public class PatchAccountDataTest : EvosTest
 
         account.CharacterData[CharacterType.TestFreelancer1].CharacterComponent.CharacterLoadouts.Clear();
 
-        Assert.True(EvoS.DirectoryServer.DirectoryServer.PatchAccountData(account));
+        Assert.True(DirectoryServer.PatchAccountData(account));
         Assert.NotEmpty(account.CharacterData[CharacterType.TestFreelancer1].CharacterComponent.CharacterLoadouts);
     }
 
@@ -82,13 +83,13 @@ public class PatchAccountDataTest : EvosTest
         account.AccountComponent.UnlockedBannerIDs.Add(account.AccountComponent.UnlockedBannerIDs[0]);
         account.AccountComponent.UnlockedOverconIDs.Add(account.AccountComponent.UnlockedOverconIDs[0]);
 
-        Assert.True(EvoS.DirectoryServer.DirectoryServer.PatchAccountData(account));
+        Assert.True(DirectoryServer.PatchAccountData(account));
 
         Assert.Equal(account.AccountComponent.UnlockedTitleIDs.Count, account.AccountComponent.UnlockedTitleIDs.Distinct().Count());
         Assert.Equal(account.AccountComponent.UnlockedBannerIDs.Count, account.AccountComponent.UnlockedBannerIDs.Distinct().Count());
         Assert.Equal(account.AccountComponent.UnlockedOverconIDs.Count, account.AccountComponent.UnlockedOverconIDs.Distinct().Count());
 
-        Assert.False(EvoS.DirectoryServer.DirectoryServer.PatchAccountData(account));
+        Assert.False(DirectoryServer.PatchAccountData(account));
     }
 
     [Fact]
@@ -101,11 +102,11 @@ public class PatchAccountDataTest : EvosTest
         account.CharacterData[CharacterType.PendingWillFill].CharacterComponent.LastSkin = skin;
         account.CharacterData[CharacterType.BattleMonk].CharacterComponent.LastSkin = skin;
 
-        Assert.True(EvoS.DirectoryServer.DirectoryServer.PatchAccountData(account));
+        Assert.True(DirectoryServer.PatchAccountData(account));
         Assert.True(account.CharacterData[CharacterType.PendingWillFill].CharacterComponent.LastSkin.IsDefaultSelection());
         Assert.Equal(skin, account.CharacterData[CharacterType.BattleMonk].CharacterComponent.LastSkin);
 
-        Assert.False(EvoS.DirectoryServer.DirectoryServer.PatchAccountData(account));
+        Assert.False(DirectoryServer.PatchAccountData(account));
     }
 
     [Fact]
@@ -114,9 +115,34 @@ public class PatchAccountDataTest : EvosTest
         PersistedAccountData account = MakePatchedAccount();
 
         account.AccountComponent.SetIsDev(true);
-        EvoS.DirectoryServer.DirectoryServer.PatchAccountData(account);
-        EvoS.DirectoryServer.DirectoryServer.PatchAccountData(account);
+        DirectoryServer.PatchAccountData(account);
+        DirectoryServer.PatchAccountData(account);
 
         Assert.Equal(1, account.AccountComponent.UnlockedTitleIDs.Count(t => t == DeveloperTitleId));
+    }
+
+    // Through the account DAO as on login, which checks in debug builds that only the parts it declares are patched
+    [Fact]
+    public void PatchAccount_SavesWhatItPatches_OnlyOnce()
+    {
+        PersistedAccountData account = AccountManager.CreateAccount(1234, "patchtest");
+        account.SocialComponent.BlockedAccounts = null;
+        account.CharacterData.Remove(CharacterType.PendingWillFill);
+        int loadingScreen = account.AccountComponent.UnlockedLoadingScreenBackgroundIdsToActivatedState.Keys.First();
+        account.AccountComponent.UnlockedLoadingScreenBackgroundIdsToActivatedState[loadingScreen] = false;
+        CopyingAccountStore store = new();
+        store.CreateAccount(account);
+        AccountDaoCached accounts = new(store);
+
+        DirectoryServer.PatchAccount(accounts, account.AccountId);
+
+        PersistedAccountData stored = store.GetAccount(account.AccountId)!;
+        Assert.NotNull(stored.SocialComponent.BlockedAccounts);
+        Assert.NotEmpty(stored.CharacterData[CharacterType.PendingWillFill].CharacterComponent.CharacterLoadouts);
+        Assert.False(stored.AccountComponent.UnlockedLoadingScreenBackgroundIdsToActivatedState[loadingScreen]);
+        Assert.Equal(1, store.Saves);
+
+        DirectoryServer.PatchAccount(accounts, account.AccountId);
+        Assert.Equal(1, store.Saves);
     }
 }

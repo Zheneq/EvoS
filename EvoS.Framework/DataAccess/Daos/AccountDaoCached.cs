@@ -77,7 +77,15 @@ namespace EvoS.Framework.DataAccess.Daos
                 }
 
                 PersistedAccountData copy = AccountCopy.Of(account, parts, character);
-                if (!change(copy))
+#if DEBUG
+                byte[] undeclared = AccountCopy.Undeclared(copy, parts, character);
+#endif
+                bool changed = change(copy);
+#if DEBUG
+                // Even if the change is refused: what it did not declare is shared with the accounts handed out before
+                AccountCopy.CheckUndeclared(undeclared, copy, parts, character);
+#endif
+                if (!changed)
                 {
                     return false;
                 }

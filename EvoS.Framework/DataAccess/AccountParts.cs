@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using EvoS.Framework.Network.Static;
 using MongoDB.Bson;
 using MongoDB.Bson.Serialization;
@@ -71,6 +72,54 @@ public static class AccountCopy
             }
         }
         return copy;
+    }
+
+    /// <summary>
+    /// What a change of these parts must leave alone, as the database would keep it. Compared before and after a change by
+    /// <see cref="CheckUndeclared"/>. As slow as copying a whole account, so it is for debug builds only.
+    /// </summary>
+    public static byte[] Undeclared(PersistedAccountData account, AccountParts parts, CharacterType? character = null)
+    {
+        PersistedAccountData rest = (PersistedAccountData)account.Clone();
+        if (parts.HasFlag(AccountParts.Account)) rest.AccountComponent = null;
+        if (parts.HasFlag(AccountParts.Admin)) rest.AdminComponent = null;
+        if (parts.HasFlag(AccountParts.Bank)) rest.BankComponent = null;
+        if (parts.HasFlag(AccountParts.Social)) rest.SocialComponent = null;
+        if (parts.HasFlag(AccountParts.Experience)) rest.ExperienceComponent = null;
+        if (parts.HasFlag(AccountParts.ApiKey)) rest.ApiKey = null;
+        if (parts.HasFlag(AccountParts.Characters))
+        {
+            rest.CharacterData = null;
+        }
+        else if (character.HasValue)
+        {
+            rest.CharacterData = new Dictionary<CharacterType, PersistedCharacterData>(account.CharacterData);
+            rest.CharacterData.Remove(character.Value);
+        }
+        return rest.ToBson();
+    }
+
+    /// <param name="before"><see cref="Undeclared"/> before the change.</param>
+    /// <exception cref="InvalidOperationException">The change touched something it did not declare.</exception>
+    public static void CheckUndeclared(
+        byte[] before,
+        PersistedAccountData account,
+        AccountParts parts,
+        CharacterType? character = null)
+    {
+        byte[] after = Undeclared(account, parts, character);
+        if (before.AsSpan().SequenceEqual(after))
+        {
+            return;
+        }
+
+        BsonDocument was = BsonSerializer.Deserialize<BsonDocument>(before);
+        BsonDocument now = BsonSerializer.Deserialize<BsonDocument>(after);
+        IEnumerable<string> changed = was.Names.Union(now.Names)
+            .Where(name => !Equals(was.GetValue(name, null), now.GetValue(name, null)));
+        throw new InvalidOperationException(
+            $"A change of account {account.AccountId} declared {parts}{(character.HasValue ? $" and {character}" : "")}"
+            + $" but also changed {string.Join(", ", changed)}: this is not saved, and may be shared with other threads");
     }
 
     // As the database would give it back. Not through JSON, which leaves out what the client is not sent, such as the

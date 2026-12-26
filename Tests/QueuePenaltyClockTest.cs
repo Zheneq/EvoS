@@ -166,4 +166,18 @@ public class QueuePenaltyClockTest : EvosTest
         Assert.Equal(0, Penalties().QueueDodgeCount); // pardoned
         Assert.Equal([Leaver], _blocksApplied);
     }
+
+    // The block is lifted and the offenses are forgotten
+    [Fact]
+    public void Clear_LiftsTheBlock()
+    {
+        LeaveMatch();
+        Assert.True(IsBlocked());
+
+        Assert.True(_penalties.ClearQueuePenalties(Leaver));
+
+        Assert.False(IsBlocked());
+        Assert.Equal(0, Penalties().QueueDodgeCount);
+        Assert.False(_penalties.ClearQueuePenalties(Stayer)); // has no account
+    }
 }

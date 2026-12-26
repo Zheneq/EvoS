@@ -36,6 +36,7 @@ public class AccountChangeRatchetTest
         "EvoS.DirectoryServer.DirectoryServer.ApplyAccountDataPatches",
         "EvoS.DirectoryServer.DirectoryServer.EnsureCharacterWithDefaultLoadout",
         "EvoS.Framework.DataAccess.AccountCopy.Of",
+        "EvoS.Framework.DataAccess.AccountCopy.Undeclared",
         "EvoS.Framework.DataAccess.Daos.AccountDaoCached.TryUpdate",
     ];
 

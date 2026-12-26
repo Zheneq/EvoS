@@ -159,7 +159,8 @@ still pulls the concrete classes in; narrow these as their consumers are convert
 Accounts are changed only by replacing them (doc 07, "Changing an account"). Their classes are
 the client's, so nothing but convention, `AccountChangeRatchetTest` and the review keeps code
 from changing one it was handed; a collection changed in place (`UnlockedTitleIDs.Add`) is not
-seen by the test. The other cached entities (`LoginEntry`, registration codes, `misc` entries)
+seen by the test. Inside a change, debug builds check that only the declared parts changed
+(doc 07). The other cached entities (`LoginEntry`, registration codes, `misc` entries)
 are changed in place and then saved, so a failed save leaves the change in memory.
 
 Most `Clone()`s of the framework's classes are shallow: the copy shares the original's lists and

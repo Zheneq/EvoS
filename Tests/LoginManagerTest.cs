@@ -1,5 +1,8 @@
 using EvoS.DirectoryServer.Account;
 using EvoS.Framework;
+using EvoS.Framework.DataAccess;
+using EvoS.Framework.Network.Static;
+using Tests.Lib;
 
 namespace Tests;
 
@@ -178,5 +181,20 @@ public class LoginManagerTest
     {
         Assert.Throws<ArgumentException>(() => LoginManager.ValidatePassword("short", 8));
         LoginManager.ValidatePassword("longenough12", 8); // meets the minimum
+    }
+
+    [Fact]
+    public void RevokeActiveTickets_ReplacesTheApiKey()
+    {
+        PersistedAccountData account = AccountManager.CreateAccount(TestIds.Next(), "revoketest");
+        string oldKey = account.ApiKey;
+        DB.Get().AccountDao.CreateAccount(account);
+
+        LoginManager.RevokeActiveTickets(account.AccountId);
+
+        string newKey = DB.Get().AccountDao.GetAccount(account.AccountId).ApiKey;
+        Assert.False(string.IsNullOrEmpty(newKey));
+        Assert.NotEqual(oldKey, newKey);
+        Assert.Throws<ArgumentException>(() => LoginManager.RevokeActiveTickets(TestIds.Next()));
     }
 }

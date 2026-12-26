@@ -17,7 +17,10 @@ namespace EvoS.Framework.DataAccess.Daos
         /// only then hands the new account out. The accounts handed out before do not change, and a save that throws
         /// changes nothing.
         /// </summary>
-        /// <param name="parts">What <paramref name="change"/> may change. The rest is shared with the original.</param>
+        /// <param name="parts">
+        /// What <paramref name="change"/> may change. The rest is shared with the original and not saved; debug builds
+        /// throw if it changes.
+        /// </param>
         /// <param name="change">
         /// Returns whether to save. Runs under the account's lock: it must not send anything or touch another account.
         /// </param>
