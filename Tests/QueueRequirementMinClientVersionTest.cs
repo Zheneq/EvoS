@@ -52,7 +52,7 @@ public class QueueRequirementMinClientVersionTest
     public void JsonRoundTrip(string version, string expected)
     {
         RequirementCollection collection = JsonConvert.DeserializeObject<RequirementCollection>(
-            $"[{{\"MinClientVersion\":{{\"Version\":\"{version}\"}}}}]");
+            $"[{{\"MinClientVersion\":{{\"Version\":\"{version}\"}}}}]")!;
 
         QueueRequirement requirement = Assert.Single(collection);
         Assert.IsType<QueueRequirement_MinClientVersion>(requirement);

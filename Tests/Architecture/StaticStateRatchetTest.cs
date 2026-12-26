@@ -175,7 +175,7 @@ public class StaticStateRatchetTest
         public static List<int> Collection = [];
         public static readonly Dictionary<int, int> ReadonlyCollection = [];
         public static readonly int[] Array = [];
-        public static int Counter;
+        public static int Counter = 0;
         public static bool Flag { get; set; }
         public static event Action? Event;
         public static readonly object Lock = new();

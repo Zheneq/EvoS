@@ -575,7 +575,7 @@ public class ServiceTokenManagerTest : EvosTest
         _dao.SetWebhook(created.Token.Id, "http://hooks.example.com/stored-path?key=stored-secret", "salt");
         _tokens.FindWebhook(created.Token.Id);
 
-        List<string> messages = logs.Mentioning(created.Token.Id).Select(e => e.RenderedMessage).ToList();
+        List<string> messages = logs.Mentioning(created.Token.Id).Select(e => e.RenderedMessage!).ToList();
         Assert.Equal(3, messages.Count);
         Assert.Contains("hooks.example.com:8443", messages[0]);
         Assert.Contains("other.example.com", messages[1]);

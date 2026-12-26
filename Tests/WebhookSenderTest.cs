@@ -164,7 +164,7 @@ public class WebhookSenderTest : EvosTest
             Assert.Equal(Signature(key, request), request.Signature);
         });
         Assert.Equal(6, _transport.Requests.Select(request => request.Timestamp).Distinct().Count());
-        Assert.Contains(logs.Mentioning(id), e => e.Level == Level.Warn && e.RenderedMessage.Contains("dropped"));
+        Assert.Contains(logs.Mentioning(id), e => e.Level == Level.Warn && e.RenderedMessage!.Contains("dropped"));
     }
 
     [Theory]
@@ -390,7 +390,7 @@ public class WebhookSenderTest : EvosTest
         _time.Advance(WebhookSender.AttemptDelays[2]);
         await _sender.DeliverDueAsync();
 
-        List<string> messages = logs.Mentioning(id).Select(e => e.RenderedMessage).ToList();
+        List<string> messages = logs.Mentioning(id).Select(e => e.RenderedMessage!).ToList();
         Assert.Equal(4, messages.Count);
         Assert.Contains("HTTP 500", messages[1]);
         Assert.Contains(nameof(InvalidOperationException), messages[2]);
@@ -654,7 +654,7 @@ public class WebhookSenderTest : EvosTest
         Assert.Equal(4, _transport.Requests.Count);
         Assert.All(_transport.Requests, request =>
         {
-            string message = Assert.Single(logs.Mentioning(request.Id)).RenderedMessage;
+            string message = Assert.Single(logs.Mentioning(request.Id)).RenderedMessage!;
             Assert.Contains("hooks.example.com:8443", message);
             Assert.DoesNotContain("evos", message);
             Assert.DoesNotContain("secret", message);

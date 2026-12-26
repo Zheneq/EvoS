@@ -46,7 +46,7 @@ public class PeriodicServiceTest(ITestOutputHelper output) : EvosTest(output)
             _time.Advance(Period);
             Assert.True(service.Ran.Wait(Timeout));
             Assert.Equal(2, service.Runs);
-            Assert.Contains(logs.Errors(), e => e.RenderedMessage.Contains(nameof(CountingService)));
+            Assert.Contains(logs.Errors(), e => e.RenderedMessage!.Contains(nameof(CountingService)));
         }
 
         await service.StopAsync(CancellationToken.None);

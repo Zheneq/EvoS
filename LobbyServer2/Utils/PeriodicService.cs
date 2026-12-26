@@ -15,6 +15,8 @@ public abstract class PeriodicService(TimeSpan period, TimeProvider time, bool l
 {
     private static readonly ILog log = LogManager.GetLogger(typeof(PeriodicService));
 
+    protected TimeProvider Time => time;
+
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         // The first run must not hold up the host's start

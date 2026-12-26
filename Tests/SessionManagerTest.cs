@@ -110,7 +110,7 @@ public class SessionManagerTest : EvosTest
         // Group creation used to look for the leader's connection before the session was registered
         Assert.DoesNotContain(
             appender.GetEvents(),
-            e => e.Level >= Level.Error && e.RenderedMessage.Contains(accountId.ToString()));
+            e => e.Level >= Level.Error && e.RenderedMessage!.Contains(accountId.ToString()));
     }
 
     [Fact]

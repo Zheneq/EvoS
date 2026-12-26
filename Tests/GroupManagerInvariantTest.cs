@@ -112,7 +112,7 @@ public class GroupManagerInvariantTest : EvosTest
         using (LogCapture log = new())
         {
             action();
-            Assert.DoesNotContain(log.ErrorsAbout(Accounts), e => e.RenderedMessage.Contains(FallbackError));
+            Assert.DoesNotContain(log.ErrorsAbout(Accounts), e => e.RenderedMessage!.Contains(FallbackError));
         }
 
         List<(long AccountId, GroupInfo? Group)> lookups = _notifier.TakeLookups();
@@ -220,10 +220,10 @@ public class GroupManagerInvariantTest : EvosTest
         Assert.Equal(new[] { A }, group.Members);
         Assert.Equal(GroupInfo.DefaultGameType, group.SelectedGameType);
         Assert.Equal(group.GroupId, _groups.GetGroupID(A));
-        Assert.Single(log.ErrorsAbout(A), e => e.RenderedMessage.Contains(FallbackError));
+        Assert.Single(log.ErrorsAbout(A), e => e.RenderedMessage!.Contains(FallbackError));
 
         Assert.Same(group, _groups.GetPlayerGroup(A));
-        Assert.Single(log.ErrorsAbout(A), e => e.RenderedMessage.Contains(FallbackError));
+        Assert.Single(log.ErrorsAbout(A), e => e.RenderedMessage!.Contains(FallbackError));
     }
 
     // A player is never without a group in the middle of a move, so a lookup from another thread never needs the
@@ -266,7 +266,7 @@ public class GroupManagerInvariantTest : EvosTest
         });
         await Task.WhenAll(lookups, moves);
 
-        Assert.DoesNotContain(log.ErrorsAbout(A, B), e => e.RenderedMessage.Contains(FallbackError));
+        Assert.DoesNotContain(log.ErrorsAbout(A, B), e => e.RenderedMessage!.Contains(FallbackError));
         GroupInvariants.AssertConsistent(groups, [A, B]);
     }
 }

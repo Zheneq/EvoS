@@ -18,7 +18,7 @@ public class ServerStatisticsService(AccountDao accounts, TimeProvider time)
 
     internal override Task RunOnceAsync()
     {
-        DateTime now = time.GetUtcNow().UtcDateTime;
+        DateTime now = Time.GetUtcNow().UtcDateTime;
         long total = accounts.GetUserCount();
         long mau = accounts.GetUserCountWithLoginsSince(now - TimeSpan.FromDays(30));
         long wau = accounts.GetUserCountWithLoginsSince(now - TimeSpan.FromDays(7));

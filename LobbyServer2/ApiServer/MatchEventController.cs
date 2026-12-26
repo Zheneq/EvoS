@@ -35,8 +35,8 @@ public static class MatchEventController
     {
         public string? name { get; set; }
         public string? subType { get; set; }
-        public List<EventPlayerRequestModel>? teamA { get; set; }
-        public List<EventPlayerRequestModel>? teamB { get; set; }
+        public List<EventPlayerRequestModel?>? teamA { get; set; }
+        public List<EventPlayerRequestModel?>? teamB { get; set; }
     }
 
     public class StartMatchRequest

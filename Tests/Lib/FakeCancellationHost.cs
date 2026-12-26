@@ -38,7 +38,7 @@ public class FakeCancellationHost : FakeMatchFacts, ICancellationHost
     public bool IsServerConnected() => ServerConnected;
 
     public List<IClientConnection> GetClients() =>
-        TeamInfo.TeamPlayerInfo.Select(player => Sessions.GetClientConnection(player.AccountId)).ToList();
+        TeamInfo.TeamPlayerInfo.Select(player => Sessions.GetClientConnection(player.AccountId)!).ToList();
 
     public bool IsPlaying(IClientConnection client) => _playing.Contains(client);
 

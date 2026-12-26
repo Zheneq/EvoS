@@ -33,11 +33,11 @@ public sealed class LogCapture : IDisposable
 
     /// <summary>The events at any level that mention <paramref name="text"/>, such as a GUID the test made.</summary>
     public List<LoggingEvent> Mentioning(string text) =>
-        _appender.GetEvents().Where(e => e.RenderedMessage.Contains(text)).ToList();
+        _appender.GetEvents().Where(e => e.RenderedMessage!.Contains(text)).ToList();
 
     private List<LoggingEvent> About(Level minimum, long[] accountIds) =>
         _appender.GetEvents()
-            .Where(e => e.Level >= minimum && accountIds.Any(id => e.RenderedMessage.Contains(id.ToString())))
+            .Where(e => e.Level >= minimum && accountIds.Any(id => e.RenderedMessage!.Contains(id.ToString())))
             .ToList();
 
     public void Dispose()

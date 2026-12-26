@@ -245,7 +245,7 @@ public class ServiceTokenControllerTest : EvosTest
         SetWebhook(created.token.id, "http://hooks.example.com/evos/secret-path?key=query-secret");
         SetWebhook(created.token.id, null);
 
-        List<string> messages = logs.Mentioning(created.token.id).Select(e => e.RenderedMessage).ToList();
+        List<string> messages = logs.Mentioning(created.token.id).Select(e => e.RenderedMessage!).ToList();
         Assert.Equal(7, messages.Count);
         Assert.Contains(messages, message => message.Contains("hooks.example.com"));
         Assert.Contains(messages, message => message.Contains("other.example.com"));

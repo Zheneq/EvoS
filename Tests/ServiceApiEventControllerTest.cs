@@ -88,8 +88,8 @@ public class ServiceApiEventControllerTest : EvosTest
         new Claim(ServiceApiAuthorization.ScopeClaim, nameof(ServiceScope.Events)),
     ], ServiceApiAuthenticationHandler.SchemeName));
 
-    private static List<EventPlayerRequestModel> Team(params long[] accountIds) =>
-        accountIds.Select(id => new EventPlayerRequestModel { accountId = id }).ToList();
+    private static List<EventPlayerRequestModel?> Team(params long[] accountIds) =>
+        [..accountIds.Select(id => new EventPlayerRequestModel { accountId = id })];
 
     private EventModel CreateDeathmatch(ClaimsPrincipal token) =>
         Answered<EventModel>(CreateEvent(

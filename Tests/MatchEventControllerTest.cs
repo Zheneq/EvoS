@@ -77,8 +77,8 @@ public class MatchEventControllerTest : EvosTest
 
     private static string Handle(long accountId) => $"api{accountId}#{accountId}";
 
-    private static List<EventPlayerRequestModel> Team(params long[] accountIds) =>
-        accountIds.Select(id => new EventPlayerRequestModel { accountId = id }).ToList();
+    private static List<EventPlayerRequestModel?> Team(params long[] accountIds) =>
+        [..accountIds.Select(id => new EventPlayerRequestModel { accountId = id })];
 
     private IResult Create(CreateEventRequest request) => CreateEvent(request, Admin, _events);
 
@@ -199,7 +199,7 @@ public class MatchEventControllerTest : EvosTest
             name = "api event",
             subType = Deathmatch,
             teamA = Team(A),
-            teamB = [..Team(B[0], B[1], B[2]), null!],
+            teamB = [..Team(B[0], B[1], B[2]), null],
         });
 
         Assert.Equal("A team has a player that is null",

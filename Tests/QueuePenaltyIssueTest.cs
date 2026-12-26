@@ -322,7 +322,7 @@ public class QueuePenaltyIssueTest : EvosTest
 
         Leave(game, 0);
 
-        DateTime blockTimeout = Penalties(game.Player(0).AccountId).QueueDodgeBlockTimeout;
+        DateTime blockTimeout = Penalties(game.Player(0).AccountId)!.QueueDodgeBlockTimeout;
         Assert.InRange(blockTimeout, before.Add(baseDuration), DateTime.UtcNow.Add(baseDuration));
     }
 

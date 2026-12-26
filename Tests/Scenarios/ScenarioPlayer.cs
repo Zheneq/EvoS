@@ -17,7 +17,7 @@ public sealed class ScenarioPlayer(long accountId, string userName)
 
     public long AccountId => accountId;
 
-    public string UserName => userName;
+    public string UserName => Name;
 
     public LobbyServerReadyNotification Ready { get; private set; } = null!;
 

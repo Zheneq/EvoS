@@ -44,7 +44,7 @@ public class CharacterSwitchTest(ITestOutputHelper output) : EvosTest(output)
     }
 
     private List<T> SentTo<T>(long accountId) =>
-        ((RecordingClientConnection)_game.Sessions.GetClientConnection(accountId)).Sent.OfType<T>().ToList();
+        ((RecordingClientConnection)_game.Sessions.GetClientConnection(accountId)!).Sent.OfType<T>().ToList();
 
     // --- Matchmade: the players are asked to choose another character first ---
 
